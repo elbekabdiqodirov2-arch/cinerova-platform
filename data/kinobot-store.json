@@ -1,0 +1,183 @@
+{
+  "movies": [
+    {
+      "id": "m-101",
+      "code": "101",
+      "title": "Samarqand Ufqlari",
+      "genre": "Tarixiy sarguzasht",
+      "year": 2025,
+      "durationMin": 134,
+      "quality": "4K UHD",
+      "language": "O‘zbekcha dublyaj",
+      "accessTier": "free",
+      "views": 18420,
+      "posterUrl": "/src/assets/images/poster_samarkand_horizon_1796277353459.jpg",
+      "description": "XV asr Samarqandida yo‘qolgan qadimiy qo‘lyozmani izlab chiqqan yosh xattot va karvonboshi boshidan kechirgan xavfli sarguzashtlar haqida epik film."
+    },
+    {
+      "id": "m-102",
+      "code": "102",
+      "title": "Orbita Stansiyasi",
+      "genre": "Ilmiy fantastika",
+      "year": 2026,
+      "durationMin": 128,
+      "quality": "4K UHD",
+      "language": "O‘zbekcha dublyaj",
+      "accessTier": "vip",
+      "views": 14950,
+      "posterUrl": "/src/assets/images/poster_orbit_station_1796277353850.jpg",
+      "description": "Yer atrofidagi halqasimon stansiyada aloqa uzilgach, yolg‘iz qolgan muhandis 12 soat ichida tizimni qayta ishga tushirishi kerak bo‘ladi."
+    },
+    {
+      "id": "m-103",
+      "code": "103",
+      "title": "Tungi Bozor Siri",
+      "genre": "Detektiv",
+      "year": 2025,
+      "durationMin": 112,
+      "quality": "1080p HD",
+      "language": "O‘zbekcha dublyaj",
+      "accessTier": "free",
+      "views": 12310,
+      "posterUrl": "/src/assets/images/poster_midnight_bazaar_1796277354272.jpg",
+      "description": "Yomg‘irli kechada eski shahar ko‘chalarida g‘oyib bo‘lgan soatsoz ishini tergov qilayotgan izquvar kutilmagan fitnaga duch keladi."
+    },
+    {
+      "id": "m-104",
+      "code": "104",
+      "title": "Pomir Aks-Sadosi",
+      "genre": "Oila va drama",
+      "year": 2024,
+      "durationMin": 106,
+      "quality": "1080p HD",
+      "language": "O‘zbekcha original",
+      "accessTier": "free",
+      "views": 9840,
+      "posterUrl": "/src/assets/images/poster_mountain_echo_1796277354359.jpg",
+      "description": "Bobosi bilan tog‘ qishlog‘ida yozni o‘tkazgan shaharlik bola hayotning eng muhim qadriyatlari va tabiat bilan uyg‘unlikni kashf etadi."
+    },
+    {
+      "id": "m-105",
+      "code": "105",
+      "title": "Temir Ombor",
+      "genre": "Jangari triller",
+      "year": 2026,
+      "durationMin": 121,
+      "quality": "4K UHD",
+      "language": "O‘zbekcha dublyaj",
+      "accessTier": "vip",
+      "views": 16280,
+      "posterUrl": "/src/assets/images/poster_cyber_vault_1796277352968.jpg",
+      "description": "Xavfsizlik tizimi buzilmas deb hisoblangan yerosti omboridan maxfiy arxivni olib chiqishga bel bog‘lagan jamoaning keskin operatsiyasi."
+    },
+    {
+      "id": "m-106",
+      "code": "106",
+      "title": "Kuzgi Bekat",
+      "genre": "Komediya",
+      "year": 2025,
+      "durationMin": 98,
+      "quality": "1080p HD",
+      "language": "O‘zbekcha original",
+      "accessTier": "free",
+      "views": 7420,
+      "description": "Poyezdga kech qolgan ikki notanish yo‘lovchi bir kun ichida Toshkentdan Samarqandgacha kulgili va iliq voqealarga boy sayohatga chiqadi."
+    }
+  ],
+  "channels": [
+    {
+      "id": "ch-1",
+      "name": "Kino Premyeralar UZ",
+      "username": "@kino_premyera_uz",
+      "isActive": true,
+      "monthlyPriceUzs": 1800000,
+      "subscribersGained": 14250
+    },
+    {
+      "id": "ch-2",
+      "name": "Texno va Biznes",
+      "username": "@texnobiznes_media",
+      "isActive": true,
+      "monthlyPriceUzs": 1400000,
+      "subscribersGained": 9840
+    },
+    {
+      "id": "ch-3",
+      "name": "Yangi Seriallar Club",
+      "username": "@seriallar_club_uz",
+      "isActive": false,
+      "monthlyPriceUzs": 1200000,
+      "subscribersGained": 5120
+    }
+  ],
+  "vipPlans": [
+    {
+      "id": "vip-monthly",
+      "name": "Oylik VIP obuna",
+      "priceUzs": 29000,
+      "durationLabel": "30 kun",
+      "activeSubscribers": 412,
+      "perks": [
+        "Majburiy kanallarsiz tezkor yuklash",
+        "4K UHD sifatdagi eksklyuziv premyeralar",
+        "Bot ichida reklamasiz tomosha"
+      ]
+    },
+    {
+      "id": "vip-yearly",
+      "name": "Yillik VIP obuna",
+      "priceUzs": 249000,
+      "durationLabel": "365 kun",
+      "activeSubscribers": 138,
+      "perks": [
+        "30% chegirma bilan to‘liq yillik kirish",
+        "Yangi filmlar chiqqanda birinchi bo‘lib xabar olish",
+        "Shaxsiy buyurtma asosida kino qo‘shish"
+      ]
+    },
+    {
+      "id": "vip-single",
+      "name": "Bir martalik premyera",
+      "priceUzs": 7000,
+      "durationLabel": "1 ta VIP film",
+      "activeSubscribers": 890,
+      "perks": [
+        "Tanlangan bitta VIP film kodini ochish",
+        "Obuna talab qilinmaydi",
+        "Cheksiz qayta ko‘rish imkoniyati"
+      ]
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "camp-1",
+      "title": "Samarqand Ufqlari — Dam olish kuni premyerasi",
+      "message": "Yangi tarixiy sarguzasht — «Samarqand Ufqlari» endi 4K sifatda botimizda! Ko‘rish uchun botga 101 kodini yuboring.",
+      "movieCode": "101",
+      "audience": "all",
+      "sentCount": 24800,
+      "createdAt": 1796259972351
+    },
+    {
+      "id": "camp-2",
+      "title": "VIP obunachilar uchun Orbita Stansiyasi",
+      "message": "Faqat VIP foydalanuvchilarimiz uchun «Orbita Stansiyasi» (Kod: 102) o‘zbekcha professional dublyajda joylandi.",
+      "movieCode": "102",
+      "audience": "vip",
+      "sentCount": 550,
+      "createdAt": 1796177172351
+    }
+  ],
+  "botSettings": {
+    "botName": "Premyera Kino Bot",
+    "botUsername": "@premyera_kino_uzbot",
+    "welcomeMessage": "Assalomu alaykum! Film kodini yuboring (masalan: 101) yoki janr bo‘yicha izlang. Bugungi barcha premyeralar yuqori sifatda tayyor.",
+    "requireSubscription": true
+  },
+  "lookupsToday": 1240,
+  "telegramUserIds": [
+    8744954482
+  ],
+  "vipTelegramUserIds": [],
+  "pollingEnabled": true
+}

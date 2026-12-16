@@ -1,0 +1,816 @@
+Quyida CINEROVA • Premium Kino loyihasining to‘liq, tartiblangan va aniq texnik topshirig‘i keltirilgan. Rasm, banner va bezaklar kiritilmagan. Barcha funksiyalar, boshqaruv huquqlari, SQL jadvallari, kino katalogi va ishlash tartibi batafsil belgilangan. Bu hujjat loyihani noldan ishlab chiqish uchun asosiy talablar hisoblanadi.
+CINEROVA • PREMIUM KINO
+To‘liq texnik topshiriq va loyiha arxitekturasi
+1. Loyihaning umumiy maqsadi
+CINEROVA — Telegram orqali ishlaydigan professional kino platformasi. Platforma oddiy foydalanuvchilarga kino topish, tomosha qilish, sevimlilarga saqlash, Premium xizmatlardan foydalanish va shaxsiy Telegram kino botlarini yaratish imkoniyatini beradi. Platformaning barcha boshqaruv jarayonlari yagona markaziy tizim orqali amalga oshiriladi.
+
+Loyiha uchta asosiy qismdan iborat:
+1. Asosiy kino boti — foydalanuvchilar uchun kino qidirish, katalog, Premium va boshqa xizmatlar.
+2. Markaziy boshqaruv paneli — Founder, Owner va Adminlar uchun barcha platforma funksiyalarini boshqarish.
+3. Shaxsiy bot yaratish tizimi — foydalanuvchilarga o‘z kino botlarini yaratish, sozlash va boshqarish imkoniyatini berish.
+Umumiy texnik qarorlar:
+- Loyiha nomi: CINEROVA.
+- Platforma turi: Telegram bot va botlar boshqaruv tizimi.
+- Dasturlash tili: Python.
+- Python versiyasi: 3.10 yoki undan yuqori.
+- Telegram kutubxonasi: python-telegram-bot 22.x.
+- Ma'lumotlar bazasi: SQLite.
+- SQL bilan ishlash: aiosqlite.
+- Konfiguratsiya: python-dotenv.
+- Ishlash usuli: asinxron.
+- Asosiy interfeys tili: faqat o‘zbek tili.
+- Til tanlash funksiyasi: butunlay olib tashlanadi.
+- Ma'lumotlar: SQL bazasida doimiy saqlanadi.
+- Barcha botlar yagona server orqali boshqariladi.
+2. Foydalanuvchilar va ularning huquqlari
+Platformada to‘rtta asosiy foydalanuvchi toifasi mavjud: oddiy foydalanuvchi, Premium foydalanuvchi, Admin, Owner va Founder.
+2.1. Oddiy foydalanuvchi
+Oddiy foydalanuvchi quyidagi imkoniyatlarga ega:
+- Botdan foydalanish.
+- Kino nomi orqali qidirish.
+- Kino kodi orqali qidirish.
+- Kino katalogini ko‘rish.
+- Kinolar, multfilmlar va seriallarni kategoriyalar bo‘yicha saralash.
+- Kino ma'lumotlarini ko‘rish.
+- Video faylni olish.
+- Sevimli kinolarni saqlash.
+- Ko‘rish tarixini ko‘rish.
+- Profil ma'lumotlarini ko‘rish.
+- Shaxsiy statistikasini ko‘rish.
+- Premium sotib olish.
+- Shaxsiy kino bot yaratish uchun ariza berish.
+- Majburiy obuna kanallariga obuna bo‘lish.
+Oddiy foydalanuvchi Admin paneliga yoki boshqa foydalanuvchilarning shaxsiy ma'lumotlariga kira olmaydi.
+2.2. Premium foydalanuvchi
+Premium foydalanuvchi oddiy foydalanuvchining barcha imkoniyatlariga ega bo‘ladi. Qo‘shimcha ravishda:
+- Kengaytirilgan qidiruv limitlari.
+- Sevimlilarga ko‘proq kino saqlash.
+- Kengaytirilgan foydalanish imkoniyatlari.
+- Premium uchun belgilangan maxsus katalog.
+- Premium maqomi va maxsus belgi.
+- Premium xizmatlarga ustuvor kirish.
+- Shaxsiy bot yaratish xizmatidan foydalanish.
+Premium foydalanuvchilar uchun barcha reklamalar o‘chirib tashlanmaydi. Platforma egasi belgilagan ayrim reklamalar Premium foydalanuvchilarga ham ko‘rsatilishi mumkin.
+2.3. Admin
+Admin platformaning belgilangan vazifalarini bajaradi. Har bir Admin uchun alohida ruxsatlar belgilanadi.
+
+Adminlar soni ko‘pi bilan 5 ta bo‘ladi.
+
+Admin vakolatlari:
+Ruxsat nomi	Vazifasi
+can_movies	Kino qo‘shish, tahrirlash va o‘chirish
+can_import	Telegram kanallaridan kino import qilish
+can_broadcast	Foydalanuvchilarga ommaviy xabar yuborish
+can_ads	Reklamalarni boshqarish
+Admin faqat o‘ziga berilgan ruxsat doirasida ishlaydi. U o‘z vakolatlarini o‘zgartira olmaydi, boshqa Admin qo‘sha olmaydi va Owner yoki Founder huquqlariga ega bo‘la olmaydi.
+2.4. Owner
+Owner platformani boshqarish huquqiga ega.
+
+Owner imkoniyatlari:
+- Foydalanuvchilarni boshqarish.
+- Admin qo‘shish va o‘chirish.
+- Admin vakolatlarini belgilash.
+- Kino katalogini boshqarish.
+- Premium berish va bekor qilish.
+- Majburiy obuna kanallarini boshqarish.
+- Reklama va ommaviy xabarlarni boshqarish.
+- Shaxsiy botlarni boshqarish.
+- Platforma sozlamalarini o‘zgartirish.
+- Statistika va faoliyat jurnalini ko‘rish.
+- To‘lovlarni nazorat qilish.
+2.5. Founder
+Founder — platformaning asoschisi va eng yuqori vakolatga ega shaxs.
+
+Founder quyidagi imkoniyatlarga ega:
+- Platformaning barcha funksiyalarini boshqarish.
+- Owner va Adminlarni boshqarish.
+- Owner huquqlarini berish yoki bekor qilish.
+- Barcha foydalanuvchilarni boshqarish.
+- Barcha shaxsiy botlarni boshqarish.
+- Premiumni bepul berish.
+- Premium muddatini belgilash.
+- To‘lovlarni nazorat qilish.
+- Barcha statistikani ko‘rish.
+- Platforma konfiguratsiyasini boshqarish.
+- Barcha faoliyat jurnallarini ko‘rish.
+Founder maqomi oddiy Admin yoki Owner tomonidan o‘zgartirilmaydi. Founder ID .env faylida OWNER_ID orqali belgilanadi va tizim ishga tushganda eng yuqori vakolat bilan aniqlanadi.
+3. Asosiy menyu va foydalanuvchi interfeysi
+Bot ishga tushganda /start buyrug‘i qabul qilinadi.
+
+Foydalanuvchiga quyidagi tanishtiruv matni yuboriladi:
+
+🎬 CINEROVA • Premium Kino
+
+Saralangan filmlar, Premium imkoniyatlar va shaxsiy bot yaratish platformasi.
+
+🔎 Tezkor qidiruv, premyeralar va saralangan katalog
+
+👑 Premium status va maxsus imkoniyatlar
+
+🤖 Shaxsiy bot yaratish, admin va ega boshqaruvi
+
+📊 Statistika va qulay sozlamalar
+
+Ishga tushirish uchun «Boshlash» tugmasini bosing.
+
+Boshlash tugmasi bosilgandan so‘ng asosiy menyu ochiladi.
+
+Asosiy menyu tugmalari:
+1. 🔎 Kino qidirish.
+2. 🎬 Kino katalogi.
+3. 🆕 Premyeralar.
+4. ❤️ Sevimlilar.
+5. 📜 Ko‘rish tarixi.
+6. 👑 Premium.
+7. 🤖 Kino bot yaratish.
+8. 👤 Profilim.
+9. 📊 Statistika.
+10. ⚙️ Sozlamalar.
+Admin, Owner va Founder uchun tegishli vakolatlariga qarab qo‘shimcha boshqaruv tugmalari ko‘rsatiladi.
+
+Til tanlash tugmasi, til sozlamalari, tilga oid SQL jadvallari va til almashtirish funksiyalari loyihaga kiritilmaydi. Barcha xabarlar o‘zbek tilida bo‘ladi.
+4. Kino katalogini boshqarish tizimi
+Kino katalogi platformaning eng muhim qismlaridan biridir. Katalogni boshqarish uchun alohida boshqaruv bo‘limi yaratiladi.
+
+Bo‘lim nomi: 🎬 Kino katalogini boshqarish.
+
+Ushbu bo‘lim faqat can_movies huquqiga ega Admin, Owner va Founder uchun ochiladi.
+4.1. Kino qo‘shish
+Kino qo‘shish jarayoni ketma-ket amalga oshiriladi.
+1. Kino nomi kiritiladi.
+2. Kino kategoriyasi tanlanadi.
+3. Kino haqida tavsif kiritiladi.
+4. Kino posteri yuboriladi.
+5. Kino videosi yuboriladi.
+6. Chiqarilgan yili kiritiladi (ixtiyoriy).
+7. Davomiyligi kiritiladi (ixtiyoriy).
+8. Premium holati belgilanadi.
+9. Premyera holati belgilanadi.
+10. Ma'lumotlar tekshiriladi.
+11. Kino SQL bazasiga saqlanadi.
+12. Tizim avtomatik noyob kino kodi yaratadi.
+13. Admin yoki Founderga muvaffaqiyatli qo‘shilganligi haqida xabar beriladi.
+Har bir kino uchun quyidagi ma'lumotlar saqlanadi:
+- Kino ID raqami.
+- Maxsus kino kodi.
+- Kino nomi.
+- Kategoriya.
+- Tavsif.
+- Poster Telegram file_id.
+- Video Telegram file_id.
+- Chiqarilgan yil.
+- Davomiylik.
+- Premium holati.
+- Nashr holati.
+- Premyera holati.
+- Kinoni qo‘shgan Admin ID.
+- Qo‘shilgan sana.
+- Oxirgi tahrirlangan sana.
+4.2. Kino kategoriyalari
+Katalog quyidagi kategoriyalarga bo‘linadi:
+- Kino.
+- Multfilm.
+- Serial.
+- Boshqa.
+Har bir kategoriya uchun alohida katalog bo‘ladi. Foydalanuvchi kerakli kategoriyani tanlaganda faqat shu kategoriyadagi kinolar ko‘rsatiladi.
+4.3. Kino tahrirlash
+Vakolatli xodim mavjud kinoni quyidagi yo‘llar bilan tahrirlay oladi:
+- Kino nomini o‘zgartirish.
+- Tavsifni o‘zgartirish.
+- Kategoriyani almashtirish.
+- Posterni yangilash.
+- Videoni almashtirish.
+- Chiqarilgan yilni o‘zgartirish.
+- Premium holatini o‘zgartirish.
+- Premyera holatini o‘zgartirish.
+- Kino nashr holatini o‘zgartirish.
+Har bir o‘zgarish SQL bazasida saqlanadi va faoliyat jurnaliga yoziladi.
+4.4. Kino o‘chirish
+Kino o‘chirishda tasdiqlash so‘raladi. Tasdiqlangandan keyin kino katalogdan chiqariladi.
+
+Tizim tegishli bog‘langan ma'lumotlarni ham nazorat qiladi. Kino o‘chirilganda sevimlilar va tarix yozuvlari bilan bog‘liq ma'lumotlarning yaxlitligi buzilmasligi kerak.
+4.5. Serial qo‘shish va boshqarish
+Seriallar oddiy kinolardan alohida boshqariladi.
+
+Serial qo‘shishda:
+- Serial nomi.
+- Kategoriya.
+- Tavsif.
+- Poster.
+- Chiqarilgan yil.
+- Fasllar.
+- Har bir faslning qismlari.
+Har bir fasl ichida bir nechta qism bo‘ladi.
+
+Har bir qism uchun:
+- Qism raqami.
+- Qism nomi.
+- Video fayl.
+- Davomiyligi.
+- Maxsus kino kodi.
+- Premium holati.
+Foydalanuvchi serialni tanlaganda avval fasllarni, keyin kerakli qismlarni ko‘radi.
+4.6. Premyeralar
+Yangi qo‘shilgan yoki maxsus belgilangan kinolar Premyeralar bo‘limida ko‘rsatiladi.
+
+Premyera boshqaruvi:
+- Premyera qo‘shish.
+- Premyerani bekor qilish.
+- Premyera muddatini belgilash.
+- Premyera ro‘yxatini ko‘rish.
+4.7. Kino import qilish
+Admin va Owner uchun Telegram kanalidan kino import qilish imkoniyati bo‘ladi.
+
+Import qilish uchun:
+1. Import qilinadigan kanal tizimga qo‘shiladi.
+2. Bot kanalga kerakli ruxsat bilan administrator qilib qo‘shiladi.
+3. Admin kanal postini tanlaydi yoki import buyrug‘idan foydalanadi.
+4. Tizim video faylni aniqlaydi.
+5. Kino nomi va kategoriyasi belgilanadi.
+6. Kino ma'lumotlari bazaga saqlanadi.
+7. Avtomatik kod yaratiladi.
+Bir nechta kino postini ketma-ket import qilish imkoniyati bo‘ladi. Takroriy videolarni aniqlash uchun Telegram file_unique_id qiymatidan foydalaniladi.
+
+Import qilish can_import vakolati bilan himoyalanadi.
+4.8. Kino kodlari jadvali
+Har bir kino yoki serial qismi uchun takrorlanmaydigan kod yaratiladi.
+
+Kino kodlari jadvali faqat vakolatli shaxslarga ko‘rsatiladi.
+
+Jadval quyidagilarni o‘z ichiga oladi:
+- Kino kodi.
+- Kino nomi.
+- Kategoriya.
+- Qo‘shilgan sana.
+- Qo‘shgan xodim.
+Oddiy foydalanuvchilar uchun /jadval buyrug‘i mavjud bo‘ladi, ammo ushbu buyruq orqali ham to‘liq jadval berilmaydi. Ruxsatsiz foydalanuvchiga kirish rad etiladi.
+5. Kino qidirish tizimi
+Qidiruv ikki asosiy usulda ishlaydi:
+
+Nom orqali qidirish: foydalanuvchi kino nomini yozadi, tizim mos natijalarni chiqaradi.
+
+Kod orqali qidirish: foydalanuvchi maxsus kodni yuboradi, tizim aynan shu kodga tegishli kinoni topadi.
+
+Kino natijasida quyidagilar ko‘rsatiladi:
+- Poster.
+- Kino nomi.
+- Kategoriya.
+- Tavsif.
+- Yil.
+- Davomiylik.
+- Premium belgisi.
+- Tomosha qilish tugmasi.
+- Sevimlilarga qo‘shish tugmasi.
+Qidiruv tizimi mavjud bo‘lmagan kodga noto‘g‘ri kino chiqarib bermasligi kerak. Har bir kod SQL bazasida tekshiriladi.
+6. Sevimlilar va ko‘rish tarixi
+6.1. Sevimlilar
+Foydalanuvchi istalgan kinoni ❤️ tugmasi orqali sevimlilarga qo‘shadi.
+
+Imkoniyatlar:
+- Kinoni saqlash.
+- Saqlangan kinolarni ko‘rish.
+- Sevimlilardan o‘chirish.
+- Saqlangan kino mavjudligini tekshirish.
+- Premium va oddiy foydalanuvchi uchun alohida limitlar.
+Bir foydalanuvchi bir kinoni bir necha marta takroran saqlay olmaydi.
+6.2. Ko‘rish tarixi
+Foydalanuvchi tomosha qilishni boshlagan kino uning tarixiga yoziladi.
+
+Tarixda:
+- Kino nomi.
+- Kino kodi.
+- Tomosha qilish sanasi.
+- Kategoriya.
+Bir foydalanuvchi bir kinoni qayta ochsa, tarixda takroriy yozuvlar cheklanadi yoki oxirgi ko‘rilgan vaqt yangilanadi.
+
+Foydalanuvchi o‘z tarixini tozalash imkoniyatiga ega bo‘ladi.
+7. Premium tizimi
+Premium obuna pullik xizmat sifatida ishlaydi.
+
+Premium muddatlari:
+- 30 kun.
+- 90 kun.
+- 180 kun.
+- 365 kun.
+Premium foydalanuvchilarga kengaytirilgan qidiruv, yuqori foydalanish limitlari, maxsus katalog, ko‘proq sevimlilar va boshqa qo‘shimcha imkoniyatlar beriladi.
+7.1. Premium boshqaruvi
+Founder va Owner quyidagilarni bajara oladi:
+- Foydalanuvchiga Premium berish.
+- Premium muddatini tanlash.
+- Premium muddatini uzaytirish.
+- Premiumni bekor qilish.
+- Premium holatini tekshirish.
+- Premium tarixini ko‘rish.
+Founder va Owner uchun Premium bepul beriladi.
+7.2. To‘lov tizimi
+To‘lovlar alohida jadvalda saqlanadi.
+
+To‘lov holatlari:
+- pending — kutilmoqda.
+- approved — tasdiqlangan.
+- rejected — rad etilgan.
+- expired — muddati tugagan.
+Har bir to‘lov uchun foydalanuvchi ID, summa, tarif, to‘lov usuli, sana va holat saqlanadi.
+
+To‘lov faqat haqiqiy to‘lov provayderi yoki ishonchli tasdiqlash mexanizmi orqali tasdiqlangandan keyin Premium faollashtiriladi. Qo‘lda tasdiqlash ham Owner va Founder nazoratida bo‘ladi.
+8. Shaxsiy Telegram bot yaratish platformasi
+Bu funksiya foydalanuvchilarga o‘z kino botlarini yaratish imkonini beradi.
+8.1. Bot yaratish jarayoni
+1. Foydalanuvchi «Kino bot yaratish» tugmasini bosadi.
+2. Bot yaratish bo‘yicha tushuntirish oladi.
+3. BotFather orqali yangi bot yaratadi.
+4. Yangi bot tokenini kiritadi.
+5. Tizim tokenning haqiqiyligini tekshiradi.
+6. Bot username ma'lumotlarini oladi.
+7. Bot markaziy platformaga ro‘yxatdan o‘tkaziladi.
+8. Foydalanuvchi bot egasi sifatida belgilanadi.
+9. Bot ishga tushiriladi.
+10. Foydalanuvchiga shaxsiy bot boshqaruv paneli ochiladi.
+8.2. Shaxsiy botning imkoniyatlari
+Har bir shaxsiy bot quyidagi funksiyalarga ega bo‘ladi:
+- Kino qidirish.
+- Kino katalogi.
+- Kino kodlari.
+- Sevimlilar.
+- Majburiy obuna.
+- Foydalanuvchilar statistikasi.
+- Admin boshqaruvi.
+- Reklama.
+- Shaxsiy sozlamalar.
+8.3. Bot muddati
+Har bir shaxsiy bot uchun standart amal qilish muddati 90 kun.
+
+Tizim quyidagilarni nazorat qiladi:
+- Bot yaratilgan sana.
+- Bot egasi.
+- Bot tokeni.
+- Bot username'i.
+- Faoliyat holati.
+- Tugash sanasi.
+- Muddatni uzaytirish holati.
+Muddati tugagan bot avtomatik ravishda to‘xtatiladi va egasiga xabar yuboriladi.
+8.4. Shaxsiy bot xavfsizligi
+Bot tokenlari oddiy matn ko‘rinishida foydalanuvchilarga ko‘rsatilmaydi. Tokenlar xavfsiz saqlanishi, loglarga chiqarilmasligi va ruxsatsiz o‘zgartirilmasligi kerak.
+
+Bir token bir nechta botga biriktirilishiga yo‘l qo‘yilmaydi. Bot egasi faqat o‘z botini boshqarishi mumkin. Founder esa barcha botlarni nazorat qila oladi.
+9. Reklama tizimi
+Reklama tizimi platforma daromadini shakllantirish va foydalanuvchilarga e'lonlarni ko‘rsatish uchun ishlatiladi.
+
+Reklama turlari:
+1. Matnli reklama.
+2. Rasmli reklama.
+3. Tugmali reklama.
+4. Havolali reklama.
+5. Kanalga yo‘naltiruvchi reklama.
+Har bir reklama uchun:
+- Reklama nomi.
+- Reklama matni.
+- Rasm fayli (ixtiyoriy).
+- Tugma matni.
+- Tugma havolasi.
+- Boshlanish sanasi.
+- Tugash sanasi.
+- Faollik holati.
+- Ko‘rishlar soni.
+- Bosishlar soni.
+Reklamalar Admin uchun can_ads huquqi bilan himoyalanadi. Owner va Founder barcha reklamalarni boshqaradi.
+10. Majburiy obuna tizimi
+Foydalanuvchilar botdan to‘liq foydalanishdan oldin belgilangan Telegram kanallariga obuna bo‘lishlari kerak.
+
+Boshqaruv imkoniyatlari:
+- Kanal qo‘shish.
+- Kanalni o‘chirish.
+- Kanal username yoki ID sini saqlash.
+- Kanal havolasini belgilash.
+- Obunani tekshirish.
+- Obuna bo‘lmagan foydalanuvchiga ogohlantirish yuborish.
+- «Obunani tekshirish» tugmasi.
+Bot kanalga obunani tekshirish uchun kerakli huquqlarga ega bo‘lishi lozim. Kanal tekshiruvi muvaffaqiyatli bajarilmaganda tizim noto‘g‘ri ravishda obunani tasdiqlamasligi kerak.
+11. Ommaviy xabar yuborish
+Admin can_broadcast huquqiga ega bo‘lsa, ommaviy xabar yuborishi mumkin.
+
+Xabar turlari:
+- Oddiy matn.
+- Rasm va matn.
+- Video va matn.
+- Tugmali xabar.
+Yuborish tizimida:
+- Xabarni oldindan ko‘rish.
+- Yuborishni tasdiqlash.
+- Yuborish jarayonini kuzatish.
+- Muvaffaqiyatli yuborilganlar soni.
+- Xatolik yuz berganlar soni.
+- Bloklagan foydalanuvchilarni aniqlash.
+Ommaviy xabarlar navbat orqali yuboriladi. Telegram limitlariga rioya qilinadi va foydalanuvchiga takroriy xabar yuborilishining oldi olinadi.
+12. Statistika tizimi
+Statistika alohida boshqaruv bo‘limi sifatida ishlab chiqiladi.
+12.1. Umumiy statistika
+Founder va Owner quyidagilarni ko‘ra oladi:
+- Jami foydalanuvchilar.
+- Bugun qo‘shilgan foydalanuvchilar.
+- Haftalik yangi foydalanuvchilar.
+- Oylik yangi foydalanuvchilar.
+- Faol foydalanuvchilar.
+- Premium foydalanuvchilar.
+- Jami kinolar.
+- Jami seriallar.
+- Jami multfilmlar.
+- Jami kino tomoshalari.
+- Shaxsiy botlar soni.
+- Faol va muddati tugagan botlar.
+- Jami to‘lovlar.
+- Umumiy tushum.
+- Reklama ko‘rsatkichlari.
+12.2. Shaxsiy statistika
+Oddiy foydalanuvchi quyidagilarni ko‘radi:
+- Ro‘yxatdan o‘tgan sana.
+- Ko‘rilgan kinolar soni.
+- Sevimlilar soni.
+- Qidiruvlar soni.
+- Premium holati.
+- Premium tugash sanasi.
+13. SQL ma'lumotlar bazasi
+Loyihaning asosiy ma'lumotlar bazasi cinerova.db nomi bilan yaratiladi.
+
+SQLite barcha asosiy ma'lumotlarni saqlaydi. Har bir jadval aniq vazifa uchun ishlatiladi.
+13.1. users — foydalanuvchilar
+Maydonlar:
+- id — avtomatik ID.
+- telegram_id — Telegram foydalanuvchi ID, UNIQUE.
+- username — Telegram username.
+- full_name — ism va familiya.
+- role — foydalanuvchi roli.
+- is_blocked — blok holati.
+- created_at — ro‘yxatdan o‘tgan sana.
+- last_active — oxirgi faollik.
+13.2. admins — adminlar
+Maydonlar:
+- id.
+- telegram_id.
+- role.
+- can_movies.
+- can_import.
+- can_broadcast.
+- can_ads.
+- added_by.
+- created_at.
+Adminlar soni 5 ta bilan cheklanadi. Founder va Owner ushbu limitga kiritilmaydi.
+13.3. movies — kino katalogi
+Maydonlar:
+- id.
+- code.
+- title.
+- category.
+- description.
+- poster_file_id.
+- video_file_id.
+- file_unique_id.
+- year.
+- duration.
+- is_premium.
+- is_published.
+- is_premiere.
+- added_by.
+- created_at.
+- updated_at.
+code takrorlanmasligi uchun UNIQUE bo‘ladi.
+13.4. series_seasons — serial fasllari
+Maydonlar:
+- id.
+- series_id.
+- season_number.
+- title.
+- created_at.
+13.5. series_episodes — serial qismlari
+Maydonlar:
+- id.
+- season_id.
+- episode_number.
+- code.
+- title.
+- video_file_id.
+- file_unique_id.
+- duration.
+- is_premium.
+- is_published.
+- created_at.
+13.6. favorites — sevimlilar
+Maydonlar:
+- id.
+- user_id.
+- movie_id.
+- created_at.
+Bir foydalanuvchi bir kinoni takroran saqlay olmasligi uchun user_id va movie_id birgalikda UNIQUE qilinadi.
+13.7. history — ko‘rish tarixi
+Maydonlar:
+- id.
+- user_id.
+- movie_id.
+- viewed_at.
+13.8. premium — Premium obunalar
+Maydonlar:
+- id.
+- user_id.
+- plan.
+- start_date.
+- end_date.
+- status.
+- granted_by.
+- created_at.
+13.9. payments — to‘lovlar
+Maydonlar:
+- id.
+- user_id.
+- amount.
+- currency.
+- plan.
+- payment_method.
+- transaction_id.
+- status.
+- created_at.
+- confirmed_at.
+13.10. ads — reklamalar
+Maydonlar:
+- id.
+- title.
+- text.
+- photo_file_id.
+- button_text.
+- button_url.
+- start_date.
+- end_date.
+- is_active.
+- views.
+- clicks.
+- created_by.
+13.11. channels — majburiy obuna kanallari
+Maydonlar:
+- id.
+- chat_id.
+- username.
+- invite_link.
+- is_active.
+- created_at.
+13.12. import_channels — import kanallari
+Maydonlar:
+- id.
+- chat_id.
+- title.
+- username.
+- is_active.
+- added_by.
+- created_at.
+13.13. referrals — taklif tizimi
+Maydonlar:
+- id.
+- referrer_id.
+- referred_id.
+- created_at.
+Bir foydalanuvchi taklif qiluvchi sifatida faqat bir marta hisoblanadi.
+13.14. logs — faoliyat jurnali
+Maydonlar:
+- id.
+- actor_id.
+- action.
+- details.
+- created_at.
+Adminlar va boshqaruvchilar amalga oshirgan muhim harakatlar qayd etiladi.
+13.15. platform_bots — shaxsiy botlar
+Maydonlar:
+- id.
+- owner_id.
+- token_encrypted.
+- username.
+- status.
+- created_at.
+- expires_at.
+- last_started_at.
+13.16. custom_buttons — qo‘shimcha tugmalar
+Maydonlar:
+- id.
+- bot_id.
+- text.
+- url.
+- position.
+- is_active.
+13.17. bulk_queue — ommaviy xabarlar navbati
+Maydonlar:
+- id.
+- campaign_id.
+- user_id.
+- status.
+- error.
+- sent_at.
+13.18. settings — platforma sozlamalari
+Maydonlar:
+- key.
+- value.
+- updated_by.
+- updated_at.
+Til sozlamalari ushbu jadvalda ham saqlanmaydi.
+13.19. Qo‘shimcha texnik talablar
+- SQL jadvallari avtomatik yaratiladi.
+- Ma'lumotlar bazasi har ishga tushganda tekshiriladi.
+- Eski bazani yangilash uchun migratsiyalar qo‘llanadi.
+- Barcha asosiy bog‘lanishlar Foreign Key bilan himoyalanadi.
+- PRAGMA foreign_keys = ON yoqiladi.
+- Takroriy yozuvlar cheklanadi.
+- Kerakli maydonlarga indekslar qo‘yiladi.
+- SQL tranzaksiyalaridan foydalaniladi.
+- Bir vaqtning o‘zida bir nechta so‘rov kelganda ma'lumotlar yaxlitligi saqlanadi.
+14. Xavfsizlik tizimi
+Platformada barcha muhim amallar vakolat asosida tekshiriladi.
+
+Talablar:
+- Founder ID .env ichida saqlanadi.
+- Bot tokenlari .env yoki xavfsiz maxfiy sozlamalarda saqlanadi.
+- Shaxsiy bot tokenlari shifrlanadi.
+- Tokenlar loglarda ko‘rsatilmaydi.
+- Har bir Admin amali oldidan ruxsat tekshiriladi.
+- Foydalanuvchilar boshqa foydalanuvchilarning shaxsiy ma'lumotlarini ko‘ra olmaydi.
+- Shaxsiy bot egasi faqat o‘z botini boshqaradi.
+- SQL so‘rovlarida parametrli so‘rovlardan foydalaniladi.
+- Noto‘g‘ri kiritilgan ma'lumotlar tekshiriladi.
+- Xatolar log faylga yoziladi.
+- Bot qayta ishga tushganda avvalgi ma'lumotlar saqlanib qoladi.
+Muhim: foydalanuvchining bot tokeni qabul qilingandan so‘ng u xavfsiz saqlanishi, botni boshqarish uchun ishlatilishi va boshqa foydalanuvchiga oshkor qilinmasligi shart.
+15. Texnik loyiha papkalari
+Loyiha quyidagi tartibda tashkil qilinadi:
+CINEROVA/
+│
+├── bot.py
+├── config.py
+├── database.py
+├── keyboards.py
+├── states.py
+├── requirements.txt
+├── .env
+│
+├── handlers/
+│   ├── start.py
+│   ├── users.py
+│   ├── movies.py
+│   ├── catalog.py
+│   ├── favorites.py
+│   ├── history.py
+│   ├── premium.py
+│   ├── payments.py
+│   ├── admin.py
+│   ├── owner.py
+│   ├── founder.py
+│   ├── platform.py
+│   ├── advertising.py
+│   ├── broadcast.py
+│   └── statistics.py
+│
+├── services/
+│   ├── movie_service.py
+│   ├── import_service.py
+│   ├── payment_service.py
+│   ├── subscription_service.py
+│   ├── bot_manager.py
+│   ├── broadcast_service.py
+│   └── statistics_service.py
+│
+├── database/
+│   ├── cinerova.db
+│   └── migrations/
+│
+└── logs/
+    └── bot.log
+Har bir fayl o‘z vazifasini bajaradi. Barcha kodni bitta katta faylga joylashtirish shart emas. Lekin loyiha ishga tushganda barcha modullar to‘g‘ri bog‘langan bo‘lishi kerak.
+16. Ishga tushirish va sozlash
+Loyihani Windows 11 yoki Linux serverda ishga tushirish mumkin.
+
+Kerakli kutubxonalar:
+pip install "python-telegram-bot>=22,<23" aiosqlite python-dotenv cryptography
+.env fayli:
+BOT_TOKEN=TELEGRAM_BOT_TOKEN
+OWNER_ID=FOUNDER_TELEGRAM_ID
+DATABASE_PATH=database/cinerova.db
+ENCRYPTION_KEY=YOUR_ENCRYPTION_KEY
+BOT_TOKEN — asosiy bot tokeni.
+
+OWNER_ID — Founder Telegram ID raqami.
+
+DATABASE_PATH — SQL bazasining joylashuvi.
+
+ENCRYPTION_KEY — shaxsiy bot tokenlarini shifrlash kaliti.
+
+Loyiha ishga tushganda quyidagi jarayonlar avtomatik bajariladi:
+1. Konfiguratsiya tekshiriladi.
+2. Ma'lumotlar bazasi ochiladi.
+3. Jadvallar va indekslar tekshiriladi.
+4. Migratsiyalar bajariladi.
+5. Founder huquqi aniqlanadi.
+6. Bot komandalar va handlerlarni ro‘yxatdan o‘tkazadi.
+7. Bot ishga tushadi.
+8. Xatolar logga yoziladi.
+17. Barcha boshqaruv bo‘limlari
+Founder va Owner boshqaruv panelida quyidagi bo‘limlar bo‘lishi kerak:
+1. Foydalanuvchilar boshqaruvi.
+2. Adminlar boshqaruvi.
+3. Kino katalogi.
+4. Seriallar boshqaruvi.
+5. Kino kodlari jadvali.
+6. Kino import qilish.
+7. Premium boshqaruvi.
+8. To‘lovlar boshqaruvi.
+9. Reklamalar boshqaruvi.
+10. Majburiy obuna kanallari.
+11. Shaxsiy botlar boshqaruvi.
+12. Ommaviy xabar yuborish.
+13. Platforma statistikasi.
+14. Faoliyat jurnali.
+15. Umumiy sozlamalar.
+Adminlarga esa faqat o‘z vakolatiga tegishli bo‘limlar ko‘rsatiladi.
+18. Loyihaga kiritilmaydigan funksiyalar
+Quyidagi funksiyalar ushbu versiyada bo‘lmaydi:
+- Til tanlash.
+- Tilni almashtirish.
+- Rus va ingliz tilidagi interfeys.
+- Backup/restore boshqaruv bo‘limi.
+- Founder huquqini oddiy Admin yoki Owner tomonidan o‘zgartirish.
+- Ruxsatsiz kino katalogini boshqarish.
+- Ruxsatsiz shaxsiy botni boshqarish.
+19. Ishlab chiqish tartibi va yakuniy sinov
+Loyiha quyidagi bosqichlarda ishlab chiqiladi. Har bir bosqich tugagandan keyin sinovdan o‘tkaziladi.
+
+1-bosqich — Asosiy bot va SQL baza
+- Botni ishga tushirish.
+- /start va asosiy menyu.
+- Foydalanuvchilarni ro‘yxatga olish.
+- SQLite bazasini yaratish.
+- Founder, Owner va Admin rollari.
+2-bosqich — Kino katalogi
+- Kino qo‘shish.
+- Kino tahrirlash.
+- Kino o‘chirish.
+- Serial va qismlar.
+- Premyeralar.
+- Kino kodlari.
+- Kanal importi.
+- Qidiruv tizimi.
+3-bosqich — Foydalanuvchi xizmatlari
+- Sevimlilar.
+- Ko‘rish tarixi.
+- Profil.
+- Shaxsiy statistika.
+- Katalog navigatsiyasi.
+4-bosqich — Premium va to‘lovlar
+- Premium tariflar.
+- Premium berish.
+- Premiumni bekor qilish.
+- To‘lov holatlari.
+- Premium limitlari.
+5-bosqich — Shaxsiy botlar
+- Bot tokenini tekshirish.
+- Botni ro‘yxatga olish.
+- Botni ishga tushirish.
+- Bot egasini aniqlash.
+- 90 kunlik muddat.
+- Botni to‘xtatish va boshqarish.
+6-bosqich — Reklama va ommaviy xabarlar
+- Reklama yaratish.
+- Reklama ko‘rsatish.
+- Reklama statistikasi.
+- Ommaviy xabarlar navbati.
+- Yuborish natijalarini qayd etish.
+7-bosqich — Yakuniy sinov
+- Har bir rol huquqlarini tekshirish.
+- Kino qo‘shish va qidirishni sinash.
+- SQL ma'lumotlar yaxlitligini tekshirish.
+- Premium muddatlarini tekshirish.
+- Shaxsiy botlar ishlashini tekshirish.
+- Xatoliklar va xavfsizlikni sinash.
+- Server qayta ishga tushganda tizim tiklanishini tekshirish.
+20. Yakuniy majburiy talablar
+Loyiha tayyor bo‘lganda quyidagi shartlarning barchasi bajarilgan bo‘lishi kerak:
+№	Talab	Natija
+1	Faqat o‘zbek tili	Majburiy
+2	Til tanlash funksiyasi	Mavjud emas
+3	SQLite SQL bazasi	To‘liq ishlaydi
+4	Kino katalogi	To‘liq ishlaydi
+5	Kino qo‘shish va tahrirlash	To‘liq ishlaydi
+6	Serial va fasllar	To‘liq ishlaydi
+7	Kino kodi	Avtomatik va takrorlanmas
+8	Kino qidirish	Nom va kod orqali
+9	Kino importi	Kanal orqali
+10	Sevimlilar	To‘liq ishlaydi
+11	Ko‘rish tarixi	To‘liq ishlaydi
+12	Premium tizimi	30/90/180/365 kun
+13	Founder va Owner	To‘liq boshqaruv
+14	Adminlar	Maksimum 5 ta
+15	Admin vakolatlari	Alohida belgilanadi
+16	Shaxsiy bot yaratish	To‘liq ishlaydi
+17	Shaxsiy bot muddati	90 kun
+18	Majburiy obuna	To‘liq ishlaydi
+19	Reklama	To‘liq boshqariladi
+20	Ommaviy xabar	Navbat orqali
+21	Statistika	Umumiy va shaxsiy
+22	Faoliyat jurnali	Barcha muhim amallar
+23	Xavfsizlik	Rol va token nazorati
+24	Backup/restore	Kiritilmaydi
+Yakuniy xulosa: CINEROVA oddiy kino botidan ko‘ra kengroq tizim bo‘ladi. Unda kino katalogi, avtomatik kodlash, seriallar, Premium, reklama, foydalanuvchilar boshqaruvi va ko‘plab shaxsiy botlarni bitta markazdan boshqarish imkoniyati mavjud bo‘ladi.
+
+Ushbu hujjat loyihaning asosiy texnik talablari hisoblanadi. Hech bir bo‘lim faqat ko‘rinish uchun yaratilmasligi kerak: barcha tugmalar, menyular, SQL amallari va boshqaruv funksiyalari haqiqatan ishlashi, xatolar tekshirilishi va foydalanuvchi ruxsatlari bilan himoyalanishi shart.

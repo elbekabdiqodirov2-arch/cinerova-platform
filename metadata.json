@@ -1,0 +1,6 @@
+{
+  "name": "ZiyoTarjima",
+  "description": "Har qanday matn va tasvirni o‘zbek tiliga sifatli, jonli va tabiiy uslubda tarjima qiluvchi intellektual tizim.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

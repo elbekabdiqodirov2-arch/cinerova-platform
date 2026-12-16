@@ -1,0 +1,16771 @@
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+import {
+  normalizeUzbekForMatch,
+  stripMarkdownArtifacts,
+  toNewUzbek,
+  toNewUzbekTelegramHtml,
+} from "./uzbek.ts";
+import {
+  addAuthorizedFounderId,
+  addCategory,
+  addMovieRequest,
+  addOrUpdateBotTeamMember,
+  addOrUpdateTeamMember,
+  analyzeSeriesGaps,
+  appendAiSessionTurn,
+  appendLog,
+  applyQuickCardUpdateToSettings,
+  attachMessageIdToLastAssistantTurn,
+  batchAddEpisodes,
+  BOT_EXTENSION_PLANS,
+  BOT_REFERRAL_TIERS,
+  buildAndSaveDailyReport,
+  bumpImportChannelStats,
+  clearWatchHistory,
+  computePlatformStats,
+  consumeDailySearchQuota,
+  consumeHiddenSearchUse,
+  consumeHiddenSectionUse,
+  createPayment,
+  createPersonalBotRecord,
+  createUserReport,
+  deleteMovieById,
+  deletePersonalBotRecord,
+  deleteSponsorChannel,
+  deleteVipPlan,
+  expireOverduePremiums,
+  findCategoryByIdOrName,
+  findContentByFileUniqueId,
+  findPersonalBotForError,
+  findSupportRouteByMessage,
+  findUserByIdOrUsername,
+  finishContestAndAwardWinner,
+  generateNextUniqueMovieCode,
+  getActiveContest,
+  getActivePremiumForUser,
+  getAllRunnablePersonalBots,
+  getAllUsers,
+  getAuthorizedFounderIds,
+  getBotBehaviors,
+  getBotErrors,
+  getBotOwnerDisplayHandle,
+  getBotPageBySlugOrCommand,
+  getBotPages,
+  getBotSettings,
+  getBotSubscriberUserIds,
+  getBotTeamMemberByTelegramId,
+  getBotTeamMembers,
+  getCanonicalBotHandle,
+  getCategories,
+  getChannelScanCheckpoint,
+  getChannels,
+  getChildCategories,
+  getContestMonthKey,
+  getContestParticipants,
+  getCreatedUserBots,
+  getCustomButtons,
+  getDailyReports,
+  getEnrichedWatchHistory,
+  getEpisodeByCode,
+  getEpisodes,
+  getExpiredActivePersonalBots,
+  getExpiringPremiumUsersForReminder,
+  getHiddenCategories,
+  getHiddenMovieByCode,
+  getHiddenSearchUsage,
+  getHiddenSectionMovies,
+  getHiddenSectionUsage,
+  getImportChannels,
+  getLatestContest,
+  getManagedActiveVipSubscribers,
+  getMonthKey,
+  getMonthlyPopularMovies,
+  getMovieByCode,
+  getMovieRequestById,
+  getMovieRequests,
+  getMovies,
+  getPaginatedEpisodes,
+  getPayments,
+  getPersonalBots,
+  getPersonalBotTokenById,
+  getPollingEnabled,
+  getPremiumSubscribers,
+  getPublicAdminSupportHandle,
+  getRecentMoviesLastDays,
+  getSeasons,
+  getSupportRouteByToken,
+  getTeamMemberByTelegramId,
+  getTeamMembers,
+  getTrueFounderUserId,
+  getUserById,
+  getUserContestCount,
+  getUserReferralBalance,
+  getUserReports,
+  getUserSubscriptionTier,
+  getVipPlans,
+  getVipUserIds,
+  getVisibleTeamMembers,
+  getVisibleTopLevelCategories,
+  grantPremium,
+  hasBotStaffPermission,
+  hasMovieFileUniqueId,
+  hasStaffPermission,
+  HIDDEN_FREE_TRIAL_LIMIT,
+  HIDDEN_SESSION_TIMEOUT_MS,
+  incrementMovieSearch,
+  incrementMovieView,
+  isAuthorizedFounderId,
+  isContestEnrolled,
+  enrollUserInContest,
+  isFounderElevationActive,
+  isLockedByFounder,
+  isMovieSerialPromptSuppressed,
+  isScopedHiddenCode,
+  listBotAdminChannels,
+  setMoviePosterFileId,
+  isTrueFounder,
+  isUserPremium,
+  logToFile,
+  markDailyReportSent,
+  markNotificationOnce,
+  parseEpisodeHint,
+  parseStructuredMovieCaption,
+  pickActiveAdAndTrack,
+  promotePendingContestReferrals,
+  recordBotError,
+  recordContestReferral,
+  recordFounderDirective,
+  recordPendingContestReferral,
+  recordWatchHistory,
+  redactFounderMetadataForViewer,
+  redeemReferralsForBotExtension,
+  removeAuthorizedFounderId,
+  removeBotTeamMemberById,
+  removeTeamMemberById,
+  renameCategory,
+  reorganizeAndCleanCatalog,
+  replaceAdminMember,
+  replaceBotAdminMember,
+  resolveBotError,
+  resolveBotErrorsByBotId,
+  resolveModerationItem,
+  revokePremium,
+  clearBackupExportHistory,
+  getBackupExportConfig,
+  getMoviesForBot,
+  isItemExportedToBackup,
+  markItemExportedToBackup,
+  revokeUserBotMembership,
+  setBackupExportConfig,
+  syncPersonalBotMovieToMain,
+  rewriteBotMentionsAndLinks,
+  sanitizeHttpUrl,
+  saveSupportRoute,
+  searchCatalogMovies,
+  setCategoryHidden,
+  setChannelScanCheckpoint,
+  setFounderElevation,
+  setFounderStealthRole,
+  setImportChannelApproval,
+  setMovieCategoryDirect,
+  setMovieSerialPromptDecision,
+  setPersonalBotActive,
+  setPollingEnabled,
+  setSozlashSessionActive,
+  smartUpsertMovieOrPart,
+  startMonthlyContest,
+  stopMonthlyContest,
+  updateCategory,
+  isBareNumericOrTrivialTitle,
+  renameMovieOrEpisode,
+  resolveMovieFranchisePartMeta,
+  splitPrimaryAndParentheticalOriginalTitle,
+  stripEpisodeNumberPrefix,
+  stripMovieTitleNoise,
+  suggestNormalizedMovieTitle,
+  toggleFavorite,
+  toggleUserBlock,
+  touchPersonalBotStarted,
+  trackAdClick,
+  transferBotOwnership,
+  transferOwnership,
+  transferTrueFounder,
+  updateBotMemberPermissions,
+  updateBotSettings,
+  updateMemberPermissions,
+  updateMovieRequestStatus,
+  updatePaymentStatus,
+  updatePersonalBotRuntimeStatus,
+  updateStaffUsername,
+  updateVipPlanDetails,
+  upsertBotSubscriber,
+  upsertImportChannel,
+  upsertMovie,
+  upsertPendingImportChannel,
+  upsertSponsorChannel,
+  upsertUser,
+  upsertVipPlan,
+  deleteGroupGate,
+  getGroupGate,
+  hasUserStartedBot,
+  isGroupMemberVerified,
+  listGroupGates,
+  markGroupMemberVerified,
+  markUserStartedBot,
+  replaceMovieVideo,
+  toggleGroupGate,
+  upsertGroupGate,
+  type BatchEpisodeInputItem,
+  type ContestParticipant,
+  type ContestRecord,
+} from "./database.ts";
+import {
+  checkImportedSequelsOnInternet,
+  classifyAndNormalizeUploadedMedia,
+  identifyTitleFromVideoThumbnail,
+  registerAiBroadcastDispatcher,
+  runFullCatalogAiCleanup,
+  runUnifiedAiTurn,
+  type ReplyContext,
+  type SmartMediaClassification,
+  type UnifiedAiResponse,
+} from "./ai.ts";
+import { PUBLIC_BOT_COMMANDS } from "../src/data/commandsRegistry.ts";
+import { DEFAULT_UZBEK_BANK_METHODS } from "../src/data/kinoSeed.ts";
+import type {
+  AdminPermissions,
+  AdUnit,
+  BotBlueprint,
+  BotPageItem,
+  BroadcastMessageType,
+  BroadcastScope,
+  EpisodeItem,
+  MovieItem,
+  MovieRequestItem,
+  PaymentRecord,
+  SponsorChannel,
+  TelegramBotStatus,
+  TelegramUserRecord,
+  UzbekBankMethod,
+} from "../src/types/kino.ts";
+
+const ASSETS_IMAGES_DIR = path.resolve(process.cwd(), "src", "assets", "images");
+const RUNTIME_WEBHOOK_SECRET = crypto.randomBytes(24).toString("hex");
+
+let pollingActive = false;
+let pollingAbortController: AbortController | null = null;
+let pollingOffset = 0;
+let lastBotError: string | null = null;
+let cachedBotUsername = "";
+let expirySweepInterval: ReturnType<typeof setInterval> | null = null;
+let contestSweepInterval: ReturnType<typeof setInterval> | null = null;
+let personalBotWatchdogInterval: ReturnType<typeof setInterval> | null = null;
+
+// Personal bots active polling controllers keyed by botId
+const personalBotWorkers = new Map<
+  string,
+  { abort: AbortController; offset: number; username: string }
+>();
+
+type UserDialogMode =
+  | "idle"
+  | "ai_chat"
+  | "sozlash_ai"
+  | "founder_add_target"
+  | "founder_allow_add"
+  | "awaiting_search"
+  | "awaiting_request"
+  | "awaiting_report_reason"
+  | "awaiting_bot_token"
+  | "awaiting_payment_receipt"
+  | "awaiting_bot_payment_receipt"
+  | "awaiting_admin_message"
+  | "awaiting_user_reply"
+  | "admin_set_username"
+  | "admin_edit_card"
+  | "admin_edit_bank"
+  | "admin_edit_plan"
+  | "admin_add_plan"
+  | "admin_add_movie"
+  | "admin_bulk_movies"
+  | "admin_batch_episodes"
+  | "admin_insert_slot_ep"
+  | "admin_channel_add"
+  | "admin_team_add"
+  | "admin_team_swap"
+  | "admin_transfer_owner"
+  | "admin_pick_msg_user"
+  | "admin_message_user"
+  | "admin_broadcast"
+  | "admin_broadcast_btn"
+  | "admin_broadcast_btn_label"
+  | "admin_broadcast_btn_url"
+  | "admin_grant_vip"
+  | "admin_revoke_vip"
+  | "admin_cat_wiz_name"
+  | "admin_cat_wiz_desc"
+  | "admin_cat_rename"
+  | "admin_movie_rename"
+  | "admin_movie_replace_video"
+  | "admin_movie_poster"
+  | "awaiting_hidden_code"
+  | "admin_hidden_upload"
+  | "admin_hidden_poster"
+  | "admin_backup_channel"
+  | "awaiting_id_lookup";
+
+interface PendingAdminVideoItem {
+  fileId: string;
+  fileUniqueId?: string;
+  duration?: number;
+  fileName?: string;
+  caption?: string;
+  thumbnailFileId?: string;
+}
+
+export type UserNavRoute =
+  | { kind: "catalog" }
+  | { kind: "category"; categoryId: string; sortBy: "new" | "views"; page: number }
+  | { kind: "recent"; page: number }
+  | { kind: "popular"; page: number }
+  | { kind: "history"; page: number }
+  | { kind: "favorites" }
+  | { kind: "search"; query: string }
+  | { kind: "series"; movieId: string }
+  | { kind: "season"; movieId: string; season: number; page: number }
+  | { kind: "movie"; code: string };
+
+const userDialogModes = new Map<string, UserDialogMode>();
+const userNavStacks = new Map<string, UserNavRoute[]>();
+const pendingAdminVideo = new Map<number, PendingAdminVideoItem>();
+const pendingAdminVideoQueue = new Map<number, PendingAdminVideoItem[]>();
+const pendingAdminPosterFileId = new Map<number, string>();
+const pendingAdminCategoryId = new Map<number, string>();
+const pendingPaymentPlanId = new Map<number, string>();
+const pendingBotExtPayment = new Map<number, { botId: string; planId: string }>();
+const pendingReportCode = new Map<number, string>();
+const pendingMovieRenameTarget = new Map<number, { movieId: string; episodeId?: string }>();
+const pendingMovieReplaceTarget = new Map<number, string>();
+const pendingMoviePosterTarget = new Map<number, string>();
+const pendingBatchSeriesId = new Map<number, string>();
+const pendingBatchEpisodeItems = new Map<number, BatchEpisodeInputItem[]>();
+const pendingSlotTarget = new Map<
+  number,
+  { movieId: string; season: number; episodeNumber?: number }
+>();
+const pendingBroadcastDraft = new Map<
+  number,
+  {
+    audience: "all" | "free" | "vip";
+    scope?: BroadcastScope;
+    targetChannelId?: string;
+    title: string;
+    message: string;
+    messageType: BroadcastMessageType;
+    fileId?: string;
+    movieCode?: string;
+    buttonText?: string;
+    buttonUrl?: string;
+  }
+>();
+const pendingVipTargetUser = new Map<number, { userId: number; label: string }>();
+const pendingSwapTargetAdmin = new Map<number, number>();
+const pendingStaffMessageTarget = new Map<number, number>();
+const pendingStaffRequestId = new Map<number, string>();
+const pendingUserReplyStaffId = new Map<number, number>();
+const pendingBankEditId = new Map<number, string>();
+const pendingPlanEditId = new Map<number, string>();
+const pendingPlanCreateTier = new Map<number, "premium" | "vip">();
+const pendingCatWizard = new Map<
+  number,
+  { parentId?: string | null; name?: string; description?: string }
+>();
+const pendingCatRenameId = new Map<number, string>();
+const hiddenSectionUnlocked = new Map<string, number>();
+const pendingHiddenPosterMovieId = new Map<number, string>();
+const pendingHiddenUploadTarget = new Map<
+  number,
+  { categoryId: string; parentMovieId?: string }
+>();
+
+// Single active catalog/movie window tracker per (bot, chat) so old windows auto-close when a new one opens
+const activeCatalogWindowMsgIds = new Map<string, number>();
+
+export async function sendTrackedCatalogMessage(
+  token: string,
+  chatId: number,
+  method: "sendMessage" | "sendPhoto",
+  payload: Record<string, unknown>
+): Promise<{ message_id?: number } | null> {
+  const key = `${token.slice(0, 12)}:${chatId}`;
+  const prevMsgId = activeCatalogWindowMsgIds.get(key);
+  if (prevMsgId) {
+    void callTelegramWithToken(token, "deleteMessage", {
+      chat_id: chatId,
+      message_id: prevMsgId,
+    }).catch(() => undefined);
+    activeCatalogWindowMsgIds.delete(key);
+  }
+  const sent = await callTelegramWithToken<{ message_id?: number }>(token, method, payload);
+  if (sent?.message_id) {
+    activeCatalogWindowMsgIds.set(key, sent.message_id);
+  }
+  return sent ?? null;
+}
+
+// Fast 60-second admin cache for group gatekeeping so non-admin messages delete instantaneously
+const groupAdminCache = new Map<string, { isAdmin: boolean; expiresAt: number }>();
+
+function getCachedGroupAdmin(chatId: number, userId: number): boolean | null {
+  const entry = groupAdminCache.get(`${chatId}:${userId}`);
+  if (!entry || Date.now() > entry.expiresAt) return null;
+  return entry.isAdmin;
+}
+
+function setCachedGroupAdmin(chatId: number, userId: number, isAdmin: boolean): void {
+  groupAdminCache.set(`${chatId}:${userId}`, {
+    isAdmin,
+    expiresAt: Date.now() + 60_000,
+  });
+}
+
+// Backup / Export Channel active job tracker
+const activeBackupExports = new Map<string, { stopRequested: boolean; running: boolean }>();
+
+export async function muteBlockedUserAcrossGroups(
+  token: string,
+  userId: number
+): Promise<void> {
+  revokeUserBotMembership(userId);
+  const gates = listGroupGates().filter((g) => g.isEnabled && g.chatType === "supergroup");
+  for (const g of gates) {
+    void muteUserInSupergroup(token, Number(g.chatId), userId).catch(() => undefined);
+  }
+}
+
+async function sendAdminBackupHub(token: string, chatId: number): Promise<void> {
+  const cfg = getBackupExportConfig();
+  const isRunning = activeBackupExports.get("main")?.running === true;
+  const mainMovies = getMovies(true).filter((m) => !m.isHiddenSection);
+  let totalExportable = 0;
+  for (const m of mainMovies) {
+    const eps = getEpisodes(m.id, true).filter((e) => Boolean(e.videoFileId));
+    if (eps.length > 0) totalExportable += eps.length;
+    else if (m.telegramFileId) totalExportable += 1;
+  }
+  const text = [
+    "💾 <b>Zaxira kanalga eksport</b>",
+    "",
+    `📡 Kanal: ${cfg.channelRef ? `<code>${escapeHtml(cfg.channelRef)}</code>` : "<i>Kiritilmagan</i>"}`,
+    `♻️ Avto-eksport: <b>${cfg.autoEnabled ? "🟢 Yoqilgan" : "⚪ Öçirilgan"}</b>`,
+    `🎬 Botdagi jami eksportbop fayllar: <b>${totalExportable} ta</b>`,
+    `✅ Zaxira kanalga yuborilganlar: <b>${cfg.exportedCount} ta</b>`,
+    isRunning ? "\n⏳ <b>Eksport jarayoni hozir faol ketmoqda...</b>" : "",
+    "",
+    "<i>Botdagi kinolar saqlanib qolişi uçun zaxira kanal linkini (yoki @username / -100... ID) kiritib, «▶️ START» tugmasini bosing.</i>",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const kb: Array<Array<Record<string, string>>> = [
+    [{ text: "🔗 Kanal linkini kiritiş", callback_data: "adm:backup_set_channel" }],
+  ];
+  if (cfg.channelRef) {
+    kb.push([
+      isRunning
+        ? { text: "⛔️ Eksportni töxtatiş", callback_data: "adm:backup_stop" }
+        : { text: "▶️ START — Eksportni boşlaş", callback_data: "adm:backup_start" },
+    ]);
+    kb.push([
+      {
+        text: cfg.autoEnabled ? "♻️ Avto-eksportni öçiriş" : "♻️ Avto-eksportni yoqiş",
+        callback_data: "adm:backup_toggle_auto",
+      },
+      { text: "🔄 Tarixni tozalash", callback_data: "adm:backup_reset" },
+    ]);
+  }
+  kb.push([
+    { text: "⬅️ Katalog vositalari", callback_data: "adm:catalog_tools" },
+    { text: "🏠 Boşqaruv paneli", callback_data: "adm:home" },
+  ]);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: kb },
+  });
+}
+
+function buildBackupCaption(movie: MovieItem, ep?: EpisodeItem): string {
+  const titleLine = ep
+    ? `🎬 <b>${escapeHtml(movie.title)}</b> — ${ep.season}-mavsum ${ep.episodeNumber}-qism`
+    : `🎬 <b>${escapeHtml(movie.title)}</b>`;
+  const code = ep?.code || movie.code;
+  const parts = [
+    titleLine,
+    `🆔 Kod: <code>${escapeHtml(code)}</code>`,
+    `🎭 Janr: ${escapeHtml(movie.genre || "Drama")} · 📅 ${movie.year} · 💎 ${escapeHtml(movie.quality)}`,
+    ep?.title && ep.title !== `${ep.episodeNumber}-qism` ? `📝 ${escapeHtml(ep.title)}` : "",
+    movie.description ? `\n${escapeHtml(movie.description.slice(0, 500))}` : "",
+  ].filter(Boolean);
+  return parts.join("\n").slice(0, 1000);
+}
+
+async function runBackupChannelExport(token: string, notifyChatId: number): Promise<void> {
+  const cfg = getBackupExportConfig();
+  if (!cfg.channelRef) {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: notifyChatId,
+      text: "⚠️ Avval zaxira kanal linkini kiriting.",
+    }).catch(() => undefined);
+    return;
+  }
+  if (activeBackupExports.get("main")?.running) return;
+  const job = { stopRequested: false, running: true };
+  activeBackupExports.set("main", job);
+
+  const movies = getMovies(true).filter((m) => !m.isHiddenSection);
+  const queue: Array<{ itemKey: string; movie: MovieItem; ep?: EpisodeItem; fileId: string }> = [];
+  for (const m of movies) {
+    const eps = getEpisodes(m.id, true).filter((e) => Boolean(e.videoFileId));
+    if (eps.length > 0) {
+      for (const ep of eps) {
+        const key = `ep:${ep.id}`;
+        if (!isItemExportedToBackup(key, cfg.channelRef)) {
+          queue.push({ itemKey: key, movie: m, ep, fileId: ep.videoFileId! });
+        }
+      }
+    } else if (m.telegramFileId) {
+      const key = `mv:${m.id}`;
+      if (!isItemExportedToBackup(key, cfg.channelRef)) {
+        queue.push({ itemKey: key, movie: m, fileId: m.telegramFileId });
+      }
+    }
+  }
+
+  let statusMsgId: number | undefined;
+  try {
+    const init = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+      chat_id: notifyChatId,
+      text: `💾 <b>Zaxira kanalga eksport boşlandi!</b>\n📡 Kanal: <code>${escapeHtml(cfg.channelRef)}</code>\n📦 Yuboriladi: <b>${queue.length} ta</b>`,
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [[{ text: "⛔️ Töxtatiş", callback_data: "adm:backup_stop" }]],
+      },
+    });
+    statusMsgId = init?.message_id;
+  } catch {
+    statusMsgId = undefined;
+  }
+
+  let exported = 0;
+  let failed = 0;
+  try {
+    for (let i = 0; i < queue.length; i++) {
+      if (job.stopRequested) break;
+      const item = queue[i];
+      const res = await callTelegramForImportWithRetry<{ message_id?: number }>(
+        token,
+        "sendVideo",
+        {
+          chat_id: cfg.channelRef,
+          video: item.fileId,
+          caption: buildBackupCaption(item.movie, item.ep),
+          parse_mode: "HTML",
+          supports_streaming: true,
+        },
+        4
+      );
+      if (res.ok) {
+        markItemExportedToBackup({
+          itemKey: item.itemKey,
+          movieId: item.movie.id,
+          episodeId: item.ep?.id,
+          channelRef: cfg.channelRef,
+          telegramMessageId: res.result?.message_id,
+        });
+        exported += 1;
+      } else {
+        failed += 1;
+      }
+      if (statusMsgId && (i + 1) % 5 === 0) {
+        void callTelegramWithToken(token, "editMessageText", {
+          chat_id: notifyChatId,
+          message_id: statusMsgId,
+          text: `💾 <b>Zaxira kanalga eksport ketmoqda...</b>\n📊 ${i + 1} / ${queue.length} · ✅ ${exported} · ❌ ${failed}`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "⛔️ Töxtatiş", callback_data: "adm:backup_stop" }]],
+          },
+        }).catch(() => undefined);
+      }
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  } finally {
+    job.running = false;
+    activeBackupExports.delete("main");
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: notifyChatId,
+    text: [
+      job.stopRequested ? "⛔️ <b>Eksport töxtatildi.</b>" : "✅ <b>Zaxira kanalga eksport yakunlandi!</b>",
+      `📡 Kanal: <code>${escapeHtml(cfg.channelRef)}</code>`,
+      `✅ Yuborildi: <b>${exported} ta</b>`,
+      failed > 0 ? `❌ Xatolik: <b>${failed} ta</b> (bot kanalda admin ekanini tekşiring)` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [[{ text: "💾 Zaxira paneli", callback_data: "adm:backup_hub" }]],
+    },
+  }).catch(() => undefined);
+}
+
+async function maybeAutoExportMovieToBackup(
+  token: string,
+  movie: MovieItem,
+  ep?: EpisodeItem
+): Promise<void> {
+  const cfg = getBackupExportConfig();
+  if (!cfg.autoEnabled || !cfg.channelRef || movie.isHiddenSection) return;
+  const fileId = ep?.videoFileId || movie.telegramFileId;
+  if (!fileId) return;
+  const itemKey = ep ? `ep:${ep.id}` : `mv:${movie.id}`;
+  if (isItemExportedToBackup(itemKey, cfg.channelRef)) return;
+  const res = await callTelegramForImportWithRetry<{ message_id?: number }>(
+    token,
+    "sendVideo",
+    {
+      chat_id: cfg.channelRef,
+      video: fileId,
+      caption: buildBackupCaption(movie, ep),
+      parse_mode: "HTML",
+      supports_streaming: true,
+    },
+    3
+  );
+  if (res.ok) {
+    markItemExportedToBackup({
+      itemKey,
+      movieId: movie.id,
+      episodeId: ep?.id,
+      channelRef: cfg.channelRef,
+      telegramMessageId: res.result?.message_id,
+    });
+  }
+}
+
+function isHiddenSessionActive(mKey: string): boolean {
+  const openedAt = hiddenSectionUnlocked.get(mKey);
+  if (!openedAt) return false;
+  if (Date.now() - openedAt >= HIDDEN_SESSION_TIMEOUT_MS) {
+    hiddenSectionUnlocked.delete(mKey);
+    if (userDialogModes.get(mKey) === "awaiting_hidden_code") {
+      userDialogModes.set(mKey, "idle");
+    }
+    return false;
+  }
+  return true;
+}
+
+function openHiddenSession(mKey: string): number {
+  const now = Date.now();
+  hiddenSectionUnlocked.set(mKey, now);
+  return now;
+}
+
+function getHiddenRemainingMinutes(mKey: string): number {
+  const openedAt = hiddenSectionUnlocked.get(mKey);
+  if (!openedAt) return 25;
+  const remMs = Math.max(0, HIDDEN_SESSION_TIMEOUT_MS - (Date.now() - openedAt));
+  return Math.max(1, Math.ceil(remMs / 60_000));
+}
+const activeUploadBatchMsg = new Map<
+  number,
+  {
+    messageId: number;
+    movieId: string;
+    title: string;
+    code: string;
+    categoryId: string;
+    genre: string;
+    epLabels: string[];
+    needsSerialConfirm: boolean;
+    serialReason?: string;
+    updatedAt: number;
+  }
+>();
+const pendingQueueBatchMsg = new Map<
+  number,
+  { messageId: number; updatedAt: number }
+>();
+const pendingPremiumSelection = new Map<
+  number,
+  { tier: "free" | "premium" | "vip"; planId: string }
+>();
+const activeChannelScanLocks = new Set<string>();
+
+function scheduleTelegramAutoDelete(
+  token: string,
+  chatId: number,
+  messageId: number | undefined,
+  delayMs: number
+): void {
+  if (!messageId || !Number.isFinite(delayMs) || delayMs <= 0) return;
+  const timer = setTimeout(() => {
+    void callTelegramWithToken(token, "deleteMessage", {
+      chat_id: chatId,
+      message_id: messageId,
+    }).catch(() => undefined);
+  }, delayMs);
+  timer.unref?.();
+}
+
+export function normalizeBroadcastButtonUrl(
+  raw: string
+): { kind: "url"; url: string } | { kind: "movie"; code: string } | null {
+  let cleaned = raw.trim();
+  if (!cleaned) return null;
+  if (/^#?\d{1,6}$/.test(cleaned)) {
+    return { kind: "movie", code: cleaned.replace(/^#/, "") };
+  }
+  cleaned = cleaned
+    .replace(/^https\/\/+/i, "https://")
+    .replace(/^http\/\/+/i, "http://");
+  if (/^@[a-zA-Z0-9_]{3,64}$/.test(cleaned)) {
+    return { kind: "url", url: `https://t.me/${cleaned.slice(1)}` };
+  }
+  if (/^(?:t\.me|telegram\.me)\//i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
+  }
+  const safe = sanitizeHttpUrl(cleaned);
+  if (safe) return { kind: "url", url: safe };
+  return null;
+}
+
+function isPublicExternalMiniAppUrl(url: string): boolean {
+  const explicitWebUrl = (process.env.PUBLIC_WEB_URL || "").trim();
+  if (
+    explicitWebUrl &&
+    /^https:\/\//i.test(explicitWebUrl) &&
+    !/(localhost|127\.0\.0\.1|ais-dev-)/i.test(explicitWebUrl)
+  ) {
+    return /^https:\/\//i.test(url) && !/(localhost|127\.0\.0\.1|ais-dev-)/i.test(url);
+  }
+  return false;
+}
+
+function modeKey(botKey: string, userId: number): string {
+  return `${botKey}:${userId}`;
+}
+
+export function pushUserNavRoute(mKey: string, route: UserNavRoute): void {
+  const stack = userNavStacks.get(mKey) ?? [];
+  const top = stack[stack.length - 1];
+  if (top && JSON.stringify(top) === JSON.stringify(route)) return;
+  stack.push(route);
+  if (stack.length > 14) {
+    stack.splice(0, stack.length - 14);
+  }
+  userNavStacks.set(mKey, stack);
+}
+
+export function popUserNavRoute(mKey: string): UserNavRoute | null {
+  const stack = userNavStacks.get(mKey);
+  if (!stack || stack.length === 0) return null;
+  stack.pop();
+  const prev = stack[stack.length - 1] ?? null;
+  userNavStacks.set(mKey, stack);
+  return prev;
+}
+
+export function replaceCurrentNavRoute(mKey: string, route: UserNavRoute): void {
+  const stack = userNavStacks.get(mKey) ?? [];
+  if (stack.length === 0) {
+    stack.push(route);
+  } else {
+    stack[stack.length - 1] = route;
+  }
+  userNavStacks.set(mKey, stack);
+}
+
+export function clearUserNavStack(mKey: string): void {
+  userNavStacks.delete(mKey);
+}
+
+export function isPrivateDevPreviewUrl(url: string): boolean {
+  if (!url) return true;
+  return /(localhost|127\.0\.0\.1|ais-dev-)/i.test(url);
+}
+
+export function resolvePublicAppUrl(): string {
+  const raw = (
+    process.env.PUBLIC_WEB_URL ||
+    process.env.PUBLIC_APP_URL ||
+    process.env.APP_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  if (raw && /^https?:\/\//i.test(raw)) {
+    return raw;
+  }
+  return "http://localhost:3000";
+}
+
+export function buildTelegramProfileLink(
+  userId: number,
+  displayName: string,
+  username?: string | null
+): { htmlLink: string; url: string; cleanUsername?: string } {
+  const safeName = escapeHtml((displayName || "Foydalanuvçi").trim() || "Foydalanuvçi");
+  const cleanUsername = username ? username.replace(/^@/, "").trim() : "";
+  const url = cleanUsername ? `https://t.me/${cleanUsername}` : `tg://user?id=${userId}`;
+  const htmlLink = `<a href="${escapeHtml(url)}">${safeName}</a>`;
+  return { htmlLink, url, cleanUsername: cleanUsername || undefined };
+}
+
+export function buildNewSubscriberNotificationPayload(params: {
+  user: TelegramUserRecord;
+  isPersonalBot?: boolean;
+  referrerId?: number;
+  memberNumber?: number;
+}): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, string>>>;
+} {
+  const { user, isPersonalBot, referrerId, memberNumber } = params;
+  const { htmlLink, url, cleanUsername } = buildTelegramProfileLink(
+    user.id,
+    user.firstName || "Foydalanuvçi",
+    user.username
+  );
+  const resolvedNumber =
+    typeof memberNumber === "number" && memberNumber > 0
+      ? memberNumber
+      : isPersonalBot
+        ? undefined
+        : computePlatformStats().totalUsers;
+  const lines = [
+    "🆕 <b>Yangi obunaçi qöşildi!</b>",
+    "",
+    `👤 Niki: ${htmlLink}${cleanUsername ? ` (@${escapeHtml(cleanUsername)})` : ""}`,
+    `🆔 Telegram ID: <code>${user.id}</code>`,
+    ...(referrerId && referrerId !== user.id ? [`🤝 Taklif qilgan ID: <code>${referrerId}</code>`] : []),
+    ...(typeof resolvedNumber === "number"
+      ? [`📊 Botning <b>${resolvedNumber}-a’zosi</b> bölib qöşildi`]
+      : []),
+  ];
+  return {
+    text: lines.join("\n"),
+    inline_keyboard: [[{ text: "👤 Profilga ötiş", url }]],
+  };
+}
+
+export function buildPublicMenuCommands(): Array<{ command: string; description: string }> {
+  return PUBLIC_BOT_COMMANDS.filter((c) => c.category !== "Boşqaruv").map((c) => ({
+    command: c.command.replace(/^\//, "").toLowerCase().slice(0, 32),
+    description: c.purpose.slice(0, 240),
+  }));
+}
+
+export function buildStaffMenuCommands(): Array<{ command: string; description: string }> {
+  return PUBLIC_BOT_COMMANDS.map((c) => ({
+    command: c.command.replace(/^\//, "").toLowerCase().slice(0, 32),
+    description: c.purpose.slice(0, 240),
+  }));
+}
+
+export async function syncTelegramMenuCommands(
+  token: string,
+  blueprint?: BotBlueprint
+): Promise<void> {
+  const publicCmds = buildPublicMenuCommands();
+  const staffCmds = buildStaffMenuCommands();
+  const staffIds = new Set<number>();
+  if (blueprint?.id) {
+    for (const m of getBotTeamMembers(blueprint.id)) {
+      staffIds.add(m.telegramUserId);
+    }
+    if (blueprint.ownerUserId) staffIds.add(blueprint.ownerUserId);
+  } else {
+    for (const m of getTeamMembers()) {
+      staffIds.add(m.telegramUserId);
+    }
+    for (const fId of getAuthorizedFounderIds()) {
+      staffIds.add(fId);
+    }
+    const trueFounder = getTrueFounderUserId();
+    if (trueFounder) staffIds.add(trueFounder);
+  }
+  await Promise.allSettled([
+    callTelegramWithToken(token, "setMyCommands", {
+      commands: publicCmds,
+      scope: { type: "default" },
+    }),
+    ...Array.from(staffIds).map((uid) =>
+      callTelegramWithToken(token, "setMyCommands", {
+        commands: staffCmds,
+        scope: { type: "chat", chat_id: uid },
+      })
+    ),
+  ]);
+}
+
+async function notifyStaffNewSubscriber(
+  token: string,
+  userRecord: TelegramUserRecord,
+  blueprint?: BotBlueprint,
+  referrerId?: number
+): Promise<void> {
+  const recipientSet = new Set<number>();
+  if (blueprint?.id) {
+    for (const m of getBotTeamMembers(blueprint.id)) {
+      if (m.role === "owner") recipientSet.add(m.telegramUserId);
+    }
+    if (recipientSet.size === 0 && blueprint.ownerUserId) {
+      recipientSet.add(blueprint.ownerUserId);
+    }
+  } else {
+    for (const m of getTeamMembers()) {
+      if (m.role === "owner") recipientSet.add(m.telegramUserId);
+    }
+    for (const fId of getAuthorizedFounderIds()) {
+      recipientSet.add(fId);
+    }
+    const trueFounder = getTrueFounderUserId();
+    if (trueFounder) recipientSet.add(trueFounder);
+  }
+  recipientSet.delete(userRecord.id);
+  if (recipientSet.size === 0) return;
+
+  const memberNumber = blueprint?.id
+    ? getBotSubscriberUserIds(blueprint.id).length
+    : computePlatformStats().totalUsers;
+  const payload = buildNewSubscriberNotificationPayload({
+    user: userRecord,
+    isPersonalBot: Boolean(blueprint?.id),
+    referrerId,
+    memberNumber,
+  });
+  for (const rid of recipientSet) {
+    try {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: rid,
+        text: payload.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: payload.inline_keyboard },
+      });
+    } catch {
+      // Ignore delivery failure if recipient blocked bot or hasn't started
+    }
+  }
+}
+
+export function buildIdLookupKeyboard(): {
+  keyboard: Array<Array<Record<string, unknown>>>;
+  resize_keyboard: boolean;
+  one_time_keyboard: boolean;
+} {
+  return {
+    keyboard: [
+      [
+        {
+          text: "👤 Foydalanuvçi tanlaş (ID)",
+          request_users: {
+            request_id: 7071,
+            user_is_bot: false,
+            max_quantity: 1,
+            request_name: true,
+            request_username: true,
+          },
+        },
+        {
+          text: "🤖 Bot tanlaş (ID)",
+          request_users: {
+            request_id: 7072,
+            user_is_bot: true,
+            max_quantity: 1,
+            request_name: true,
+            request_username: true,
+          },
+        },
+      ],
+      [{ text: "⬅️ Bekor qiliş" }],
+    ],
+    resize_keyboard: true,
+    one_time_keyboard: false,
+  };
+}
+
+export function formatTelegramUserIdCard(params: {
+  id: number;
+  firstName?: string;
+  lastName?: string;
+  username?: string | null;
+  sourceLabel?: string;
+  typeLabel?: string;
+}): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, string>>>;
+} {
+  const fullName = [params.firstName, params.lastName].filter(Boolean).join(" ").trim() || "Foydalanuvçi";
+  const { htmlLink, url, cleanUsername } = buildTelegramProfileLink(
+    params.id,
+    fullName,
+    params.username
+  );
+  const lines = [
+    `🆔 <b>${escapeHtml(params.sourceLabel || "Telegram ID ma’lumoti")}</b>`,
+    "",
+    `👤 Niki: ${htmlLink}`,
+    `🆔 ID raqami: <code>${params.id}</code>`,
+    cleanUsername
+      ? `🔗 Username: @${escapeHtml(cleanUsername)}`
+      : "🔗 Username: <i>Örnatilmagan</i>",
+    ...(params.typeLabel ? [`📌 Turi: <b>${escapeHtml(params.typeLabel)}</b>`] : []),
+  ];
+  return {
+    text: lines.join("\n"),
+    inline_keyboard: [[{ text: "👤 Profilga ötiş", url }]],
+  };
+}
+
+async function sendIdLookupPrompt(token: string, chatId: number): Promise<void> {
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "🆔 <b>ID qidiruv bölimi</b>",
+      "",
+      "Istalgan odam, begona profil yoki botning ID raqamini biliş uçun:",
+      "1️⃣ Pastdagi <b>«👤 Foydalanuvçi tanlaş (ID)»</b> tugmasini bosing (botda bölmagan begona odamning ham ID raqamini körsatadi!).",
+      "2️⃣ Yoki o‘sha odamdan kelgan istalgan xabarni bu yerga <b>Forward</b> qiling.",
+      "3️⃣ Yoki <code>@username</code> yoxud <code>https://t.me/username</code> yuboring.",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: buildIdLookupKeyboard(),
+  });
+}
+
+export function getWebhookSecret(): string {
+  return process.env.TELEGRAM_WEBHOOK_SECRET || RUNTIME_WEBHOOK_SECRET;
+}
+
+export function verifyWebhookSecret(headerValue?: string): boolean {
+  if (!headerValue) return false;
+  const expected = getWebhookSecret();
+  const a = Buffer.from(headerValue);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function getBotToken(): string | null {
+  const token =
+    process.env.BOT_TOKEN?.trim() || process.env.TELEGRAM_BOT_TOKEN?.trim();
+  return token ? token : null;
+}
+
+interface TelegramApiResponse<T> {
+  ok: boolean;
+  result?: T;
+  description?: string;
+}
+
+const OUTGOING_TEXT_METHODS = new Set([
+  "sendMessage",
+  "editMessageText",
+  "sendPhoto",
+  "sendVideo",
+  "sendDocument",
+  "answerCallbackQuery",
+]);
+
+function getProtectedTelegramLiterals(): string[] {
+  const settings = getBotSettings();
+  const lits: string[] = [];
+  if (settings.botName) lits.push(settings.botName);
+  if (settings.welcomeMessage) lits.push(settings.welcomeMessage);
+  for (const m of getMovies(true)) {
+    if (m.title) lits.push(m.title);
+    if (m.originalTitle) lits.push(m.originalTitle);
+  }
+  for (const p of getBotPages(false)) {
+    if (p.title) lits.push(p.title);
+    if (p.buttonLabel) lits.push(p.buttonLabel);
+  }
+  return lits;
+}
+
+function convertTelegramPayloadToNewUzbek(
+  method: string,
+  payload?: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (!payload || !OUTGOING_TEXT_METHODS.has(method)) return payload;
+  const protectedLits = getProtectedTelegramLiterals();
+  const next: Record<string, unknown> = { ...payload };
+  if (typeof next.text === "string") {
+    next.text = toNewUzbekTelegramHtml(next.text, protectedLits);
+  }
+  if (typeof next.caption === "string") {
+    next.caption = toNewUzbekTelegramHtml(next.caption, protectedLits);
+  }
+  if (next.reply_markup && typeof next.reply_markup === "object") {
+    const rm = { ...(next.reply_markup as Record<string, unknown>) };
+    if (Array.isArray(rm.inline_keyboard)) {
+      rm.inline_keyboard = rm.inline_keyboard.map((row) =>
+        Array.isArray(row)
+          ? row.map((btn) => {
+              if (btn && typeof btn === "object" && typeof (btn as Record<string, unknown>).text === "string") {
+                return {
+                  ...(btn as Record<string, unknown>),
+                  text: stripMarkdownArtifacts(
+                    toNewUzbek(String((btn as Record<string, unknown>).text), protectedLits)
+                  ),
+                };
+              }
+              return btn;
+            })
+          : row
+      );
+    }
+    if (Array.isArray(rm.keyboard)) {
+      rm.keyboard = rm.keyboard.map((row) =>
+        Array.isArray(row)
+          ? row.map((btn) => {
+              if (btn && typeof btn === "object" && typeof (btn as Record<string, unknown>).text === "string") {
+                return {
+                  ...(btn as Record<string, unknown>),
+                  text: stripMarkdownArtifacts(
+                    toNewUzbek(String((btn as Record<string, unknown>).text), protectedLits)
+                  ),
+                };
+              }
+              return btn;
+            })
+          : row
+      );
+    }
+    next.reply_markup = rm;
+  }
+  return next;
+}
+
+export type TelegramButtonStyle = "primary" | "success" | "danger";
+type ButtonStyleSlot = TelegramButtonStyle | undefined;
+
+const B: TelegramButtonStyle = "primary";
+const G: TelegramButtonStyle = "success";
+const R: TelegramButtonStyle = "danger";
+const N: ButtonStyleSlot = undefined;
+
+/**
+ * Cohesive daily-rotating button themes (Telegram Bot API 9.4 officially supports
+ * "primary" blue, "success" green, "danger" red, and default neutral).
+ * Every regular button in a menu shares ONE unified base color per day,
+ * and selected/active buttons (marked with "● ") pop in a distinct contrasting color.
+ * The persistent bottom Reply Keyboard stays clean & neutral.
+ */
+interface DailyCohesiveTheme {
+  base: ButtonStyleSlot;
+  selected: ButtonStyleSlot;
+}
+
+const DAILY_COHESIVE_THEMES: ReadonlyArray<DailyCohesiveTheme> = [
+  { base: B, selected: G }, // Kök + Yaşil
+  { base: B, selected: N }, // Kök + Neytral (oq/och)
+  { base: B, selected: R }, // Kök + Qizil/aksent
+  { base: G, selected: B }, // Yaşil + Kök
+  { base: G, selected: N }, // Yaşil + Neytral
+  { base: G, selected: R }, // Yaşil + Qizil/aksent
+  { base: N, selected: B }, // Neytral + Kök
+  { base: N, selected: G }, // Neytral + Yaşil
+  { base: N, selected: R }, // Neytral + Qizil/aksent
+];
+
+function getTashkentDayOfMonth(dateMs: number = Date.now()): number {
+  const tashkentDate = new Date(dateMs + 5 * 3600_000);
+  const day = tashkentDate.getUTCDate();
+  return Math.max(1, Math.min(31, day));
+}
+
+export function getDailyButtonTheme(dayOverride?: number): DailyCohesiveTheme {
+  const day =
+    typeof dayOverride === "number" && Number.isFinite(dayOverride)
+      ? ((Math.floor(dayOverride) - 1) % 31 + 31) % 31 + 1
+      : getTashkentDayOfMonth();
+  return DAILY_COHESIVE_THEMES[(day - 1) % DAILY_COHESIVE_THEMES.length];
+}
+
+function isSelectedButtonLabel(label: string): boolean {
+  return /^(?:●|◉|•\s|\[✓\])/.test(label.trim());
+}
+
+function getSemanticButtonStyle(label: string): TelegramButtonStyle | undefined {
+  if (!label) return undefined;
+  if (/❌|🗑|bekor|öçir|o['‘’]chir|şikoyat|shikoyat|\brad\b|blok/iu.test(label)) {
+    return R;
+  }
+  return undefined;
+}
+
+function styleButtonMatrix(
+  rows: unknown[],
+  theme: DailyCohesiveTheme,
+  respectSemantic: boolean
+): unknown[] {
+  return rows.map((row) => {
+    if (!Array.isArray(row)) return row;
+    return row.map((btn) => {
+      if (!btn || typeof btn !== "object") return btn;
+      const btnObj = btn as Record<string, unknown>;
+      if (btnObj.style === B || btnObj.style === G || btnObj.style === R) {
+        return btnObj;
+      }
+      const text = typeof btnObj.text === "string" ? btnObj.text : "";
+      let chosen: ButtonStyleSlot;
+      if (isSelectedButtonLabel(text)) {
+        chosen = theme.selected;
+      } else if (respectSemantic && getSemanticButtonStyle(text) === R) {
+        chosen = R;
+      } else {
+        chosen = theme.base;
+      }
+      if (!chosen) {
+        return btnObj;
+      }
+      return { ...btnObj, style: chosen };
+    });
+  });
+}
+
+export function applyDailyButtonStyles(
+  payload?: Record<string, unknown>,
+  dayOverride?: number
+): Record<string, unknown> | undefined {
+  if (!payload || !payload.reply_markup || typeof payload.reply_markup !== "object") {
+    return payload;
+  }
+  const theme = getDailyButtonTheme(dayOverride);
+  const rm = { ...(payload.reply_markup as Record<string, unknown>) };
+  let changed = false;
+
+  if (Array.isArray(rm.inline_keyboard)) {
+    rm.inline_keyboard = styleButtonMatrix(rm.inline_keyboard, theme, true);
+    changed = true;
+  }
+  // Keep bottom persistent Reply Keyboard clean & neutral — never harsh red/green stripes!
+  if (!changed) return payload;
+  return { ...payload, reply_markup: rm };
+}
+
+function stripButtonStyles(
+  payload?: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (!payload || !payload.reply_markup || typeof payload.reply_markup !== "object") {
+    return payload;
+  }
+  const rm = { ...(payload.reply_markup as Record<string, unknown>) };
+  const stripMatrix = (rows: unknown[]) =>
+    rows.map((row) =>
+      Array.isArray(row)
+        ? row.map((btn) => {
+            if (!btn || typeof btn !== "object") return btn;
+            const copy = { ...(btn as Record<string, unknown>) };
+            delete copy.style;
+            return copy;
+          })
+        : row
+    );
+  if (Array.isArray(rm.inline_keyboard)) rm.inline_keyboard = stripMatrix(rm.inline_keyboard);
+  if (Array.isArray(rm.keyboard)) rm.keyboard = stripMatrix(rm.keyboard);
+  return { ...payload, reply_markup: rm };
+}
+
+export async function callTelegramWithToken<T>(
+  token: string,
+  method: string,
+  payload?: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<T> {
+  const url = `https://api.telegram.org/bot${token}/${method}`;
+  const timeoutMs = method === "getUpdates" ? 25_000 : 12_000;
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const combinedSignal = signal
+    ? AbortSignal.any([signal, timeoutSignal])
+    : timeoutSignal;
+  const convertedPayload = convertTelegramPayloadToNewUzbek(method, payload);
+  const formattedPayload = applyDailyButtonStyles(convertedPayload);
+  const sendOnce = async (bodyPayload?: Record<string, unknown>) => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: bodyPayload ? JSON.stringify(bodyPayload) : undefined,
+      signal: combinedSignal,
+    });
+    return (await response.json()) as TelegramApiResponse<T>;
+  };
+
+  let data = await sendOnce(formattedPayload);
+  if (
+    (!data.ok || data.result === undefined) &&
+    formattedPayload?.reply_markup &&
+    /style|BUTTON_STYLE|unexpected/i.test(data.description || "")
+  ) {
+    data = await sendOnce(stripButtonStyles(formattedPayload));
+  }
+  if (!data.ok || data.result === undefined) {
+    const desc = data.description || `Telegram API error (${method})`;
+    const targetChatId = Number(payload?.chat_id);
+    if (
+      Number.isInteger(targetChatId) &&
+      targetChatId > 0 &&
+      /bot was blocked by the user|user is deactivated/i.test(desc)
+    ) {
+      const mainTok = getBotToken();
+      if (mainTok && token === mainTok) {
+        void muteBlockedUserAcrossGroups(mainTok, targetChatId).catch(() => undefined);
+      } else {
+        revokeUserBotMembership(targetChatId);
+      }
+    }
+    throw new Error(desc);
+  }
+  return data.result;
+}
+
+async function downloadTelegramFileAsBase64(
+  token: string,
+  fileId: string
+): Promise<{ base64: string; mimeType: string } | null> {
+  try {
+    const fileInfo = await callTelegramWithToken<{ file_path?: string }>(token, "getFile", {
+      file_id: fileId,
+    });
+    if (!fileInfo?.file_path) return null;
+    const fileUrl = `https://api.telegram.org/file/bot${token}/${fileInfo.file_path}`;
+    const resp = await fetch(fileUrl, { signal: AbortSignal.timeout(12_000) });
+    if (!resp.ok) return null;
+    const arr = await resp.arrayBuffer();
+    const base64 = Buffer.from(arr).toString("base64");
+    const lowerPath = fileInfo.file_path.toLowerCase();
+    const mimeType = lowerPath.endsWith(".png")
+      ? "image/png"
+      : lowerPath.endsWith(".webp")
+        ? "image/webp"
+        : "image/jpeg";
+    return { base64, mimeType };
+  } catch (err) {
+    logToFile(
+      "WARN",
+      `downloadTelegramFileAsBase64 failed: ${err instanceof Error ? err.message : String(err)}`
+    );
+    return null;
+  }
+}
+
+const chatUpdateQueues = new Map<string, Promise<void>>();
+
+function enqueueTelegramUpdate(
+  queueKey: string,
+  fn: () => Promise<void>
+): void {
+  const prev = chatUpdateQueues.get(queueKey) ?? Promise.resolve();
+  const next = prev.then(fn, fn).finally(() => {
+    if (chatUpdateQueues.get(queueKey) === next) {
+      chatUpdateQueues.delete(queueKey);
+    }
+  });
+  chatUpdateQueues.set(queueKey, next);
+}
+
+async function withTypingIndicator<T>(
+  token: string,
+  chatId: number,
+  fn: () => Promise<T>
+): Promise<T> {
+  const sendTyping = () =>
+    callTelegramWithToken(token, "sendChatAction", {
+      chat_id: chatId,
+      action: "typing",
+    }).catch(() => undefined);
+  void sendTyping();
+  const timer = setInterval(() => {
+    void sendTyping();
+  }, 4000);
+  try {
+    return await fn();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+async function callTelegram<T>(
+  method: string,
+  payload?: Record<string, unknown>,
+  signal?: AbortSignal,
+  tokenOverride?: string
+): Promise<T> {
+  const token = tokenOverride || getBotToken();
+  if (!token) {
+    throw new Error("TELEGRAM_BOT_TOKEN_MISSING");
+  }
+  return callTelegramWithToken<T>(token, method, payload, signal);
+}
+
+export async function verifyTelegramBotToken(token: string): Promise<{
+  id: number;
+  firstName: string;
+  username: string;
+}> {
+  const clean = token.trim();
+  if (!/^\d{6,14}:[A-Za-z0-9_-]{20,}$/.test(clean)) {
+    throw new Error("Bot tokeni formati noto‘g‘ri. @BotFather bergan tokenni kiriting.");
+  }
+  const me = await callTelegramWithToken<{
+    id: number;
+    first_name: string;
+    username?: string;
+    is_bot?: boolean;
+  }>(clean, "getMe");
+  if (!me.username) {
+    throw new Error("Bot username aniqlanmadi.");
+  }
+  return {
+    id: me.id,
+    firstName: me.first_name,
+    username: `@${me.username}`,
+  };
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function resolveSafeAssetFile(assetUrl?: string): string | null {
+  if (!assetUrl || !assetUrl.startsWith("/src/assets/images/")) {
+    return null;
+  }
+  const filename = path.basename(assetUrl);
+  const resolved = path.resolve(ASSETS_IMAGES_DIR, filename);
+  if (!resolved.startsWith(ASSETS_IMAGES_DIR + path.sep)) {
+    return null;
+  }
+  if (!fs.existsSync(resolved)) {
+    return null;
+  }
+  return resolved;
+}
+
+function categoryNameUz(categoryId: string): string {
+  if (categoryId === "serial") return "Serial";
+  if (categoryId === "multfilm") return "Multfilm";
+  if (categoryId === "boshqa") return "Boshqa";
+  return "Kino";
+}
+
+async function sendLocalPhoto(
+  token: string,
+  chatId: number,
+  assetPath: string,
+  caption: string,
+  replyMarkup?: Record<string, unknown>
+): Promise<boolean> {
+  try {
+    const fileBuffer = fs.readFileSync(assetPath);
+    const converted = convertTelegramPayloadToNewUzbek("sendPhoto", {
+      caption,
+      reply_markup: replyMarkup,
+    });
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append(
+      "photo",
+      new Blob([fileBuffer], { type: "image/jpeg" }),
+      path.basename(assetPath)
+    );
+    form.append("caption", String(converted?.caption ?? caption));
+    form.append("parse_mode", "HTML");
+    if (converted?.reply_markup) {
+      form.append("reply_markup", JSON.stringify(converted.reply_markup));
+    }
+    const resp = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: "POST",
+      body: form,
+    });
+    const parsed = (await resp.json()) as TelegramApiResponse<unknown>;
+    return Boolean(parsed.ok);
+  } catch {
+    return false;
+  }
+}
+
+const LEGACY_BUTTON_ALIASES: Record<string, string[]> = {
+  "🎬 Katalog": ["🎬 Katalog (Filmlar)", "🎬 Kino katalogi"],
+  "🔎 Qidiriş": ["🔎 Kod / Nom qidiriş", "🔎 Kino qidirish", "🔎 Kino qidiriş"],
+  "👑 Premium": ["👑 Premium obuna", "👑 Premium imkoniyatlar"],
+  "👤 Profil va Aloqa": [
+    "👤 Profilim va Hisob",
+    "👤 Profilim",
+    "ℹ️ Yordam va Aloqa",
+    "⚙️ Sozlamalar",
+  ],
+};
+
+export function buildAdminContactButton(blueprintSupport?: string): Record<string, string> {
+  const handle = getPublicAdminSupportHandle(blueprintSupport).replace(/^@/, "").trim();
+  if (handle) {
+    return { text: "💬 Administratorga yoziş", url: `https://t.me/${handle}` };
+  }
+  return { text: "💬 Administratorga yoziş", callback_data: "contact_admin" };
+}
+
+export function buildMainReplyKeyboard(
+  isStaff: boolean,
+  isPersonalBot = false,
+  userId?: number
+) {
+  const behaviors = getBotBehaviors();
+  const ovMap = new Map(
+    Object.entries(behaviors.buttonOverrides || {}).map(([k, v]) => [
+      normalizeUzbekForMatch(k),
+      v,
+    ])
+  );
+  const hiddenSet = new Set(
+    (behaviors.hiddenReplyButtons || [])
+      .map((s) => normalizeUzbekForMatch(s))
+      .filter(Boolean)
+  );
+  const lbl = (def: string) => {
+    const direct = ovMap.get(normalizeUzbekForMatch(def));
+    if (direct) return direct;
+    for (const alias of LEGACY_BUTTON_ALIASES[def] || []) {
+      const aliased = ovMap.get(normalizeUzbekForMatch(alias));
+      if (aliased) return aliased;
+    }
+    return def;
+  };
+  const visible = (def: string) => {
+    if (
+      isPersonalBot &&
+      (normalizeUzbekForMatch(def) === normalizeUzbekForMatch("🤖 Şaxsiy bot oçiş") ||
+        normalizeUzbekForMatch(def).includes("shaxsiy bot"))
+    ) {
+      return false;
+    }
+    const labelText = lbl(def);
+    if (
+      hiddenSet.has(normalizeUzbekForMatch(def)) ||
+      hiddenSet.has(normalizeUzbekForMatch(labelText))
+    ) {
+      return false;
+    }
+    const aliases = LEGACY_BUTTON_ALIASES[def] || [];
+    if (aliases.length > 0 && aliases.some((a) => hiddenSet.has(normalizeUzbekForMatch(a)))) {
+      return false;
+    }
+    return true;
+  };
+
+  const baseRows: string[][] = [
+    ["🎬 Katalog", "🔎 Qidiriş"],
+    ["❤️ Sevimlilar", "📜 Köriş tarixi"],
+    ["👑 Premium", "👤 Profil va Aloqa"],
+    ["🤖 AI Yordamçi", "📊 Statistika"],
+    ["🤖 Şaxsiy bot oçiş"],
+  ];
+
+  const rows: Array<Array<{ text: string; web_app?: { url: string } }>> = [];
+  for (const r of baseRows) {
+    const filtered = r.filter(visible).map((def) => ({ text: lbl(def) }));
+    if (filtered.length > 0) rows.push(filtered);
+  }
+
+  const replyPages = getBotPages(true).filter(
+    (p) =>
+      (p.menuPlacement === "reply_keyboard" || p.menuPlacement === "both") &&
+      !hiddenSet.has(normalizeUzbekForMatch(p.buttonLabel)) &&
+      !hiddenSet.has(normalizeUzbekForMatch(p.slug)) &&
+      !(isPersonalBot && /personal_bots|shaxsiy/i.test(p.slug))
+  );
+  for (let i = 0; i < replyPages.length; i += 2) {
+    rows.push(replyPages.slice(i, i + 2).map((p) => ({ text: p.buttonLabel })));
+  }
+
+  if (isStaff) {
+    rows.push([{ text: lbl("🛡 Boşqaruv paneli") }]);
+  }
+  return {
+    keyboard: rows,
+    resize_keyboard: true,
+  };
+}
+
+async function sendBotPage(
+  token: string,
+  chatId: number,
+  page: BotPageItem
+): Promise<void> {
+  const inlineRows: Array<Array<Record<string, string>>> = [];
+  for (const btn of page.buttons) {
+    if (btn.type === "url") {
+      const safe = sanitizeHttpUrl(btn.value);
+      if (safe) {
+        inlineRows.push([{ text: btn.label, url: safe }]);
+      }
+    } else {
+      inlineRows.push([{ text: btn.label, callback_data: btn.value }]);
+    }
+  }
+  const markup = inlineRows.length > 0 ? { inline_keyboard: inlineRows } : undefined;
+  const media = sanitizeHttpUrl(page.mediaUrl);
+  if (media) {
+    try {
+      const sent = await callTelegramWithToken(token, "sendPhoto", {
+        chat_id: chatId,
+        photo: media,
+        caption: page.contentHtml,
+        parse_mode: "HTML",
+        reply_markup: markup,
+      });
+      if (sent) return;
+    } catch {
+      // Fallback to sendMessage below
+    }
+  }
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: page.contentHtml,
+    parse_mode: "HTML",
+    reply_markup: markup,
+  });
+}
+
+export function buildAdminCategoryPickerMarkup() {
+  const cats = getCategories().filter((c) => !c.isHidden);
+  const rows: Array<Array<Record<string, string>>> = [
+    [{ text: "🤖 Avtomatik AI saralaş (Tavsiya)", callback_data: "adm_add_cat:auto" }],
+  ];
+  for (let i = 0; i < cats.length; i += 2) {
+    rows.push(
+      cats.slice(i, i + 2).map((c) => ({
+        text:
+          c.id === "kino"
+            ? `🎬 ${c.name}`
+            : c.id === "multfilm"
+              ? `🎨 ${c.name}`
+              : c.id === "serial"
+                ? `📺 ${c.name}`
+                : `📂 ${c.name}`,
+        callback_data: `adm_add_cat:${c.id}`,
+      }))
+    );
+  }
+  rows.push([
+    { text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" },
+    { text: "❌ Bekor qiliş", callback_data: "adm:add_done" },
+  ]);
+  return { inline_keyboard: rows };
+}
+
+function normalizeTitleForDiffGuard(raw: string): string {
+  return normalizeUzbekForMatch(
+    raw
+      .replace(/@[a-zA-Z0-9_]+/g, " ")
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/\b(?:kino|film|serial|multfilm|hd|full\s*hd|1080p|720p|4k|uzbek|özbek\s*tilida)\b/gi, " ")
+      .replace(/\d+\s*[-–— ]?\s*(?:qism|seriya|fasl|mavsum|season|ep|episode)/gi, " ")
+      .replace(/[^\p{L}\p{N}\s]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
+
+async function sendMovieSaveResultWithSerialGuard(params: {
+  token: string;
+  chatId: number;
+  result: ReturnType<typeof smartUpsertMovieOrPart>;
+  rawInputTitle?: string;
+  aiMeta?: SmartMediaClassification;
+}): Promise<void> {
+  const { token, chatId, result } = params;
+  const now = Date.now();
+  const prevBatch = activeUploadBatchMsg.get(chatId);
+  const canReuseBatch =
+    Boolean(prevBatch) &&
+    prevBatch!.movieId === result.movie.id &&
+    now - prevBatch!.updatedAt < 5 * 60_000;
+
+  const epLabel = result.episode?.title
+    ? result.episode.title
+    : result.mode === "movie_created"
+      ? "Asosiy kino"
+      : `${result.episode?.episodeNumber || 1}-qism`;
+
+  const epLabels = canReuseBatch ? [...prevBatch!.epLabels] : [];
+  if (epLabel && !epLabels.includes(epLabel)) {
+    epLabels.push(epLabel);
+  }
+
+  const epCount =
+    result.movie.episodesCount || getEpisodes(result.movie.id, true).length || epLabels.length;
+  const needsSerialConfirm =
+    (canReuseBatch && prevBatch!.needsSerialConfirm && result.movie.categoryId === "kino") ||
+    Boolean(result.needsSerialConfirm);
+  const serialReason =
+    result.serialConfirmReason ||
+    (canReuseBatch ? prevBatch!.serialReason : undefined) ||
+    (epCount > 10 ? "exceeded_10_parts" : "ai_detected_series");
+
+  const catName = categoryNameUz(result.movie.categoryId);
+  const displayEpList =
+    epLabels.length > 8
+      ? `${epLabels.slice(0, 3).join(", ")} ... ${epLabels.slice(-4).join(", ")} (jami ${epCount} ta)`
+      : epLabels.join(", ");
+
+  const lines: string[] = [
+    epLabels.length > 1 || result.mode !== "movie_created"
+      ? `📺 <b>«${escapeHtml(result.movie.title)}»</b> saqlandi!`
+      : `✅ <b>«${escapeHtml(result.movie.title)}»</b> katalogga saqlandi!`,
+    "",
+    `🎬 Kod: <b>${escapeHtml(result.movie.code)}</b> · 📂 Bölim: <b>${escapeHtml(catName)}</b> · 🎭 ${escapeHtml(result.movie.genre)}`,
+  ];
+  if (displayEpList && result.mode !== "movie_created") {
+    lines.push(`🧩 Qismlar: <b>${escapeHtml(displayEpList)}</b>`);
+  }
+  if (needsSerialConfirm) {
+    const reasonText =
+      serialReason === "exceeded_10_parts"
+        ? `Qismlar soni <b>${epCount} ta</b>ga yetdi.`
+        : `Köp qismli <b>Serial</b> sifatida aniqlandi.`;
+    lines.push(
+      "",
+      `⚠️ <b>Serial bölimiga ötkazilsinmi?</b>`,
+      `${reasonText} Uni <b>Seriallar</b> qatoriga ötkazaymi yoki <b>Kinolar</b> bölimida qoldiraymi?`
+    );
+  } else {
+    lines.push("", "Yana kino yoki keyingi qismni yuborişingiz mumkin:");
+  }
+
+  const keyboard: Array<Array<Record<string, string>>> = [];
+  if (needsSerialConfirm) {
+    keyboard.push([
+      { text: "✅ Serialga ötkaziş", callback_data: `adm_mv_toseries:${result.movie.id}` },
+      { text: "❌ Kinolarda qoldiriş", callback_data: `adm_mv_keep:${result.movie.id}` },
+    ]);
+  }
+  keyboard.push([
+    { text: "📂 Bölimni almaştiriş", callback_data: "adm:add_movie" },
+    { text: "✅ Yakunlaş", callback_data: "adm:add_done" },
+  ]);
+
+  const payloadText = lines.join("\n");
+  if (canReuseBatch && prevBatch) {
+    try {
+      await callTelegramWithToken(token, "editMessageText", {
+        chat_id: chatId,
+        message_id: prevBatch.messageId,
+        text: payloadText,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: keyboard },
+      });
+      activeUploadBatchMsg.set(chatId, {
+        messageId: prevBatch.messageId,
+        movieId: result.movie.id,
+        title: result.movie.title,
+        code: result.movie.code,
+        categoryId: result.movie.categoryId,
+        genre: result.movie.genre,
+        epLabels,
+        needsSerialConfirm,
+        serialReason,
+        updatedAt: now,
+      });
+      return;
+    } catch {
+      // Fallback to sending fresh message if previous message was manually deleted
+    }
+  }
+
+  const sent = await callTelegramWithToken<{ message_id: number }>(token, "sendMessage", {
+    chat_id: chatId,
+    text: payloadText,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  });
+  if (sent?.message_id) {
+    activeUploadBatchMsg.set(chatId, {
+      messageId: sent.message_id,
+      movieId: result.movie.id,
+      title: result.movie.title,
+      code: result.movie.code,
+      categoryId: result.movie.categoryId,
+      genre: result.movie.genre,
+      epLabels,
+      needsSerialConfirm,
+      serialReason,
+      updatedAt: now,
+    });
+  }
+}
+
+export async function notifyFounderCriticalAlert(
+  title: string,
+  detail: string
+): Promise<void> {
+  appendLog({
+    actionType: "security",
+    actorName: "Tizim",
+    actorRole: "system",
+    targetModule: "founder_alerts",
+    summary: `${title}: ${detail}`,
+  });
+
+  const founderTargets = new Set<number>(getAuthorizedFounderIds());
+  const founderId = getTrueFounderUserId();
+  if (founderId) founderTargets.add(founderId);
+  const token = getBotToken();
+  if (founderTargets.size === 0 || !token) return;
+
+  for (const tid of founderTargets) {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: tid,
+      text: `🚨 <b>CINEROVA TEZKOR XABARNOMA</b>\n\n<b>${escapeHtml(title)}</b>\n${escapeHtml(detail)}`,
+      parse_mode: "HTML",
+    }).catch(() => undefined);
+  }
+}
+
+async function notifyPaymentReviewers(
+  token: string,
+  payment: PaymentRecord,
+  receiptPhotoFileId?: string,
+  blueprint?: BotBlueprint
+): Promise<void> {
+  const recipientSet = new Set<number>();
+  if (blueprint?.id) {
+    // Personal bots route check screenshots strictly to that personal bot's Owner(s), never exposing Founder
+    for (const m of getBotTeamMembers(blueprint.id)) {
+      if (m.role === "owner") recipientSet.add(m.telegramUserId);
+    }
+    if (recipientSet.size === 0 && blueprint.ownerUserId) {
+      recipientSet.add(blueprint.ownerUserId);
+    }
+  } else {
+    // Primary bot receipt screenshots go ONLY to Founder(s), never to Owner
+    for (const fId of getAuthorizedFounderIds()) {
+      recipientSet.add(fId);
+    }
+    const trueFounder = getTrueFounderUserId();
+    if (trueFounder) {
+      recipientSet.add(trueFounder);
+    }
+  }
+  const recipients = Array.from(recipientSet);
+  if (recipients.length === 0) return;
+
+  const isBotExt = payment.planId.startsWith("botext:");
+  const msgText = [
+    isBotExt
+      ? `🤖 <b>Şaxsiy bot muddatini uzaytiriş tölovi (${escapeHtml(payment.id)})</b>`
+      : `💳 <b>Yangi obuna tölov çeki (${escapeHtml(payment.id)})</b>`,
+    "",
+    `👤 Mijoz: <b>${escapeHtml(payment.userName)}</b> (ID: <code>${payment.userId}</code>)`,
+    `${isBotExt ? "🤖 Xizmat" : "👑 Tarif"}: <b>${escapeHtml(payment.planName)}</b> — <b>${payment.amountUzs.toLocaleString("ru-RU")} söm</b>`,
+    `🏦 Usul: <b>${escapeHtml(payment.paymentMethod || "Karta")}</b>`,
+    `📝 İzoh: ${escapeHtml(payment.receiptNote || "—")}`,
+  ].join("\n");
+
+  const replyMarkup = {
+    inline_keyboard: [
+      [
+        { text: "✅ Tasdiqlaş", callback_data: `adm_pay_ok:${payment.id}` },
+        { text: "❌ Rad etiş", callback_data: `adm_pay_no:${payment.id}` },
+      ],
+      [{ text: "💳 Barcha tölovlar", callback_data: "adm:payments" }],
+    ],
+  };
+
+  const dataUrlMatch = payment.receiptImageUrl?.match(
+    /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/
+  );
+  const safeImageUrl =
+    !dataUrlMatch && payment.receiptImageUrl
+      ? sanitizeHttpUrl(payment.receiptImageUrl)
+      : undefined;
+
+  for (const recipientId of recipients) {
+    if (receiptPhotoFileId) {
+      await callTelegramWithToken(token, "sendPhoto", {
+        chat_id: recipientId,
+        photo: receiptPhotoFileId,
+        caption: msgText,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      }).catch(() =>
+        callTelegramWithToken(token, "sendMessage", {
+          chat_id: recipientId,
+          text: msgText,
+          parse_mode: "HTML",
+          reply_markup: replyMarkup,
+        }).catch(() => undefined)
+      );
+    } else if (dataUrlMatch) {
+      const sentBuf = await sendBufferPhoto(
+        token,
+        recipientId,
+        dataUrlMatch[2],
+        dataUrlMatch[1],
+        msgText,
+        replyMarkup
+      );
+      if (!sentBuf) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: recipientId,
+          text: msgText,
+          parse_mode: "HTML",
+          reply_markup: replyMarkup,
+        }).catch(() => undefined);
+      }
+    } else if (safeImageUrl) {
+      await callTelegramWithToken(token, "sendPhoto", {
+        chat_id: recipientId,
+        photo: safeImageUrl,
+        caption: msgText,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      }).catch(() =>
+        callTelegramWithToken(token, "sendMessage", {
+          chat_id: recipientId,
+          text: msgText,
+          parse_mode: "HTML",
+          reply_markup: replyMarkup,
+        }).catch(() => undefined)
+      );
+    } else {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: recipientId,
+        text: msgText,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      }).catch(() => undefined);
+    }
+  }
+}
+
+export async function notifyWebPaymentReviewers(payment: PaymentRecord): Promise<void> {
+  const token = getBotToken();
+  if (!token) return;
+  await notifyPaymentReviewers(token, payment, payment.receiptFileId);
+}
+
+export async function sendDailyReportToFounder(
+  reportDate?: string
+): Promise<{ sent: boolean; reportDate: string; summaryText: string }> {
+  const report = buildAndSaveDailyReport(reportDate);
+  const founderId = getTrueFounderUserId();
+  const token = getBotToken();
+  if (!founderId || !token) {
+    return { sent: false, reportDate: report.reportDate, summaryText: report.summaryText };
+  }
+  try {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: founderId,
+      text: escapeHtml(report.summaryText),
+      parse_mode: "HTML",
+    });
+    markDailyReportSent(report.reportDate);
+    return { sent: true, reportDate: report.reportDate, summaryText: report.summaryText };
+  } catch {
+    return { sent: false, reportDate: report.reportDate, summaryText: report.summaryText };
+  }
+}
+
+async function sendWelcomeBanner(
+  token: string,
+  chatId: number,
+  blueprint?: BotBlueprint
+): Promise<void> {
+  const settings = getBotSettings();
+  const behaviors = getBotBehaviors();
+  const caption = escapeHtml(blueprint?.welcomeMessage || settings.welcomeMessage);
+  const bannerUrl = blueprint?.startBannerUrl || settings.startBannerUrl;
+
+  const inlineRows: Array<Array<Record<string, string>>> = [
+    [{ text: behaviors.startButtonText || "🚀 Boşlaş", callback_data: "menu:main" }],
+  ];
+
+  const startPages = getBotPages(true).filter(
+    (p) => p.menuPlacement === "inline_start" || p.menuPlacement === "both"
+  );
+  for (let i = 0; i < startPages.length; i += 2) {
+    inlineRows.push(
+      startPages.slice(i, i + 2).map((p) => ({
+        text: p.buttonLabel,
+        callback_data: `page:${p.slug}`,
+      }))
+    );
+  }
+
+  const customBtns = getCustomButtons(blueprint?.id || "bot-cinerova").filter((b) => b.isActive);
+  for (const b of customBtns.slice(0, 4)) {
+    inlineRows.push([
+      b.actionType === "url"
+        ? { text: b.label, url: b.actionValue }
+        : { text: b.label, callback_data: `cbtn:${b.id}` },
+    ]);
+  }
+
+  const replyMarkup = {
+    inline_keyboard: inlineRows,
+  };
+
+  const bannerPath = resolveSafeAssetFile(bannerUrl);
+  if (bannerPath) {
+    const sent = await sendLocalPhoto(token, chatId, bannerPath, caption, replyMarkup);
+    if (sent) return;
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: caption,
+    parse_mode: "HTML",
+    reply_markup: replyMarkup,
+  });
+}
+
+async function sendAdIfEligible(
+  token: string,
+  chatId: number,
+  tierOrPrem: "vip" | "premium" | "free" | boolean
+): Promise<void> {
+  // VIP users never see ads
+  if (tierOrPrem === "vip") {
+    return;
+  }
+  const isPrem = tierOrPrem === true || tierOrPrem === "premium";
+  const settings = getBotSettings();
+  if (isPrem && !settings.showAdsToPremium) {
+    return;
+  }
+  // Premium users still encounter occasional ads (~35%) when enabled; Free users see ads (~75%)
+  const chance = isPrem ? 0.35 : 0.75;
+  if (Math.random() > chance) return;
+
+  const ad: AdUnit | null = pickActiveAdAndTrack();
+  if (!ad) return;
+
+  const lines = [`📢 <b>${escapeHtml(ad.title)}</b>`, "", escapeHtml(ad.text)];
+  const buttons: Array<Array<Record<string, string>>> = [];
+
+  if (ad.adType === "channel_ad" && ad.targetChannel) {
+    const handle = ad.targetChannel.replace(/^@/, "");
+    buttons.push([
+      { text: ad.buttonText || "Kanalga o‘tish", url: `https://t.me/${handle}` },
+      { text: "📊 Batafsil", callback_data: `ad_click:${ad.id}` },
+    ]);
+  } else if (ad.adType === "button_ad" && ad.linkUrl) {
+    const safe = sanitizeHttpUrl(ad.linkUrl);
+    if (safe) {
+      buttons.push([
+        { text: ad.buttonText || "Batafsil", url: safe },
+        { text: "📊 Batafsil", callback_data: `ad_click:${ad.id}` },
+      ]);
+    }
+  } else if (ad.adType === "text_link" && ad.linkUrl) {
+    const safe = sanitizeHttpUrl(ad.linkUrl);
+    if (safe) {
+      lines.push("", `🔗 ${escapeHtml(safe)}`);
+    }
+  }
+
+  if (ad.adType === "image_text" && (ad.photoFileId || ad.imageUrl)) {
+    const photo = ad.photoFileId || sanitizeHttpUrl(ad.imageUrl);
+    if (photo) {
+      await callTelegramWithToken(token, "sendPhoto", {
+        chat_id: chatId,
+        photo,
+        caption: lines.join("\n"),
+        parse_mode: "HTML",
+        reply_markup: buttons.length > 0 ? { inline_keyboard: buttons } : undefined,
+      }).catch(() => undefined);
+      return;
+    }
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: buttons.length > 0 ? { inline_keyboard: buttons } : undefined,
+  }).catch(() => undefined);
+}
+
+function resolveActiveBotHandle(botHandle?: string): string {
+  const candidate = (botHandle || "").trim().replace(/^@+/, "");
+  if (candidate && candidate.toLowerCase() !== "admin") {
+    return candidate.toLowerCase() === "cinerova_bot"
+      ? "@CINEROVA_Bot"
+      : `@${candidate}`;
+  }
+  return cachedBotUsername
+    ? `@${getPrimaryBotUsernameClean()}`
+    : getCanonicalBotHandle();
+}
+
+function formatDescriptionWithBotHandle(
+  rawDescription: string | undefined,
+  botHandle?: string,
+  maxEscapedChars = 760
+): string {
+  const activeHandle = resolveActiveBotHandle(botHandle);
+  const sanitized = rewriteBotMentionsAndLinks(rawDescription || "", activeHandle, true);
+  const fullEscaped = escapeHtml(sanitized);
+  if (fullEscaped.length <= maxEscapedChars) {
+    return fullEscaped;
+  }
+
+  const lines = sanitized.split("\n");
+  const lastLine = (lines[lines.length - 1] || "").trim();
+  const escapedHandle = activeHandle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const hasTrailingHandleLine =
+    lines.length > 1 &&
+    lastLine.length <= 160 &&
+    new RegExp(`${escapedHandle}(?![A-Za-z0-9_])`, "i").test(lastLine);
+  const footerRaw = hasTrailingHandleLine
+    ? lastLine
+    : `${activeHandle} — yuqori sifatli o‘zbekcha film.`;
+  const bodyRaw = hasTrailingHandleLine
+    ? lines.slice(0, -1).join("\n").trim()
+    : sanitized;
+
+  const escapedFooter = escapeHtml(footerRaw);
+  const availableBodyChars = Math.max(0, maxEscapedChars - escapedFooter.length - 5);
+  if (!bodyRaw || availableBodyChars < 24) {
+    return escapedFooter.slice(0, maxEscapedChars);
+  }
+
+  let cut = Math.min(bodyRaw.length, availableBodyChars);
+  let escapedBody = escapeHtml(bodyRaw.slice(0, cut).trimEnd());
+  while (escapedBody.length > availableBodyChars && cut > 0) {
+    cut = Math.max(0, cut - Math.ceil((escapedBody.length - availableBodyChars) / 2) - 4);
+    escapedBody = escapeHtml(bodyRaw.slice(0, cut).trimEnd());
+  }
+  return escapedBody ? `${escapedBody}…\n\n${escapedFooter}` : escapedFooter;
+}
+
+function getCleanMoviePartDisplayTitle(movie: MovieItem, episode: EpisodeItem): string {
+  const stripped = stripEpisodeNumberPrefix(episode.title || "");
+  if (stripped && !/^\d+$/.test(stripped)) {
+    const normStripped = normalizeUzbekForMatch(stripped);
+    const normBase = normalizeUzbekForMatch(movie.title);
+    if (normStripped === normBase || normStripped.startsWith(`${normBase} `) || normStripped.startsWith(`${normBase}:`)) {
+      return stripped;
+    }
+  }
+  return resolveMovieFranchisePartMeta({
+    baseTitle: movie.title,
+    rawText: `${episode.caption || ""} ${episode.fileName || ""} ${stripped}`,
+    partNumber: episode.episodeNumber,
+    partSubtitle: stripped && !/^\d+$/.test(stripped) ? stripped : undefined,
+    year: movie.year,
+  }).cleanTitle;
+}
+
+export function buildMovieInfoCaption(
+  movie: MovieItem,
+  episode?: EpisodeItem,
+  botHandle?: string,
+  totalSeasonsCount?: number
+): string {
+  const categoryLabel = categoryNameUz(movie.categoryId);
+  const accessBadge = movie.accessTier === "vip" ? "👑 Premium" : "🆓 Bepul";
+  const isMovieFranchise = movie.categoryId === "kino" || movie.categoryId === "multfilm";
+
+  let displayTitle = movie.title;
+  let episodeInfoLine: string | null = null;
+  if (episode) {
+    if (isMovieFranchise) {
+      // Movie franchises (e.g. Qasoskorlar) show the clean film title directly — ZERO "1-fasl" / "4-qism" noise!
+      displayTitle = getCleanMoviePartDisplayTitle(movie, episode);
+    } else {
+      const seasonCount =
+        typeof totalSeasonsCount === "number"
+          ? totalSeasonsCount
+          : new Set(getEpisodes(movie.id, false).map((e) => e.season)).size;
+      const cleanEpSub = stripEpisodeNumberPrefix(episode.title || "");
+      const hasRealSub = Boolean(cleanEpSub && !/^\d+$/.test(cleanEpSub));
+      const baseEpLabel =
+        seasonCount > 1
+          ? `${episode.season}-mavsum · ${episode.episodeNumber}-qism`
+          : `${episode.episodeNumber}-qism`;
+      episodeInfoLine = hasRealSub
+        ? `📺 <b>${baseEpLabel}:</b> ${escapeHtml(cleanEpSub)}`
+        : `📺 <b>${baseEpLabel}</b>`;
+    }
+  }
+
+  const headerLines = [
+    `🎬 <b>${escapeHtml(displayTitle)}</b> (${categoryLabel} · Kod: ${escapeHtml(episode ? episode.code : movie.code)})`,
+    ...(episodeInfoLine ? [episodeInfoLine] : []),
+    "",
+    `🎭 Janr: ${escapeHtml(movie.genre)}`,
+    `📅 Yil: ${movie.year} · ⏱ ${episode ? episode.durationMin : movie.durationMin} daq`,
+    `💎 Sifat: ${escapeHtml(movie.quality)} · ${accessBadge}`,
+    `🗣 Til: ${escapeHtml(movie.language)}`,
+  ];
+  const header = headerLines.join("\n");
+  const remainingBudget = Math.max(120, 1020 - header.length - 2);
+  const formattedDesc = formatDescriptionWithBotHandle(
+    movie.description,
+    botHandle,
+    remainingBudget
+  );
+  return `${header}\n\n${formattedDesc}`;
+}
+
+async function sendMoviePreviewCard(
+  token: string,
+  chatId: number,
+  userRec: TelegramUserRecord,
+  movie: MovieItem,
+  episode?: EpisodeItem,
+  nextEpisode?: EpisodeItem,
+  botHandle?: string
+): Promise<void> {
+  const isFav = userRec.favoriteCodes.includes(movie.code);
+  const movieEps = getEpisodes(movie.id, false);
+  const seasonCount = new Set(movieEps.map((e) => e.season)).size;
+  const isMovieFranchise = movie.categoryId === "kino" || movie.categoryId === "multfilm";
+  const caption = buildMovieInfoCaption(movie, episode, botHandle, seasonCount);
+  const watchTargetCode = episode ? episode.code : movie.code;
+  appendAiSessionTurn(
+    userRec.id,
+    "assistant",
+    `Film kartasi körsatildi: Kod ${watchTargetCode} «${movie.title}» (${movie.year}, ${movie.genre}, ${movie.accessTier === "vip" ? "Premium" : "Bepul"})`
+  );
+  const inlineRows: Array<Array<Record<string, string>>> = [
+    [{ text: "▶️ Tomosha qilish", callback_data: `watch:${watchTargetCode}` }],
+  ];
+
+  if (nextEpisode) {
+    const nextLabel = isMovieFranchise
+      ? `⏭ ${getCleanMoviePartDisplayTitle(movie, nextEpisode)}`
+      : `⏭ Keyingi qism (${nextEpisode.episodeNumber}-qism)`;
+    inlineRows.push([
+      {
+        text: nextLabel,
+        callback_data: `ep:${nextEpisode.code}`,
+      },
+    ]);
+  }
+  if (movieEps.length > 0 || movie.categoryId === "serial") {
+    inlineRows.push([
+      {
+        text: isMovieFranchise
+          ? `🎬 Barcha filmlar (${movieEps.length})`
+          : `📺 Barcha qismlar (${movieEps.length})`,
+        callback_data: `series:${movie.id}`,
+      },
+    ]);
+  }
+  if (hasStaffPermission(userRec.id, "can_movies")) {
+    inlineRows.push([
+      { text: "✏️ Nomini özgartiriş", callback_data: `adm_mv_ren:${movie.id}` },
+      { text: "🤖 AI bilan nomlash", callback_data: `adm_mv_airen:${movie.id}` },
+    ]);
+    inlineRows.push([
+      { text: "⚙️ To‘liq tahrir (Kategoriya / Video / Öçiriş)", callback_data: `adm_edit:${movie.id}` },
+    ]);
+  }
+  inlineRows.push([
+    {
+      text: isFav ? "💔 Sevimlilardan olish" : "❤️ Sevimlilarga saqlash",
+      callback_data: `fav:${movie.code}`,
+    },
+    {
+      text: "⚠️ Shikoyat",
+      callback_data: `report_movie:${watchTargetCode}`,
+    },
+  ]);
+  const shareHandle = (botHandle || getPrimaryBotUsernameClean() || "CINEROVA_Bot").replace(/^@/, "");
+  const shareDeepLink = `https://t.me/${shareHandle}?start=m_${encodeURIComponent(watchTargetCode)}_${userRec.id}`;
+  const shareMovieUrl = `https://t.me/share/url?url=${encodeURIComponent(shareDeepLink)}&text=${encodeURIComponent(`🎬 ${movie.title} (${movie.year}) — ${movie.quality} sifatda tomosha qiling!`)}`;
+  inlineRows.push([
+    { text: "📤 Döstlarga ulaşiş", url: shareMovieUrl },
+  ]);
+  inlineRows.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  const replyMarkup = { inline_keyboard: inlineRows };
+
+  if (movie.posterFileId) {
+    try {
+      await callTelegramWithToken(token, "sendPhoto", {
+        chat_id: chatId,
+        photo: movie.posterFileId,
+        caption,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      });
+      return;
+    } catch {
+      // Fallback if poster file_id belongs to another bot
+    }
+  }
+
+  const posterPath = resolveSafeAssetFile(movie.posterUrl);
+  if (posterPath) {
+    const ok = await sendLocalPhoto(token, chatId, posterPath, caption, replyMarkup);
+    if (ok) return;
+  }
+
+  const safePosterUrl = sanitizeHttpUrl(movie.posterUrl);
+  if (safePosterUrl) {
+    try {
+      await callTelegramWithToken(token, "sendPhoto", {
+        chat_id: chatId,
+        photo: safePosterUrl,
+        caption,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      });
+      return;
+    } catch {
+      // Fallback to text
+    }
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: caption,
+    parse_mode: "HTML",
+    reply_markup: replyMarkup,
+  });
+}
+
+async function playMovieOrEpisodeVideo(
+  token: string,
+  chatId: number,
+  userRec: TelegramUserRecord,
+  rawCode: string,
+  botHandle?: string
+): Promise<void> {
+  const cleanCode = rawCode.replace(/^#/, "").trim();
+  const epHit = getEpisodeByCode(cleanCode);
+  const movie = epHit ? epHit.movie : getMovieByCode(cleanCode, false);
+  if (!movie) {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: `${escapeHtml(cleanCode)} kodli kino topilmadi.`,
+      parse_mode: "HTML",
+    });
+    return;
+  }
+
+  const userTier = getUserSubscriptionTier(userRec.id);
+  const isPrem = userTier !== "free";
+  const effectiveTier = epHit?.episode.accessTier || movie.accessTier;
+  if (effectiveTier === "vip" && !isPrem) {
+    await sendPremiumMenu(token, chatId, userRec.id);
+    return;
+  }
+
+  let prevEp: EpisodeItem | undefined;
+  let nextEp: EpisodeItem | undefined;
+  const allEps = epHit ? getEpisodes(movie.id, false) : [];
+  if (epHit) {
+    const idx = allEps.findIndex((e) => e.id === epHit.episode.id);
+    if (idx > 0) prevEp = allEps[idx - 1];
+    if (idx >= 0 && idx + 1 < allEps.length) {
+      nextEp = allEps[idx + 1];
+    }
+  }
+
+  incrementMovieView(movie.code);
+  recordWatchHistory(
+    userRec.id,
+    movie.code,
+    movie.title,
+    movie.categoryId,
+    epHit?.episode.code
+  );
+
+  const fileId = epHit?.episode.videoFileId || movie.telegramFileId;
+  const safeVideoUrl = sanitizeHttpUrl(epHit?.episode.videoUrl || movie.videoUrl);
+  const seasonCount = new Set(allEps.map((e) => e.season)).size;
+  const isMovieFranchise = movie.categoryId === "kino" || movie.categoryId === "multfilm";
+  const caption = buildMovieInfoCaption(movie, epHit?.episode, botHandle, seasonCount);
+  appendAiSessionTurn(
+    userRec.id,
+    "assistant",
+    `Kino videosi körsatildi: Kod ${epHit?.episode.code || movie.code} «${movie.title}» (${movie.year}).`
+  );
+  const inlineRows: Array<Array<Record<string, string>>> = [];
+
+  if (prevEp || nextEp) {
+    const navRow: Array<Record<string, string>> = [];
+    if (prevEp) {
+      navRow.push({
+        text: isMovieFranchise
+          ? `⏮ ${getCleanMoviePartDisplayTitle(movie, prevEp)}`
+          : `⏮ ${prevEp.episodeNumber}-qism`,
+        callback_data: `watch:${prevEp.code}`,
+      });
+    }
+    if (nextEp) {
+      navRow.push({
+        text: isMovieFranchise
+          ? `⏭ ${getCleanMoviePartDisplayTitle(movie, nextEp)}`
+          : `⏭ Keyingi (${nextEp.episodeNumber}-qism)`,
+        callback_data: `watch:${nextEp.code}`,
+      });
+    }
+    inlineRows.push(navRow);
+  }
+  if (allEps.length > 1) {
+    inlineRows.push([
+      {
+        text: isMovieFranchise
+          ? `🎬 Barcha filmlar (${allEps.length})`
+          : `📺 Barcha qismlar (${allEps.length})`,
+        callback_data: `series:${movie.id}`,
+      },
+    ]);
+  }
+  if (safeVideoUrl) {
+    inlineRows.push([{ text: "🌐 Brauzerda ochish", url: safeVideoUrl }]);
+  }
+  if (hasStaffPermission(userRec.id, "can_movies")) {
+    inlineRows.push([
+      { text: "✏️ Nomini özgartiriş", callback_data: `adm_mv_ren:${movie.id}` },
+      { text: "🤖 AI bilan nomlash", callback_data: `adm_mv_airen:${movie.id}` },
+    ]);
+  }
+  inlineRows.push([
+    {
+      text: userRec.favoriteCodes.includes(movie.code)
+        ? "💔 Sevimlilardan olish"
+        : "❤️ Sevimlilarga saqlash",
+      callback_data: `fav:${movie.code}`,
+    },
+    {
+      text: "⚠️ Shikoyat",
+      callback_data: `report_movie:${epHit?.episode.code || movie.code}`,
+    },
+  ]);
+  inlineRows.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  const replyMarkup = { inline_keyboard: inlineRows };
+
+  if (fileId) {
+    try {
+      await callTelegramWithToken(token, "sendVideo", {
+        chat_id: chatId,
+        video: fileId,
+        caption,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      });
+      await sendAdIfEligible(token, chatId, userTier);
+      return;
+    } catch {
+      // Fallback to URL/card message if file_id belongs to another bot
+    }
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: safeVideoUrl
+      ? `${caption}\n\n▶️ Tomosha qilish uchun yuqoridagi brauzer havolasini oching.`
+      : `${caption}\n\n⚠️ Video fayl hali Telegram serveriga biriktirilmagan. Admin tez orada yuklaydi.`,
+    parse_mode: "HTML",
+    reply_markup: replyMarkup,
+  });
+  await sendAdIfEligible(token, chatId, userTier);
+}
+
+// Strict §10 compliance: any check error MUST push channel into missing (never falsely grant access)
+async function checkUserSubscriptions(
+  token: string,
+  userId: number,
+  activeChannels: SponsorChannel[]
+): Promise<SponsorChannel[]> {
+  const missing: SponsorChannel[] = [];
+  for (const ch of activeChannels) {
+    const targetChat =
+      ch.chatId?.trim() ||
+      (ch.username.startsWith("@") ? ch.username : `@${ch.username}`);
+    try {
+      const member = await callTelegramWithToken<{ status: string }>(
+        token,
+        "getChatMember",
+        { chat_id: targetChat, user_id: userId }
+      );
+      const okStatuses = new Set(["member", "administrator", "creator"]);
+      if (!okStatuses.has(member.status)) {
+        missing.push(ch);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastBotError = `${targetChat} kanalida obunani tekshirib bo‘lmadi (${msg}).`;
+      logToFile("WARN", lastBotError);
+      missing.push(ch);
+    }
+  }
+  return missing;
+}
+
+async function sendSubscriptionGate(
+  token: string,
+  chatId: number,
+  channels: SponsorChannel[],
+  pendingCode?: string
+): Promise<void> {
+  const rows: Array<Array<Record<string, string>>> = channels.map((ch) => [
+    {
+      text: `📢 ${ch.name}`,
+      url:
+        sanitizeHttpUrl(ch.inviteLink) ||
+        `https://t.me/${ch.username.replace(/^@/, "")}`,
+    },
+  ]);
+  rows.push([
+    {
+      text: "✅ Obunani tekshirish",
+      callback_data: pendingCode ? `check_sub:${pendingCode}` : "check_sub:",
+    },
+  ]);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text:
+      pendingCode === "konkurs"
+        ? "🔒 Konkursda qatnaşiş va taklifingiz hisobga olinişi uçun avval quyidagi kanallarga obuna böling, söng «✅ Obunani tekşiriş» tugmasini bosing:"
+        : "🔒 Botdan foydalanish va kinoni tomosha qilish uchun quyidagi kanallarga obuna bo‘ling va «✅ Obunani tekshirish» tugmasini bosing:",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function maybePromotePendingContestReferral(
+  token: string,
+  invitedUserId: number,
+  invitedFirstName: string,
+  invitedUsername?: string
+): Promise<void> {
+  const promoted = promotePendingContestReferrals(invitedUserId);
+  if (promoted.length === 0) return;
+  const primaryTok = getBotToken() || token;
+  const refDisplay = invitedUsername
+    ? `${invitedFirstName} (@${invitedUsername.replace(/^@/, "")})`
+    : invitedFirstName;
+  for (const item of promoted) {
+    const note =
+      item.inviterCount >= item.minReferrals
+        ? `\n🏆 Konkurs natijangiz: <b>${item.inviterCount} ta</b> ✅ (tanlovda qatnaşyapsiz!)`
+        : `\n🏆 Konkurs natijangiz: <b>${item.inviterCount}/${item.minReferrals}</b> (yana ${item.minReferrals - item.inviterCount} ta qoldi)`;
+    void callTelegramWithToken(primaryTok, "sendMessage", {
+      chat_id: item.inviterUserId,
+      text: `✅ Döstingiz <b>${escapeHtml(refDisplay)}</b> majburiy kanallarga obuna böldi va konkurs referalingizga qöşildi!${note}`,
+      parse_mode: "HTML",
+    }).catch(() => undefined);
+  }
+}
+
+
+async function sendBufferPhoto(
+  token: string,
+  chatId: number,
+  base64Data: string,
+  mimeType: string,
+  caption: string,
+  replyMarkup?: Record<string, unknown>
+): Promise<boolean> {
+  try {
+    const buffer = Buffer.from(base64Data, "base64");
+    const ext = mimeType.includes("jpeg") || mimeType.includes("jpg")
+      ? "jpg"
+      : mimeType.includes("webp")
+        ? "webp"
+        : "png";
+    const converted = convertTelegramPayloadToNewUzbek("sendPhoto", {
+      caption: caption.slice(0, 1000),
+      reply_markup: replyMarkup,
+    });
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append("caption", String(converted?.caption ?? caption).slice(0, 1000));
+    form.append("parse_mode", "HTML");
+    if (converted?.reply_markup) {
+      form.append("reply_markup", JSON.stringify(converted.reply_markup));
+    }
+    form.append(
+      "photo",
+      new Blob([buffer], { type: mimeType || "image/png" }),
+      `cinerova_ai.${ext}`
+    );
+    const resp = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: "POST",
+      body: form,
+    });
+    const parsed = (await resp.json()) as TelegramApiResponse<unknown>;
+    return Boolean(parsed.ok);
+  } catch {
+    return false;
+  }
+}
+
+async function sendAiHubMenu(
+  token: string,
+  chatId: number,
+  userId: number,
+  isStaff: boolean
+): Promise<void> {
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "🤖 <b>CINEROVA • Erkin AI Yordamçi Markazi</b>",
+      "",
+      "ChatGPT kabi istalgan mavzuda savol-javob qiling, matn yozdiring yoki maslahat oling.",
+      isStaff
+        ? "• Şuningdek, katalog, statistika va boşqaruv buyruqlarini ham erkin berişingiz mumkin."
+        : "• Istalgan vaqt kino qidiriş va tavsiya olişingiz ham mumkin.",
+      "",
+      "Quyidagi rejimni tanlang yoki töğridan-töğri yozing:",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "💬 Erkin savol-javob (ChatGPT)", callback_data: "ai:chat" },
+        ],
+        [
+          {
+            text: "⏸ AI rejimini vaqtinça faolsizlantiriş",
+            callback_data: "ai:exit_temp",
+          },
+        ],
+        [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+      ],
+    },
+  });
+}
+
+async function sendAiResponseToTelegram(
+  token: string,
+  chatId: number,
+  aiRes: UnifiedAiResponse
+): Promise<void> {
+  const inlineRows: Array<Array<Record<string, string>>> = [];
+  for (const m of aiRes.recommendedMovies.slice(0, 5)) {
+    inlineRows.push([
+      {
+        text: `🎬 ${m.code} · ${m.title.replace(/\s+/g, " ").trim()} (${m.year})`,
+        callback_data: `movie:${m.code}`,
+      },
+    ]);
+  }
+  if (aiRes.pendingModeration) {
+    inlineRows.push([
+      { text: "✅ Tasdiqlash", callback_data: `ai_conf:${aiRes.pendingModeration.id}` },
+      { text: "❌ Bekor qiliş", callback_data: `ai_canc:${aiRes.pendingModeration.id}` },
+    ]);
+  }
+  if (aiRes.showExitAiButton) {
+    inlineRows.push([
+      {
+        text: "⏸ AI rejimini vaqtinça faolsizlantiriş",
+        callback_data: "ai:exit_temp",
+      },
+    ]);
+  }
+  const replyMarkup = inlineRows.length > 0 ? { inline_keyboard: inlineRows } : undefined;
+  const textToSend = aiRes.reply.slice(0, 4000);
+
+  if (aiRes.generatedImage?.base64) {
+    const sentPhoto = await sendBufferPhoto(
+      token,
+      chatId,
+      aiRes.generatedImage.base64,
+      aiRes.generatedImage.mimeType,
+      textToSend,
+      replyMarkup
+    );
+    if (sentPhoto) return;
+  }
+
+  try {
+    const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+      chat_id: chatId,
+      text: textToSend,
+      parse_mode: "HTML",
+      reply_markup: replyMarkup,
+    });
+    if (sent?.message_id) {
+      attachMessageIdToLastAssistantTurn(chatId, sent.message_id);
+    }
+  } catch {
+    const sentPlain = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+      chat_id: chatId,
+      text: textToSend.replace(/<\/?(?:b|i|code|pre|u|s|a)(?:\s+[^>]*)?>/gi, ""),
+      reply_markup: replyMarkup,
+    });
+    if (sentPlain?.message_id) {
+      attachMessageIdToLastAssistantTurn(chatId, sentPlain.message_id);
+    }
+  }
+}
+
+export function buildEpisodesMenuPayload(
+  movie: MovieItem,
+  seasonNum?: number,
+  page = 1,
+  includeHeaderInfo = true,
+  botHandle?: string
+): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, string>>>;
+  layoutMode: "compact_1_7" | "grid_2x5_10";
+  page: number;
+  totalPages: number;
+} {
+  const paged = getPaginatedEpisodes(movie.id, seasonNum, page, 10, false);
+  const seasons = getSeasons(movie.id);
+  const seasonObj = seasons.find((s) => s.seasonNumber === paged.seasonNumber);
+  const seasonTitle =
+    seasonObj?.title?.replace(/-fasl$/i, "-mavsum") || `${paged.seasonNumber}-mavsum`;
+  const isMovieFranchise = movie.categoryId === "kino" || movie.categoryId === "multfilm";
+  const headerIcon = isMovieFranchise ? "🎬" : "📺";
+
+  const keyboard: Array<Array<Record<string, string>>> = [];
+  let layoutMode: "compact_1_7" | "grid_2x5_10" = "compact_1_7";
+
+  const lines: string[] = [];
+  if (includeHeaderInfo) {
+    lines.push(`${headerIcon} <b>${escapeHtml(movie.title)}</b> (Kod: ${escapeHtml(movie.code)})`);
+    lines.push(
+      `🎭 ${escapeHtml(movie.genre)} · 📅 ${movie.year} · 💎 ${escapeHtml(movie.quality)}`
+    );
+    lines.push("");
+  }
+
+  const hasMultipleSeasons = !isMovieFranchise && paged.seasons.length > 1;
+  if (paged.totalInSeason === 0) {
+    lines.push(
+      isMovieFranchise
+        ? "Hozirça filmlar mavjud emas."
+        : hasMultipleSeasons
+          ? `${escapeHtml(seasonTitle)}da hozirça qismlar yöq.`
+          : "Hozirça qismlar mavjud emas."
+    );
+  } else if (isMovieFranchise && paged.totalInSeason <= 10) {
+    // Movie franchises (Qasoskorlar, Temir odam, Jon Uik, etc.): list clean film titles directly — NO "fasl" / "qism"!
+    layoutMode = "compact_1_7";
+    lines.push(`📂 Jami <b>${paged.totalInSeason} ta film</b> — tanlang:`);
+    for (const ep of paged.items) {
+      const filmLabel = getCleanMoviePartDisplayTitle(movie, ep);
+      keyboard.push([
+        {
+          text: `▶️ ${filmLabel}`,
+          callback_data: `ep:${ep.code}`,
+        },
+      ]);
+    }
+  } else if (paged.totalInSeason <= 7) {
+    layoutMode = "compact_1_7";
+    lines.push(
+      hasMultipleSeasons
+        ? `📂 <b>${escapeHtml(seasonTitle)}</b> · Jami <b>${paged.totalInSeason} ta qism</b>:`
+        : `📂 Jami <b>${paged.totalInSeason} ta qism</b>:`
+    );
+    const items = paged.items;
+    if (items.length <= 3) {
+      for (const ep of items) {
+        const cleanSub = stripEpisodeNumberPrefix(ep.title || "");
+        const cleanEpLabel =
+          cleanSub && !/^\d+$/.test(cleanSub)
+            ? `${ep.episodeNumber}-qism · ${cleanSub}`
+            : `${ep.episodeNumber}-qism`;
+        keyboard.push([
+          {
+            text: `▶️ ${cleanEpLabel} (${ep.code})`,
+            callback_data: `ep:${ep.code}`,
+          },
+        ]);
+      }
+    } else {
+      for (let i = 0; i < items.length; i += 2) {
+        keyboard.push(
+          items.slice(i, i + 2).map((ep) => ({
+            text: `▶️ ${ep.episodeNumber}-qism`,
+            callback_data: `ep:${ep.code}`,
+          }))
+        );
+      }
+    }
+  } else {
+    // 8..150+ episodes: strict 10 per page in 2 rows of 5 numbered buttons
+    layoutMode = "grid_2x5_10";
+    const firstEp = paged.items[0]?.episodeNumber ?? 1;
+    const lastEp = paged.items[paged.items.length - 1]?.episodeNumber ?? paged.items.length;
+    lines.push(
+      hasMultipleSeasons
+        ? `📂 <b>${escapeHtml(seasonTitle)}</b> · Sahifa <b>${paged.page}/${paged.totalPages}</b> (Qismlar: <b>${firstEp}–${lastEp}</b> / Jami ${paged.totalInSeason} ta):`
+        : `📂 Sahifa <b>${paged.page}/${paged.totalPages}</b> (Qismlar: <b>${firstEp}–${lastEp}</b> / Jami ${paged.totalInSeason} ta):`
+    );
+    lines.push("");
+    for (const ep of paged.items) {
+      const cleanSub = stripEpisodeNumberPrefix(ep.title || "");
+      const labelTitle =
+        cleanSub && !/^\d+$/.test(cleanSub)
+          ? ` — ${escapeHtml(cleanSub)}`
+          : "";
+      lines.push(
+        `<b>${ep.episodeNumber}.</b> ${ep.episodeNumber}-qism${labelTitle} (<code>${escapeHtml(ep.code)}</code>)`
+      );
+    }
+
+    const row1 = paged.items.slice(0, 5).map((ep) => ({
+      text: `${ep.episodeNumber}`,
+      callback_data: `ep:${ep.code}`,
+    }));
+    const row2 = paged.items.slice(5, 10).map((ep) => ({
+      text: `${ep.episodeNumber}`,
+      callback_data: `ep:${ep.code}`,
+    }));
+    if (row1.length > 0) keyboard.push(row1);
+    if (row2.length > 0) keyboard.push(row2);
+
+    if (paged.totalPages > 1) {
+      const navRow: Array<Record<string, string>> = [];
+      if (paged.page > 1) {
+        navRow.push({
+          text: "⬅️ Oldingi",
+          callback_data: `ep_page:${movie.id}:${paged.seasonNumber}:${paged.page - 1}`,
+        });
+      }
+      navRow.push({
+        text: `📄 ${paged.page}/${paged.totalPages}`,
+        callback_data: `ep_page:${movie.id}:${paged.seasonNumber}:${paged.page}`,
+      });
+      if (paged.page < paged.totalPages) {
+        navRow.push({
+          text: "Keyingi ➡️",
+          callback_data: `ep_page:${movie.id}:${paged.seasonNumber}:${paged.page + 1}`,
+        });
+      }
+      keyboard.push(navRow);
+
+      // Quick range jumps when 3+ pages (e.g. 1-10, 11-20, 21-30...)
+      if (paged.totalPages >= 3) {
+        const windowStart = Math.max(1, paged.page - 1);
+        const windowEnd = Math.min(paged.totalPages, windowStart + 3);
+        const jumpRow: Array<Record<string, string>> = [];
+        for (let p = windowStart; p <= windowEnd; p++) {
+          const rStart = (p - 1) * 10 + 1;
+          const rEnd = Math.min(paged.totalInSeason, p * 10);
+          jumpRow.push({
+            text: p === paged.page ? `[${rStart}–${rEnd}]` : `${rStart}–${rEnd}`,
+            callback_data: `ep_page:${movie.id}:${paged.seasonNumber}:${p}`,
+          });
+        }
+        keyboard.push(jumpRow);
+      }
+    }
+  }
+
+  const gapReport = analyzeSeriesGaps(movie.id);
+  const seasonGap = gapReport.seasons.find((s) => s.seasonNumber === paged.seasonNumber);
+  if (seasonGap && seasonGap.missingNumbers.length > 0) {
+    const missingStr =
+      seasonGap.missingNumbers.length > 12
+        ? `${seasonGap.missingNumbers.slice(0, 12).join(", ")} ... (jami ${seasonGap.missingNumbers.length} ta)`
+        : seasonGap.missingNumbers.join(", ");
+    lines.push("", `⚠️ Yetişmayotgan qismlar: <b>${missingStr}</b>`);
+  }
+
+  if (paged.seasons.length > 1) {
+    keyboard.push([{ text: "📂 Mavsumlar ro‘yxati", callback_data: `series:${movie.id}` }]);
+  }
+  keyboard.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  return {
+    text: lines.join("\n"),
+    inline_keyboard: keyboard,
+    layoutMode,
+    page: paged.page,
+    totalPages: paged.totalPages,
+  };
+}
+
+async function sendPaginatedEpisodesMenu(
+  token: string,
+  chatId: number,
+  movie: MovieItem,
+  seasonNum?: number,
+  page = 1,
+  withPoster = false,
+  botHandle?: string
+): Promise<void> {
+  const payload = buildEpisodesMenuPayload(movie, seasonNum, page, true, botHandle);
+  const markup = { inline_keyboard: payload.inline_keyboard };
+  appendAiSessionTurn(
+    chatId,
+    "assistant",
+    `Qismlar menyusi: «${movie.title}» (Kod: ${movie.code}, ${payload.page}/${payload.totalPages}-sahifa).`
+  );
+  if (withPoster) {
+    const posterPath = resolveSafeAssetFile(movie.posterUrl);
+    if (movie.posterFileId) {
+      try {
+        await sendTrackedCatalogMessage(token, chatId, "sendPhoto", {
+          chat_id: chatId,
+          photo: movie.posterFileId,
+          caption: payload.text,
+          parse_mode: "HTML",
+          reply_markup: markup,
+        });
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    if (posterPath) {
+      const ok = await sendLocalPhoto(token, chatId, posterPath, payload.text, markup);
+      if (ok) return;
+    }
+  }
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: payload.text,
+    parse_mode: "HTML",
+    reply_markup: markup,
+  });
+}
+
+async function sendSeriesSeasonsMenu(
+  token: string,
+  chatId: number,
+  movie: MovieItem,
+  botHandle?: string
+): Promise<void> {
+  const seasons = getSeasons(movie.id);
+  const eps = getEpisodes(movie.id, false);
+  const uniqueSeasons = Array.from(new Set(eps.map((e) => e.season))).sort((a, b) => a - b);
+  const showSeasonsFirst = uniqueSeasons.length > 1;
+  if (!showSeasonsFirst) {
+    await sendPaginatedEpisodesMenu(token, chatId, movie, uniqueSeasons[0] || 1, 1, true, botHandle);
+    return;
+  }
+
+  const posterPath = resolveSafeAssetFile(movie.posterUrl);
+  appendAiSessionTurn(
+    chatId,
+    "assistant",
+    `Serial/köp qismli film fasllari: «${movie.title}» (Kod: ${movie.code}, ${eps.length} ta qism).`
+  );
+  const caption = [
+    `📺 <b>${escapeHtml(movie.title)}</b> (Kod: ${escapeHtml(movie.code)})`,
+    `🎭 ${escapeHtml(movie.genre)} · 📅 ${movie.year} · 💎 ${escapeHtml(movie.quality)}`,
+    "",
+    formatDescriptionWithBotHandle(movie.description, botHandle, 720),
+    "",
+    `Jami <b>${uniqueSeasons.length} ta mavsum</b> (${eps.length} ta qism) — mavsumni tanlang:`,
+  ].join("\n");
+
+  const keyboard = uniqueSeasons.map((sn) => {
+    const sObj = seasons.find((s) => s.seasonNumber === sn);
+    const cnt = eps.filter((e) => e.season === sn).length;
+    const sTitle = sObj?.title?.replace(/-fasl$/i, "-mavsum") || `${sn}-mavsum`;
+    return [
+      {
+        text: `📂 ${sTitle} (${cnt} ta qism)`,
+        callback_data: `season:${movie.id}:${sn}`,
+      },
+    ];
+  });
+
+  keyboard.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  const markup = { inline_keyboard: keyboard };
+  if (movie.posterFileId) {
+    try {
+      await sendTrackedCatalogMessage(token, chatId, "sendPhoto", {
+        chat_id: chatId,
+        photo: movie.posterFileId,
+        caption,
+        parse_mode: "HTML",
+        reply_markup: markup,
+      });
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+  if (posterPath) {
+    const ok = await sendLocalPhoto(token, chatId, posterPath, caption, markup);
+    if (ok) return;
+  }
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: caption,
+    parse_mode: "HTML",
+    reply_markup: markup,
+  });
+}
+
+async function deliverMovieOrEpisodeFlow(
+  token: string,
+  chatId: number,
+  userRec: TelegramUserRecord,
+  rawCode: string,
+  botHandle?: string
+): Promise<void> {
+  const cleanCode = rawCode.replace(/^#/, "").trim();
+  const epHit = getEpisodeByCode(cleanCode);
+  const movie = epHit ? epHit.movie : getMovieByCode(cleanCode, false);
+
+  if (!movie) {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: `${escapeHtml(cleanCode)} kodli kino topilmadi. Agar bu filmni qo‘shishimizni istasangiz, buyurtma yuborishingiz mumkin:`,
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "📝 Shu filmni buyurtma qilish", callback_data: `req_movie:${cleanCode}` }],
+        ],
+      },
+    });
+    return;
+  }
+
+  const quota = consumeDailySearchQuota(userRec.id);
+  if (!quota.allowed) {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: `⚠️ Bugungi qidiruv limitingiz tugadi (${quota.used}/${quota.limit}).\n\n👑 Premium yoki VIP obuna orqali kunlik qidiruv limitini oshirishingiz mumkin.`,
+      reply_markup: {
+        inline_keyboard: [[{ text: "👑 VIP va Premium", callback_data: "vip_info" }]],
+      },
+    });
+    return;
+  }
+
+  incrementMovieSearch(movie.code);
+  const userTier = getUserSubscriptionTier(userRec.id);
+  const isPrem = userTier !== "free";
+  const settings = getBotSettings();
+  const activeChannels = getChannels().filter((c) => c.isActive);
+
+  if (!isPrem && settings.requireSubscription && activeChannels.length > 0) {
+    const missing = await checkUserSubscriptions(token, userRec.id, activeChannels);
+    if (missing.length > 0) {
+      await sendSubscriptionGate(token, chatId, missing, cleanCode);
+      return;
+    }
+  }
+
+  const effectiveTier = epHit?.episode.accessTier || movie.accessTier;
+  if (effectiveTier === "vip" && !isPrem) {
+    const plans = getVipPlans();
+    const minPlan = plans[0];
+    const vipText = minPlan
+      ? `${minPlan.priceUzs.toLocaleString("ru-RU")} so‘m / ${minPlan.durationLabel}`
+      : "29 000 so‘m / 30 kun";
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: `👑 <b>${escapeHtml(movie.title)}</b> (Kod: ${escapeHtml(movie.code)}) — Premium / VIP obunachilar uchun maxsus kontent.\n\nTariflar ${vipText} dan boshlanadi.`,
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "👑 Tariflarni ko‘rish", callback_data: "vip_info" }],
+        ],
+      },
+    });
+    return;
+  }
+
+  // Multi-part movie or series in ANY category -> show parts/seasons menu
+  if (!epHit) {
+    const eps = getEpisodes(movie.id, false);
+    if (eps.length > 0) {
+      await sendSeriesSeasonsMenu(token, chatId, movie, botHandle);
+      return;
+    }
+  }
+
+  let nextEp: EpisodeItem | undefined;
+  if (epHit) {
+    const allEps = getEpisodes(movie.id, false);
+    const idx = allEps.findIndex((e) => e.id === epHit.episode.id);
+    if (idx >= 0 && idx + 1 < allEps.length) {
+      nextEp = allEps[idx + 1];
+    }
+  }
+
+  const hasDirectVideo = Boolean(
+    epHit
+      ? epHit.episode.videoFileId || sanitizeHttpUrl(epHit.episode.videoUrl)
+      : movie.telegramFileId || sanitizeHttpUrl(movie.videoUrl)
+  );
+  if (hasDirectVideo) {
+    await playMovieOrEpisodeVideo(token, chatId, userRec, cleanCode, botHandle);
+    return;
+  }
+
+  await sendMoviePreviewCard(token, chatId, userRec, movie, epHit?.episode, nextEp, botHandle);
+}
+
+export function buildCatalogCategoriesPayload(): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, string>>>;
+  summaryText: string;
+} {
+  const allCats = getCategories();
+  const visibleTop = getVisibleTopLevelCategories();
+  const published = getMovies(false);
+  const countByCat = new Map<string, number>();
+  for (const m of published) {
+    countByCat.set(m.categoryId, (countByCat.get(m.categoryId) || 0) + 1);
+  }
+  const aggregateVisibleCount = (catId: string): number => {
+    let total = countByCat.get(catId) || 0;
+    for (const child of allCats) {
+      if (!child.isHidden && (child.parentId || "").toLowerCase() === catId.toLowerCase()) {
+        total += countByCat.get(child.id) || 0;
+      }
+    }
+    return total;
+  };
+  const recentCount = getRecentMoviesLastDays(3).length;
+  const popularCount = getMonthlyPopularMovies(getMonthKey(), 100).length;
+
+  const catButtons: Array<Array<Record<string, string>>> = [];
+  for (let i = 0; i < visibleTop.length; i += 2) {
+    const pair = visibleTop.slice(i, i + 2).map((c) => {
+      const cnt = aggregateVisibleCount(c.id);
+      const hasEmoji = /^[\p{Extended_Pictographic}]/u.test(c.name.trim());
+      const icon = hasEmoji
+        ? ""
+        : c.id === "kino"
+          ? "🎬 "
+          : c.id === "multfilm"
+            ? "🎨 "
+            : c.id === "serial"
+              ? "📺 "
+              : "📂 ";
+      return {
+        text: `${icon}${c.name} (${cnt})`,
+        callback_data: `cat:${c.id}`,
+      };
+    });
+    catButtons.push(pair);
+  }
+  catButtons.push([
+    { text: `🆕 Yangilar (${recentCount})`, callback_data: "cat:recent_3d" },
+    { text: `🔥 Eng maşhurlar (${popularCount})`, callback_data: "cat:popular_month" },
+  ]);
+  catButtons.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+  return {
+    text: "🎬 Qaysi bölimdagi kontentlarni körmoqçisiz?",
+    inline_keyboard: catButtons,
+    summaryText: `Katalog bölimlari körsatildi: ${visibleTop.map((c) => `${c.name} (${aggregateVisibleCount(c.id)})`).join(", ")}, Yangilar (${recentCount}), Eng maşhurlar (${popularCount}).`,
+  };
+}
+
+async function sendCatalogCategoriesMenu(token: string, chatId: number): Promise<void> {
+  const payload = buildCatalogCategoriesPayload();
+  appendAiSessionTurn(chatId, "assistant", payload.summaryText);
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: payload.text,
+    reply_markup: { inline_keyboard: payload.inline_keyboard },
+  });
+}
+
+async function sendAdminCatalogToolsMenu(token: string, chatId: number): Promise<void> {
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: "🗂 <b>Katalog bo‘limi vositalari</b>\n\nKino, multfilm va seriallarni istalgan miqdorda aqlli filtrlab joylash, ichki bo‘lim tugmalarini yaratish va tartiblash:",
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "➕ Kino / Qism qöşiş", callback_data: "adm:add_movie" },
+          { text: "📺 Filmga qism qöşiş", callback_data: "adm:batch_ep" },
+        ],
+        [
+          { text: "🧩 Tugmalar boşqaruvi", callback_data: "adm:cat_btns" },
+          { text: "🔍 Qismlar böşliği", callback_data: "adm:gaps" },
+        ],
+        [
+          { text: "✏️ Filmlarni tahrirlaş", callback_data: "adm:edit_list" },
+          { text: "📋 Kodlar jadvali (/jadval)", callback_data: "adm:jadval" },
+        ],
+        [
+          { text: "✨ AI nomlarini tartiblaş", callback_data: "adm:ai_clean_titles" },
+          { text: "💾 Zaxira kanal (Eksport)", callback_data: "adm:backup_hub" },
+        ],
+        [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+      ],
+    },
+  });
+}
+
+async function sendAdminCategoryButtonsMenu(
+  token: string,
+  chatId: number,
+  isPersonalBot = false
+): Promise<void> {
+  const allCats = getCategories();
+  const visibleCats = allCats.filter((c) => !c.isHidden);
+  const hiddenCount = allCats.filter((c) => c.isHidden).length;
+  const boshqaChildren = (isPersonalBot ? visibleCats : allCats).filter(
+    (c) => (c.parentId || "").toLowerCase() === "boshqa"
+  );
+  const lines = [
+    "🧩 <b>Katalog tugmalari boşqaruvi</b>",
+    "",
+    `📂 Jami bölimlar: <b>${isPersonalBot ? visibleCats.length : allCats.length}</b>`,
+    `📦 «Boşqa» içidagi tugmalar: <b>${boshqaChildren.length}</b>`,
+    ...(!isPersonalBot ? [`🙈 Yaşirilgan tugmalar: <b>${hiddenCount}</b>`] : []),
+    "",
+    isPersonalBot
+      ? "Yangi tugmani «Boşqa» içiga yoki asosiy katalogga yaratishingiz va nomini özgartirishingiz mumkin:"
+      : "Yangi tugmani «Boşqa» içiga yoki asosiy katalogga yaratishingiz, şuningdek mavjud tugmalarni yaşiriş, nomini özgartiriş va tiklaşingiz mumkin:",
+  ];
+  const keyboard: Array<Array<Record<string, string>>> = [
+    [
+      { text: "➕ Boşqa içiga tugma", callback_data: "adm_cat_wiz:boshqa" },
+      { text: "➕ Asosiy tugma", callback_data: "adm_cat_wiz:root" },
+    ],
+  ];
+  if (!isPersonalBot) {
+    keyboard.push([
+      { text: "🙈 Yaşiriş", callback_data: "adm:cat_hide_list" },
+      { text: "✏️ Nomini özgartiriş", callback_data: "adm:cat_rename_list" },
+    ]);
+    keyboard.push([
+      { text: `🔓 Yaşirilgan tugmalar (${hiddenCount})`, callback_data: "adm:cat_hidden_list" },
+    ]);
+  } else {
+    keyboard.push([{ text: "✏️ Nomini özgartiriş", callback_data: "adm:cat_rename_list" }]);
+  }
+  keyboard.push([{ text: "⬅️ Katalog vositalari", callback_data: "adm:catalog_tools" }]);
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  });
+}
+
+export function buildHiddenSectionGatePayload(
+  userId: number,
+  hasUnlimitedAccess: boolean
+): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, unknown>>>;
+} {
+  const tier = getUserSubscriptionTier(userId);
+  const usage = getHiddenSectionUsage(userId);
+  const searchUsage = getHiddenSearchUsage(userId, tier);
+
+  if (!hasUnlimitedAccess && usage.remaining <= 0) {
+    return {
+      text: [
+        "🔒 <b>Maxfiy rejimga kiriş uçun sizda limit tugadi!</b>",
+        "",
+        `Siz <b>${usage.limit}/${usage.limit}</b> marta bepul kiriş huquqingizdan töliq foydalandingiz.`,
+        "Limitni oşiriş va çeksiz kiriş uçun <b>⭐ Premium</b> yoki <b>👑 VIP</b> tarifni sotib olişingiz kerak!",
+      ].join("\n"),
+      inline_keyboard: [
+        [{ text: "👑 Premium / VIP tarifga ötiş", callback_data: "vip_info" }],
+        [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+      ],
+    };
+  }
+
+  const tierLabel = hasUnlimitedAccess
+    ? tier === "vip"
+      ? "👑 VIP"
+      : tier === "premium"
+        ? "⭐ Premium"
+        : "🛡 Xodim"
+    : "🆓 Free";
+
+  const warningLine = hasUnlimitedAccess
+    ? "«/maxfiy» buyruğidan foydalanasizmi? Tasdiqlaganingizdan söng maxfiy menyular oçiladi."
+    : "⚠️ <b>«/maxfiy» buyruğidan foydalanasizmi?</b> Tasdiqlaş orqali sizdan <b>1 ta kiriş limiti</b> yeqiladi!";
+
+  return {
+    text: [
+      "🔐 <b>Maxfiy bölim (/maxfiy) — Tasdiqlaş</b>",
+      "",
+      `👤 Holatingiz: <b>${tierLabel}</b>`,
+      `🚪 Kiriş limiti: <b>${hasUnlimitedAccess ? "♾ Çeksiz" : `${usage.remaining}/${usage.limit} qolgan`}</b>`,
+      `🔎 Kunlik qidiruv: <b>${tierLabel === "🛡 Xodim" ? "♾ Çeksiz" : `${searchUsage.remaining}/${searchUsage.limit}`}</b>`,
+      "⏱ Avtomatik yopiliş: <b>25 daqiqadan</b> keyin",
+      "",
+      warningLine,
+    ].join("\n"),
+    inline_keyboard: [
+      [{ text: "✅ Ha, tasdiqlayman", callback_data: "hidden:confirm_enter" }],
+      ...(!hasUnlimitedAccess
+        ? [[{ text: "👑 Premium / VIP (çeksiz kiriş)", callback_data: "vip_info" }]]
+        : []),
+      [{ text: "❌ Bekor qiliş", callback_data: "menu:main" }],
+    ],
+  };
+}
+
+async function sendHiddenSectionGate(
+  token: string,
+  chatId: number,
+  userId: number,
+  hasUnlimitedAccess: boolean
+): Promise<void> {
+  const payload = buildHiddenSectionGatePayload(userId, hasUnlimitedAccess);
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: payload.text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: payload.inline_keyboard },
+  });
+}
+
+async function sendPublicCommandsTable(
+  token: string,
+  chatId: number,
+  isStaff = false
+): Promise<void> {
+  const visible = PUBLIC_BOT_COMMANDS.filter(
+    (c) => c.category !== "Boşqaruv" || isStaff
+  );
+  const grouped = new Map<string, typeof visible>();
+  for (const c of visible) {
+    const arr = grouped.get(c.category) ?? [];
+    arr.push(c);
+    grouped.set(c.category, arr);
+  }
+  const lines = ["📜 <b>CINEROVA — Buyruqlar jadvali</b>", ""];
+  for (const [cat, items] of grouped.entries()) {
+    lines.push(`<b>▸ ${escapeHtml(cat)}</b>`);
+    for (const item of items) {
+      lines.push(`<code>${escapeHtml(item.command)}</code> — ${escapeHtml(item.purpose)}`);
+    }
+    lines.push("");
+  }
+  lines.push("<i>💡 Maxsus yoki qo‘şimça buyruqlar yordam menyusidan doim oçiladi.</i>");
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [[{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]],
+    },
+  });
+}
+
+async function sendInBotPlatformHub(
+  token: string,
+  chatId: number,
+  userId: number,
+  isPersonalBot = false,
+  blueprint?: BotBlueprint
+): Promise<void> {
+  const stats = computePlatformStats();
+  const gates = !isPersonalBot ? listGroupGates() : [];
+  const adminChs = !isPersonalBot ? listBotAdminChannels() : [];
+  const text = [
+    "🖥 <b>CINEROVA — Bot içidagi Platforma</b>",
+    "<i>(Heç qanday tashqi sayt yoki login talab qilinmaydi!)</i>",
+    "",
+    `👥 Foydalanuvçilar: <b>${stats.totalUsers}</b> (bugun +${stats.joinedToday})`,
+    `🎬 Katalog: <b>${stats.totalMovies}</b> kino/serial · <b>${stats.totalEpisodes}</b> qism`,
+    `💰 Kutilayotgan tölovlar: <b>${stats.pendingPaymentsCount}</b> ta`,
+    `📡 Admin kanallar: <b>${adminChs.length}</b> ta`,
+    `🛡 Nazoratdagi guruhlar: <b>${gates.length}</b> ta`,
+    `📜 Buyruqlar jadvali: <b>${PUBLIC_BOT_COMMANDS.length}</b> ta buyruq`,
+  ].join("\n");
+  const rows: Array<Array<Record<string, unknown>>> = [
+    [
+      { text: "🎬 Katalog boshqaruvi", callback_data: "adm:catalog_tools" },
+      { text: "👑 VIP va Tölovlar", callback_data: "adm:vip_hub" },
+    ],
+    [
+      { text: "📢 Xabar yuboriş", callback_data: "adm:broadcast" },
+      { text: "📡 Admin kanallar", callback_data: "adm:admin_channels" },
+    ],
+    [
+      { text: "🛡 Guruh nazorati", callback_data: "adm:groups" },
+      { text: "📜 Buyruqlar jadvali", callback_data: "menu:commands" },
+    ],
+    [
+      { text: "🏆 Oylik konkurs", callback_data: "adm:contest" },
+      { text: "🤖 AI Arxitektor", callback_data: "adm:sozlash" },
+    ],
+    [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+  ];
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendAdminGroupsTable(token: string, chatId: number): Promise<void> {
+  const gates = listGroupGates();
+  const lines = [
+    "🛡 <b>Guruh nazorati (Botga a’zolik şart)</b>",
+    "",
+    gates.length === 0
+      ? "Hozirça bot birorta guruhga qöşilmagan.\nBotni guruhga admin qilib qöşsangiz, bu yerda avtomatik paydo böladi."
+      : `Jami ulangan guruhlar: <b>${gates.length} ta</b>\n<i>Guruhda yozmoqçi bölgan foydalanuvçi botga a’zo bölgan bölişi şart.</i>`,
+  ];
+  const rows: Array<Array<Record<string, unknown>>> = [];
+  for (const g of gates.slice(0, 12)) {
+    const statusIcon = g.isEnabled ? "🟢" : "⚪️";
+    const typeWarn = g.chatType === "supergroup" ? "" : " (oddiy guruh)";
+    rows.push([
+      {
+        text: `${statusIcon} ${g.title}${typeWarn} (${g.verifiedCount} tasdiqlangan)`,
+        callback_data: `adm_grp_tog:${g.chatId}`,
+      },
+    ]);
+  }
+  rows.push([
+    { text: "🔄 Yangilaş", callback_data: "adm:groups" },
+    { text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" },
+  ]);
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function unmuteUserInGroup(
+  token: string,
+  chatId: number | string,
+  userId: number,
+  chatType?: string
+): Promise<boolean> {
+  // Telegram Bot API strictly permits restrictChatMember only on ordinary supergroups
+  if (chatType && chatType !== "supergroup") {
+    return true;
+  }
+  const fullPerms = {
+    can_send_messages: true,
+    can_send_audios: true,
+    can_send_documents: true,
+    can_send_photos: true,
+    can_send_videos: true,
+    can_send_video_notes: true,
+    can_send_voice_notes: true,
+    can_send_polls: true,
+    can_send_other_messages: true,
+    can_add_web_page_previews: true,
+    can_invite_users: true,
+  };
+  try {
+    await callTelegramWithToken(token, "restrictChatMember", {
+      chat_id: chatId,
+      user_id: userId,
+      permissions: fullPerms,
+      until_date: 0,
+    });
+    return true;
+  } catch {
+    // Legacy Bot API fallback
+    try {
+      await callTelegramWithToken(token, "restrictChatMember", {
+        chat_id: chatId,
+        user_id: userId,
+        permissions: {
+          can_send_messages: true,
+          can_send_media_messages: true,
+          can_send_polls: true,
+          can_send_other_messages: true,
+          can_add_web_page_previews: true,
+        },
+        until_date: 0,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+async function muteUserInSupergroup(
+  token: string,
+  chatId: number | string,
+  userId: number
+): Promise<boolean> {
+  try {
+    await callTelegramWithToken(token, "restrictChatMember", {
+      chat_id: chatId,
+      user_id: userId,
+      permissions: {
+        can_send_messages: false,
+        can_send_audios: false,
+        can_send_documents: false,
+        can_send_photos: false,
+        can_send_videos: false,
+        can_send_video_notes: false,
+        can_send_voice_notes: false,
+        can_send_polls: false,
+        can_send_other_messages: false,
+        can_add_web_page_previews: false,
+      },
+      until_date: 0,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function sendHiddenSectionHome(
+  token: string,
+  chatId: number,
+  userId: number,
+  hasUnlimitedAccess: boolean,
+  isStaff = false,
+  mKey?: string
+): Promise<void> {
+  const hiddenCats = getHiddenCategories();
+  const hiddenItems = getHiddenSectionMovies();
+  const usage = getHiddenSectionUsage(userId);
+  const tier = getUserSubscriptionTier(userId);
+  const searchUsage = getHiddenSearchUsage(userId, tier);
+  const appUrl = resolvePublicAppUrl();
+  const webUrl = `${appUrl}/maxfiy?uid=${encodeURIComponent(String(userId))}`;
+  const remMin = mKey ? getHiddenRemainingMinutes(mKey) : 25;
+
+  const lines = [
+    "🔐 <b>Maxfiy bölim</b>",
+    hasUnlimitedAccess
+      ? `✨ Kiriş holati: <b>${isStaff ? "Xodim (Çeksiz)" : tier === "vip" ? "👑 VIP" : "⭐ Premium"}</b>`
+      : `⏳ Qolgan bepul kiriş: <b>${usage.remaining}/${usage.limit}</b>`,
+    `🔎 Bugungi maxfiy qidiruv: <b>${isStaff ? "♾ Çeksiz" : `${searchUsage.remaining}/${searchUsage.limit}`}</b>`,
+    `⏱ Avtomatik yopiliş: <b>${remMin} daqiqadan</b> keyin`,
+    "",
+    hiddenCats.length > 0
+      ? `📂 Yaşirilgan bölimlar: <b>${hiddenCats.length} ta</b> (${hiddenItems.length} ta kontent)`
+      : "📂 Hozirça yaşirilgan bölim mavjud emas.",
+    `🔎 Maxfiy kodlar: faqat <code>q1, q2, ...</code> körinişida şu bölim içida işlaydi (umumiy qidirişda körinmaydi).`,
+  ];
+
+  const keyboard: Array<Array<Record<string, unknown>>> = [];
+  if (isStaff) {
+    for (let i = 0; i < hiddenCats.length; i += 2) {
+      keyboard.push(
+        hiddenCats.slice(i, i + 2).map((c) => {
+          const cnt = hiddenItems.filter((m) => m.categoryId === c.id).length;
+          return {
+            text: `📁 ${c.name} (${cnt})`,
+            callback_data: `hidden:cat:${c.id}:1`,
+          };
+        })
+      );
+    }
+    if (hiddenCats.length > 0) {
+      keyboard.push([
+        {
+          text: "➕ Maxfiyga video qöşiş",
+          callback_data: `hidden:upload_pick`,
+        },
+      ]);
+    }
+  }
+  keyboard.push([{ text: "🔎 q-kod orqali topiş", callback_data: "hidden:search" }]);
+  if (/^https:\/\//i.test(webUrl)) {
+    // Open in external browser on ais-dev- preview links so user's browser session avoids blank Telegram WebView Google login;
+    // once published on a public non-dev HTTPS domain, open seamlessly inside Telegram Web App.
+    if (isPrivateDevPreviewUrl(appUrl)) {
+      keyboard.push([{ text: "🌐 Maxfiy katalog platformasi", url: webUrl }]);
+    } else {
+      keyboard.push([{ text: "🌐 Maxfiy katalog platformasi", web_app: { url: webUrl } }]);
+    }
+  }
+  keyboard.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
+
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  });
+}
+
+async function sendHiddenCategoryList(
+  token: string,
+  chatId: number,
+  categoryId: string,
+  page = 1,
+  isStaff = false
+): Promise<void> {
+  const isAll = categoryId === "all";
+  const cat = isAll ? null : findCategoryByIdOrName(categoryId);
+  const items = getHiddenSectionMovies(isAll ? undefined : categoryId).sort(
+    (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+  );
+  const perPage = 8;
+  const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+  const safePage = Math.max(1, Math.min(totalPages, page));
+  const slice = items.slice((safePage - 1) * perPage, safePage * perPage);
+
+  const lines = [
+    `📁 <b>${isAll ? "Maxfiy katalog" : escapeHtml(cat?.name || categoryId)}</b> (${items.length} ta · ${safePage}/${totalPages}-sahifa)`,
+    "",
+    ...(slice.length > 0
+      ? slice.map((m, idx) => {
+          const epCnt = getEpisodes(m.id, true).length;
+          const badge = epCnt > 0 ? ` · ${epCnt} qism` : "";
+          const descShort = m.description?.trim()
+            ? `\n   <i>${escapeHtml(m.description.trim().slice(0, 75))}${m.description.trim().length > 75 ? "…" : ""}</i>`
+            : "";
+          return `${(safePage - 1) * perPage + idx + 1}. <code>${escapeHtml(m.code)}</code> — <b>${escapeHtml(m.title)}</b>${badge}${descShort}`;
+        })
+      : ["Hozirça bu bölimda kontent qöşilmagan."]),
+  ];
+
+  const keyboard: Array<Array<Record<string, string>>> = [];
+  for (let i = 0; i < slice.length; i += 2) {
+    keyboard.push(
+      slice.slice(i, i + 2).map((m) => ({
+        text: m.title.length > 26 ? `${m.title.slice(0, 25)}…` : m.title,
+        callback_data: `hidden:item:${m.id}`,
+      }))
+    );
+  }
+  if (totalPages > 1) {
+    const navRow: Array<Record<string, string>> = [];
+    if (safePage > 1) {
+      navRow.push({ text: "⬅️ Oldingi", callback_data: `hidden:cat:${categoryId}:${safePage - 1}` });
+    }
+    navRow.push({ text: `${safePage}/${totalPages}`, callback_data: "noop" });
+    if (safePage < totalPages) {
+      navRow.push({ text: "Keyingi ➡️", callback_data: `hidden:cat:${categoryId}:${safePage + 1}` });
+    }
+    keyboard.push(navRow);
+  }
+  if (isStaff && !isAll) {
+    keyboard.push([{ text: "➕ Shu bölimda video qöşiş", callback_data: `hidden:upload:${categoryId}` }]);
+  }
+  keyboard.push([{ text: "⬅️ Maxfiy bölim", callback_data: "hidden:home" }]);
+
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  });
+}
+
+async function sendHiddenVideoOrFallback(
+  token: string,
+  chatId: number,
+  movie: MovieItem,
+  episode?: EpisodeItem
+): Promise<void> {
+  const fileId = episode?.videoFileId || movie.telegramFileId;
+  const descText = movie.description?.trim()
+    ? `\n\n📝 ${escapeHtml(movie.description.trim().slice(0, 500))}${movie.description.trim().length > 500 ? "…" : ""}`
+    : "";
+  const label = episode
+    ? `<b>${escapeHtml(movie.title)}</b>\n${episode.season}-fasl · ${episode.episodeNumber}-qism${episode.title && episode.title !== `${episode.episodeNumber}-qism` ? ` — ${escapeHtml(episode.title)}` : ""}${descText}`
+    : `<b>${escapeHtml(movie.title)}</b> (<code>${escapeHtml(movie.code)}</code>)${descText}`;
+  const rows: Array<Array<Record<string, string>>> = [];
+  if (episode) {
+    const allEps = getEpisodes(movie.id, true);
+    const idx = allEps.findIndex((e) => e.id === episode.id);
+    if (idx >= 0 && idx + 1 < allEps.length) {
+      const next = allEps[idx + 1];
+      rows.push([{ text: `⏭ Keyingi qism (${next.episodeNumber}-qism)`, callback_data: `hidden:ep:${next.id}` }]);
+    }
+    rows.push([{ text: "📺 Barcha qismlar", callback_data: `hidden:item:${movie.id}` }]);
+  } else {
+    rows.push([{ text: "⬅️ Bölim royxati", callback_data: `hidden:cat:${movie.categoryId}:1` }]);
+  }
+  rows.push([{ text: "🔐 Maxfiy bölim", callback_data: "hidden:home" }]);
+
+  if (fileId) {
+    try {
+      await callTelegramWithToken(token, "sendVideo", {
+        chat_id: chatId,
+        video: fileId,
+        caption: label.slice(0, 1020),
+        parse_mode: "HTML",
+        supports_streaming: true,
+        reply_markup: { inline_keyboard: rows },
+      });
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+  const posterPhoto =
+    movie.posterFileId ||
+    (movie.posterUrl && /^https:\/\//i.test(movie.posterUrl) && !isPrivateDevPreviewUrl(movie.posterUrl)
+      ? movie.posterUrl
+      : "");
+  if (posterPhoto) {
+    try {
+      await sendTrackedCatalogMessage(token, chatId, "sendPhoto", {
+        chat_id: chatId,
+        photo: posterPhoto,
+        caption: `${label}\n\n⚠️ Video fayli hozirça mavjud emas yoki bot tokeniga biriktirilmagan.`.slice(0, 1020),
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: rows },
+      });
+      return;
+    } catch {
+      // Fallback to text below
+    }
+  }
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: `${label}\n\n⚠️ Video fayli hozirça mavjud emas yoki bot tokeniga biriktirilmagan.`,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendHiddenItemDetail(
+  token: string,
+  chatId: number,
+  movie: MovieItem,
+  isStaff = false,
+  seasonFilter?: number,
+  page = 1
+): Promise<void> {
+  const allEps = getEpisodes(movie.id, true);
+  if (allEps.length === 0) {
+    await sendHiddenVideoOrFallback(token, chatId, movie);
+    return;
+  }
+  const descLine = movie.description?.trim()
+    ? `📝 ${escapeHtml(movie.description.trim().slice(0, 320))}${movie.description.trim().length > 320 ? "…" : ""}`
+    : "";
+  const posterPhoto =
+    movie.posterFileId ||
+    (movie.posterUrl && /^https:\/\//i.test(movie.posterUrl) && !isPrivateDevPreviewUrl(movie.posterUrl)
+      ? movie.posterUrl
+      : "");
+  const seasons = Array.from(new Set(allEps.map((e) => e.season))).sort((a, b) => a - b);
+  if (!seasonFilter && seasons.length > 1) {
+    const gapReport = analyzeSeriesGaps(movie.id);
+    const missingLines = gapReport.seasons
+      .filter((s) => s.missingNumbers.length > 0)
+      .map((s) => `⚠️ ${s.seasonNumber}-faslda yetishmayotgan qismlar: ${s.missingNumbers.slice(0, 10).join(", ")}`);
+    const rows: Array<Array<Record<string, string>>> = seasons.map((sn) => {
+      const cnt = allEps.filter((e) => e.season === sn).length;
+      return [{ text: `📂 ${sn}-fasl (${cnt} qism)`, callback_data: `hidden:sea:${movie.id}:${sn}:1` }];
+    });
+    if (isStaff) {
+      rows.push([
+        { text: "➕ Qism / video qöşiş", callback_data: `hidden:upload:${movie.categoryId}:${movie.id}` },
+        { text: "🖼 Rasm qöyiş", callback_data: `hidden:poster:${movie.id}` },
+      ]);
+    }
+    rows.push([{ text: "⬅️ Bölim royxati", callback_data: `hidden:cat:${movie.categoryId}:1` }]);
+    const seaText = [
+      `🔐 <b>${escapeHtml(movie.title)}</b> (<code>${escapeHtml(movie.code)}</code>)`,
+      `📅 ${movie.year} · 💎 ${escapeHtml(movie.quality)} · Jami ${allEps.length} qism`,
+      ...(descLine ? ["", descLine] : []),
+      ...(missingLines.length > 0 ? ["", ...missingLines] : []),
+      "",
+      "Faslni tanlang:",
+    ].join("\n");
+    if (posterPhoto) {
+      try {
+        await sendTrackedCatalogMessage(token, chatId, "sendPhoto", {
+          chat_id: chatId,
+          photo: posterPhoto,
+          caption: seaText.slice(0, 1020),
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: rows },
+        });
+        return;
+      } catch {
+        // fallback to text
+      }
+    }
+    await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+      chat_id: chatId,
+      text: seaText,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: rows },
+    });
+    return;
+  }
+
+  const activeSeason = seasonFilter || seasons[0] || 1;
+  const seasonEps = allEps
+    .filter((e) => e.season === activeSeason)
+    .sort((a, b) => a.episodeNumber - b.episodeNumber);
+  const perPage = 10;
+  const totalPages = Math.max(1, Math.ceil(seasonEps.length / perPage));
+  const safePage = Math.max(1, Math.min(totalPages, page));
+  const slice = seasonEps.slice((safePage - 1) * perPage, safePage * perPage);
+  const gapReport = analyzeSeriesGaps(movie.id);
+  const seaGap = gapReport.seasons.find((s) => s.seasonNumber === activeSeason);
+
+  const lines = [
+    `🔐 <b>${escapeHtml(movie.title)}</b> (<code>${escapeHtml(movie.code)}</code>)`,
+    `📂 ${activeSeason}-fasl · Jami ${seasonEps.length} qism (${safePage}/${totalPages}-sahifa)`,
+    ...(descLine ? [descLine] : []),
+    ...(seaGap && seaGap.missingNumbers.length > 0
+      ? [`⚠️ Yetishmayotgan qismlar: ${seaGap.missingNumbers.slice(0, 12).join(", ")}`]
+      : []),
+    "",
+    ...slice.map((e) => {
+      const sub = e.title && e.title !== `${e.episodeNumber}-qism` ? ` — ${escapeHtml(e.title)}` : "";
+      return `• <b>${e.episodeNumber}-qism</b>${sub}`;
+    }),
+  ];
+
+  const rows: Array<Array<Record<string, string>>> = [];
+  for (let i = 0; i < slice.length; i += 2) {
+    rows.push(
+      slice.slice(i, i + 2).map((e) => {
+        const shortSub = e.title && e.title !== `${e.episodeNumber}-qism` ? ` ${e.title.slice(0, 14)}` : "";
+        return {
+          text: `▶️ ${e.episodeNumber}-qism${shortSub}`,
+          callback_data: `hidden:ep:${e.id}`,
+        };
+      })
+    );
+  }
+  if (totalPages > 1) {
+    const nav: Array<Record<string, string>> = [];
+    if (safePage > 1) nav.push({ text: "⬅️", callback_data: `hidden:sea:${movie.id}:${activeSeason}:${safePage - 1}` });
+    nav.push({ text: `${safePage}/${totalPages}`, callback_data: "noop" });
+    if (safePage < totalPages) nav.push({ text: "➡️", callback_data: `hidden:sea:${movie.id}:${activeSeason}:${safePage + 1}` });
+    rows.push(nav);
+  }
+  if (isStaff) {
+    rows.push([
+      { text: "➕ Qism / video qöşiş", callback_data: `hidden:upload:${movie.categoryId}:${movie.id}` },
+      { text: "🖼 Rasm qöyiş", callback_data: `hidden:poster:${movie.id}` },
+    ]);
+  }
+  rows.push([{ text: "⬅️ Bölim royxati", callback_data: `hidden:cat:${movie.categoryId}:1` }]);
+
+  const detailText = lines.join("\n");
+  if (posterPhoto && safePage === 1) {
+    try {
+      await sendTrackedCatalogMessage(token, chatId, "sendPhoto", {
+        chat_id: chatId,
+        photo: posterPhoto,
+        caption: detailText.slice(0, 1020),
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: rows },
+      });
+      return;
+    } catch {
+      // fallback to text
+    }
+  }
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: detailText,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendAdminVipHub(token: string, chatId: number): Promise<void> {
+  const stats = computePlatformStats();
+  const activeVips = getManagedActiveVipSubscribers();
+  const settings = getBotSettings();
+  const banks = (settings.bankMethods?.length ? settings.bankMethods : DEFAULT_UZBEK_BANK_METHODS).filter(
+    (b) => b.isActive
+  );
+  const bankLines =
+    banks.length > 0
+      ? banks.map(
+          (b) =>
+            `• <b>${escapeHtml(b.label)}:</b> <code>${escapeHtml(b.cardNumber || "—")}</code> (${escapeHtml(b.holderName || "CINEROVA")})`
+        )
+      : [`• <b>Asosiy karta:</b> <code>${escapeHtml(settings.paymentCardInfo || "Kiritilmagan")}</code>`];
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "👑 <b>VIP, Premium va Tölovlar markazi</b>",
+      "",
+      `💳 <b>Faol qabul kartalari (${banks.length}):</b>`,
+      ...bankLines,
+      "",
+      `⏳ Kutilayotgan çeklar: <b>${stats.pendingPaymentsCount}</b> ta`,
+      `👥 Faol obunaçilar: <b>${activeVips.length}</b> ta`,
+      `💰 Tasdiqlangan tuşum: <b>${stats.approvedPaymentsRevenue.toLocaleString("ru-RU")} söm</b>`,
+      "",
+      "<b>Toifalar farqi:</b>",
+      "• 👑 <b>VIP:</b> Mutlaqo <b>0 çeklov</b> (çeksiz qidiruv, ♾ sevimli, reklamasiz, majburiy obunasiz).",
+      `• ⭐ <b>Premium:</b> Kengaytirilgan limitlar (kuniga <b>${settings.premiumDailySearchLimit} ta</b>, sevimlilar <b>${settings.premiumFavoritesLimit} ta</b>).`,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: `💳 Kutilayotgan tölovlar (${stats.pendingPaymentsCount})`, callback_data: "adm:payments" },
+          { text: "🏦 Qabul kartalari", callback_data: "adm:bank_cards" },
+        ],
+        [
+          { text: "👑 Obuna beriş", callback_data: "adm:grant_vip" },
+          { text: "🚫 Obunani bekor qiliş", callback_data: "adm:revoke_vip" },
+        ],
+        [
+          { text: `📋 Faol obunaçilar (${activeVips.length})`, callback_data: "adm:vip_list" },
+          { text: "📝 Tariflarni tahrirlaş", callback_data: "adm:edit_plans" },
+        ],
+        [
+          { text: "✏️ Tez karta kiritiş", callback_data: "adm:edit_card" },
+          { text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" },
+        ],
+      ],
+    },
+  });
+}
+
+async function sendAdminBankMethodsMenu(token: string, chatId: number): Promise<void> {
+  const settings = getBotSettings();
+  const methods: UzbekBankMethod[] =
+    settings.bankMethods && settings.bankMethods.length > 0
+      ? settings.bankMethods
+      : DEFAULT_UZBEK_BANK_METHODS;
+  const nat = methods.find((b) => b.id === "national");
+  const visa = methods.find((b) => b.id === "visa");
+  const activeCount = methods.filter((b) => b.isActive).length;
+  const modeStatus =
+    nat?.isActive && visa?.isActive
+      ? "✅ Ikkalasi ham faol (Milliy + Viza)"
+      : nat?.isActive
+        ? "🇺🇿 Faqat Milliy karta faol"
+        : visa?.isActive
+          ? "💳 Faqat Viza karta faol"
+          : "⏸ Hozirça kartalar öçirilgan";
+
+  const lines = methods.map((b, idx) => {
+    const icon = b.id === "visa" ? "💳" : "🇺🇿";
+    const statusText = b.isActive ? "✅ Faol" : "⏸ Öçirilgan";
+    return [
+      `${idx + 1}. ${icon} <b>${escapeHtml(b.label)}</b> — ${statusText}`,
+      `   Karta: <code>${escapeHtml(b.cardNumber || "Kiritilmagan")}</code>`,
+      `   Egasi: <b>${escapeHtml(b.holderName || "CINEROVA")}</b>`,
+    ].join("\n");
+  });
+
+  const rows: Array<Array<Record<string, string>>> = [
+    [
+      { text: `${nat?.isActive && !visa?.isActive ? "🔘" : "🇺🇿"} Faqat Milliy`, callback_data: "adm_bank_mode:national" },
+      { text: `${!nat?.isActive && visa?.isActive ? "🔘" : "💳"} Faqat Viza`, callback_data: "adm_bank_mode:visa" },
+      { text: `${activeCount === 2 ? "🔘" : "✅"} Ikkalasi ham`, callback_data: "adm_bank_mode:both" },
+    ],
+    ...methods.map((b) => [
+      {
+        text: `${b.isActive ? "✅ Yoqilgan" : "⏸ Öçirilgan"} · ${b.id === "visa" ? "Viza" : "Milliy"}`,
+        callback_data: `adm_bank_tog:${b.id}`,
+      },
+      {
+        text: `✏️ Tahrirlaş (${(b.cardNumber || "").slice(-4) || "karta"})`,
+        callback_data: `adm_bank_edit:${b.id}`,
+      },
+    ]),
+    [{ text: "⬅️ VIP va Tölovlar", callback_data: "adm:vip_hub" }],
+  ];
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "🏦 <b>Qabul Kartalarini Boşqariş</b>",
+      `📊 Joriy tartib: <b>${modeStatus}</b>`,
+      "",
+      ...lines,
+      "",
+      "<i>Mijozlar Uzcard, Humo, Click, Payme, Uzum yoki Visa/Master orqali tölov qilişi mumkin — mablağ faqat siz yoqqan kartaga tuşadi.</i>",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendAdminPlansEditMenu(token: string, chatId: number): Promise<void> {
+  const plans = getVipPlans();
+  const lines =
+    plans.length === 0
+      ? ["<i>Hozirça tariflar yöq. Pastdan yangi tarif qöşing.</i>"]
+      : plans.map(
+          (p, idx) =>
+            `${idx + 1}. ${p.tier === "vip" ? "👑 VIP" : "⭐ Premium"} · <b>${escapeHtml(p.name)}</b> — <b>${p.priceUzs.toLocaleString("ru-RU")} söm</b> (${p.durationDays} kun)`
+        );
+  const rows: Array<Array<Record<string, string>>> = plans.map((p) => [
+    {
+      text: `✏️ ${p.tier === "vip" ? "👑" : "⭐"} ${p.name} · ${p.priceUzs.toLocaleString("ru-RU")} söm`,
+      callback_data: `adm_plan_open:${p.id}`,
+    },
+    {
+      text: p.tier === "vip" ? "⭐→Prem" : "👑→VIP",
+      callback_data: `adm_plan_tier:${p.id}`,
+    },
+    {
+      text: "🗑",
+      callback_data: `adm_plan_del:${p.id}`,
+    },
+  ]);
+  rows.push([
+    { text: "➕ Yangi Premium tarif", callback_data: "adm_plan_add:premium" },
+    { text: "➕ Yangi VIP tarif", callback_data: "adm_plan_add:vip" },
+  ]);
+  rows.push([{ text: "⬅️ VIP va Tölovlar", callback_data: "adm:vip_hub" }]);
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "📝 <b>Tariflar, Toifa va Narxlarni Tahrirlaş</b>",
+      "",
+      ...lines,
+      "",
+      "<i>Tahrirlaş uçun tarif nomini bosing yoki öngdagi tugma orqali toifani (VIP ↔ Premium) almaştiring.</i>",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendAdminPlanDetailMenu(
+  token: string,
+  chatId: number,
+  planId: string
+): Promise<void> {
+  const plan = getVipPlans().find((p) => p.id === planId);
+  if (!plan) {
+    await sendAdminPlansEditMenu(token, chatId);
+    return;
+  }
+  const tierLabel = plan.tier === "vip" ? "👑 VIP (0 çeklov)" : "⭐ Premium";
+  const swapTargetLabel = plan.tier === "vip" ? "⭐ Premium ga ötkaziş" : "👑 VIP ga ötkaziş";
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      `📝 <b>Tarif Sozlamalari: ${escapeHtml(plan.name)}</b>`,
+      "",
+      `🏷 Toifa: <b>${tierLabel}</b>`,
+      `💰 Narx: <b>${plan.priceUzs.toLocaleString("ru-RU")} söm</b>`,
+      `⏳ Muddat: <b>${plan.durationDays} kun</b> (${escapeHtml(plan.durationLabel)})`,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "💰 Narx / Nomni özgartiriş", callback_data: `adm_plan_edit:${plan.id}` }],
+        [{ text: `🔄 ${swapTargetLabel}`, callback_data: `adm_plan_tier:${plan.id}` }],
+        [
+          { text: "7 kun", callback_data: `adm_plan_days:${plan.id}:7` },
+          { text: "15 kun", callback_data: `adm_plan_days:${plan.id}:15` },
+          { text: "30 kun", callback_data: `adm_plan_days:${plan.id}:30` },
+        ],
+        [
+          { text: "90 kun", callback_data: `adm_plan_days:${plan.id}:90` },
+          { text: "180 kun", callback_data: `adm_plan_days:${plan.id}:180` },
+          { text: "365 kun", callback_data: `adm_plan_days:${plan.id}:365` },
+        ],
+        [
+          { text: "🗑 Tarifni öçiriş", callback_data: `adm_plan_del:${plan.id}` },
+          { text: "⬅️ Tariflar röyxati", callback_data: "adm:edit_plans" },
+        ],
+      ],
+    },
+  });
+}
+
+async function sendAdminVipListView(token: string, chatId: number): Promise<void> {
+  const subs = getManagedActiveVipSubscribers();
+  const tableRows = subs.slice(0, 25).map((s) => {
+    const uname = s.username
+      ? (s.username.startsWith("@") ? s.username : `@${s.username}`).slice(0, 14)
+      : "—";
+    const idStr = String(s.userId);
+    const tierLabel = s.tier === "vip" ? "VIP" : "Premium";
+    const remStr = formatCompactRemainingTimer(s.expiresAt);
+    return `${uname.padEnd(14)} | ${idStr.padEnd(10)} | ${tierLabel.padEnd(7)} | ${remStr}`;
+  });
+
+  const bodyText =
+    subs.length === 0
+      ? `📋 <b>Faol obunaçilar jadvali (0 ta)</b>\n\n<i>Hozirça faol obunaçilar yöq. «👑 Obuna beriş» orqali qöşişingiz mumkin.</i>`
+      : [
+          `📋 <b>Faol obunaçilar jadvali (${subs.length} ta)</b>`,
+          "",
+          "<pre>",
+          `${"Username".padEnd(14)} | ${"ID".padEnd(10)} | ${"Obuna".padEnd(7)} | Qolgan`,
+          "-".repeat(52),
+          ...tableRows,
+          "</pre>",
+        ].join("\n");
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: bodyText,
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        ...subs.slice(0, 8).map((s) => [
+          {
+            text: `➕ +30 kun · ${s.userId}`,
+            callback_data: `adm_vip_ext:${s.userId}`,
+          },
+          {
+            text: `🚫 Bekor · ${s.userId}`,
+            callback_data: `adm_vip_rev:${s.userId}`,
+          },
+        ]),
+        [
+          { text: "👑 Obuna beriş", callback_data: "adm:grant_vip" },
+          { text: "🚫 Obunani bekor qiliş", callback_data: "adm:revoke_vip" },
+        ],
+        [{ text: "⬅️ VIP markazi", callback_data: "adm:vip_hub" }],
+      ],
+    },
+  });
+}
+
+function getTashkentDateParts(nowMs = Date.now()): { year: number; month: number; day: number; monthKey: string } {
+  const shifted = new Date(nowMs + 5 * 3600_000);
+  const year = shifted.getUTCFullYear();
+  const month = shifted.getUTCMonth() + 1;
+  const day = shifted.getUTCDate();
+  return { year, month, day, monthKey: `${year}-${String(month).padStart(2, "0")}` };
+}
+
+function formatContestWinnerLabel(winner: { firstName?: string; username?: string; userId?: number }): string {
+  const name = escapeHtml(winner.firstName || `Foydalanuvçi ${winner.userId || ""}`);
+  if (winner.username) {
+    const cleanU = winner.username.startsWith("@") ? winner.username : `@${winner.username}`;
+    return `<b>${name}</b> (${escapeHtml(cleanU)})`;
+  }
+  return `<b>${name}</b>`;
+}
+
+async function announceContestWinner(
+  contest: ContestRecord,
+  winner: ContestParticipant | null,
+  expiresAt?: number
+): Promise<{ delivered: number; failed: number; blocked: number } | null> {
+  const mainToken = getBotToken();
+  if (!mainToken) return null;
+  if (!winner) return null;
+
+  const expStr = expiresAt
+    ? new Date(expiresAt).toLocaleDateString("uz-UZ")
+    : `${contest.prizeDays} kun`;
+
+  await callTelegramWithToken(mainToken, "sendMessage", {
+    chat_id: winner.userId,
+    text: [
+      "🎉🏆 <b>Tabriklaymiz! Siz oylik konkurs ğolibisiz!</b>",
+      "",
+      `📢 <b>${escapeHtml(contest.title)}</b> natijalariga köra tasodifiy tanlovda aynan siz ğolib deb topildingiz!`,
+      `🎁 Sovğa: <b>1 oylik (${contest.prizeDays} kun) bepul ⭐ Premium</b> obuna avtomatik faollaştirildi!`,
+      `⏳ Amal qiliş muddati: <b>${escapeHtml(expStr)}</b> gaça`,
+      `🤝 Konkursda qöşgan döstlaringiz: <b>${winner.referralsCount} ta</b>`,
+      "",
+      "Yangi kinolar va kengaytirilgan imkoniyatlardan rohatlaning! 🍿",
+    ].join("\n"),
+    parse_mode: "HTML",
+  }).catch(() => undefined);
+
+  const winnerNick = winner.username
+    ? `${winner.firstName} (${winner.username.startsWith("@") ? winner.username : `@${winner.username}`})`
+    : winner.firstName;
+
+  const bcResult = await broadcastToTelegramUsers({
+    title: `🏆 ${contest.title} — Ğolib aniqlandi!`,
+    message: [
+      `🎉 Bu oygi konkursda ğolib: ${winnerNick} (${winner.referralsCount} ta jonli taklif)!`,
+      `🎁 Ğolibga 1 oylik bepul ⭐ Premium obuna avtomatik berildi.`,
+      "",
+      "Siz ham keyingi oygi konkursda qatnaşiş uçun /konkurs buyruğini bosing va döstlaringizni taklif qiling! Har oyning 15-sanasida avtomatik random tarzda ğolib aniqlanadi — kim köp odam qöşsa, yutiş ehtimoli şuncha yuqori!",
+    ].join("\n"),
+    audience: "all",
+    scope: "main_bot",
+  });
+  return bcResult;
+}
+
+async function runContestAutoDrawIfDue(): Promise<void> {
+  const active = getActiveContest();
+  if (!active) return;
+  const nowParts = getTashkentDateParts();
+  const isPastMonth = active.monthKey < nowParts.monthKey;
+  const isDrawDayReached =
+    active.monthKey === nowParts.monthKey && nowParts.day >= active.drawDay;
+  if (!isPastMonth && !isDrawDayReached) return;
+
+  const outcome = finishContestAndAwardWinner({
+    contestId: active.id,
+    autoDrawn: true,
+    grantedBy: "Konkurs (Avto)",
+  });
+  if (outcome.contest && outcome.winner) {
+    await announceContestWinner(outcome.contest, outcome.winner, outcome.expiresAt).catch(
+      () => undefined
+    );
+  }
+}
+
+async function sendContestUserView(
+  token: string,
+  chatId: number,
+  userId: number,
+  blueprint?: BotBlueprint,
+  section: "hub" | "rules" | "leaderboard" | "top" | "chance" | "ref" = "hub"
+): Promise<void> {
+  const botHandle = (blueprint?.botUsername || getPrimaryBotUsernameClean() || "CINEROVA_Bot").replace(/^@/, "");
+  const active = getActiveContest();
+  const latest = active || getLatestContest();
+  const contestRefLink = `https://t.me/${botHandle}?start=c_${userId}`;
+  const shareText = [
+    "🏆 Har oylik bepul ⭐ Premium KONKURSI!",
+    "🎁 Sovğa: 1 oylik bepul Premium obuna (avtomatik beriladi).",
+    "📅 Ğolib har oyning 15-sanasida avtomatik tasodifiy (random) tarzda aniqlanadi!",
+    "🔥 Kamida 5 ta döst qöşing — kim eng köp odam qöşsa, yutiş ehtimoli şuncha yuqori!",
+    "👇 Botga kirib qatnaşing:",
+  ].join("\n");
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(contestRefLink)}&text=${encodeURIComponent(shareText)}`;
+
+  const myCount = active ? getUserContestCount(active.id, userId) : 0;
+  const minReq = latest?.minReferrals ?? 5;
+  const enrolled = active ? isContestEnrolled(active.id, userId) || myCount > 0 : false;
+  const participants = active ? getContestParticipants(active.id) : [];
+  const totalEligibleWeight = participants
+    .filter((p) => p.isEligible)
+    .reduce((sum, p) => sum + p.referralsCount, 0);
+  const myChance =
+    active && myCount >= minReq && totalEligibleWeight > 0
+      ? ((myCount / totalEligibleWeight) * 100).toFixed(1)
+      : "0";
+  const myRankIdx = participants.findIndex((p) => p.userId === userId);
+  const myRankLabel = myRankIdx >= 0 ? `#${myRankIdx + 1}` : "—";
+
+  const winnerLine =
+    !active && latest?.winnerUserId
+      ? `🏅 <b>So‘nggi ğolib:</b> ${formatContestWinnerLabel({
+          firstName: latest.winnerName,
+          username: latest.winnerUsername,
+          userId: latest.winnerUserId,
+        })}`
+      : "";
+
+  // If active contest exists and user hasn't confirmed participation yet (and not reading rules)
+  if (active && !enrolled && section !== "rules") {
+    const preLines = [
+      "🏆 <b>KONKURSGA QATNAŞIŞ</b>",
+      "",
+      `✨ <b>${escapeHtml(active.title)}</b>`,
+      "🎁 Sovğa: <b>1 oylik bepul ⭐ Premium</b> obuna",
+      `📅 Ğolib: har oyning <b>${active.drawDay}-sanasida</b> tasodifiy (random) aniqlanadi`,
+      `👥 Şart: kamida <b>${minReq} ta döst</b> taklif qiliş`,
+      "",
+      "👇 Ishtirok etişni tasdiqlang:",
+    ];
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: preLines.join("\n"),
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "✅ Qatnaşişni tasdiqlaş", callback_data: "konkurs:join_confirm" }],
+          [{ text: "📋 Şartlar", callback_data: "konkurs:rules" }],
+          [{ text: "⬅️ Orqaga", callback_data: "menu:profile" }],
+        ],
+      },
+    });
+    return;
+  }
+
+  let text = "";
+  const keyboard: Array<Array<Record<string, string>>> = [];
+
+  if (section === "rules") {
+    text = [
+      "📋 <b>Konkurs şartlari va qonunlari</b>",
+      "",
+      "• Sovğa: <b>1 oylik (30 kun) bepul ⭐ Premium</b>",
+      `• Ğolib har oyning <b>${latest?.drawDay ?? 15}-sanasida</b> avtomatik random aniqlanadi`,
+      `• Qatnaşiş uçun kamida <b>${minReq} ta haqiqiy döst</b>ni şaxsiy havolangiz bilan taklif qiling`,
+      "• Kim eng köp odam qöşsa — yutiş ehtimoli şuncha yuqori!",
+      "• Faqat yangi foydalanuvçilar va majburiy kanallarga obuna bölganlar hisoblanadi.",
+      "• Ğolibga bot avtomatik xabar yuboradi va hamma foydalanuvçilarga e’lon qilinadi.",
+      ...(active && !enrolled
+        ? ["", "👇 Şartlar bilan tanişgan bölsangiz, qatnaşiş tugmasini bosing:"]
+        : []),
+    ].join("\n");
+    if (active && !enrolled) {
+      keyboard.push([
+        { text: "✅ Konkursga qatnaşiş", callback_data: "konkurs:join_confirm" },
+      ]);
+      keyboard.push([
+        { text: "⬅️ Orqaga", callback_data: "konkurs:open" },
+      ]);
+    } else {
+      keyboard.push([
+        { text: "⬅️ Konkurs menyusi", callback_data: "konkurs:open" },
+      ]);
+    }
+  } else if (section === "leaderboard") {
+    const rowsTxt =
+      participants.length === 0
+        ? ["<i>Hozirça ishtirokçilar yöq — birinçi böling!</i>"]
+        : participants.slice(0, 15).map((p, idx) => {
+            const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `${idx + 1}.`;
+            const mark = p.isEligible ? "✅" : `(${p.referralsCount}/${minReq})`;
+            return `${medal} ${escapeHtml(p.firstName)} — <b>${p.referralsCount} ta</b> ${mark}`;
+          });
+    text = [
+      "📊 <b>Reytinglar jadvali</b>",
+      `Sizning örningiz: <b>${myRankLabel}</b> · Natijangiz: <b>${myCount} ta</b>`,
+      "",
+      ...rowsTxt,
+    ].join("\n");
+    keyboard.push([
+      { text: "🔄 Yangilaş", callback_data: "konkurs:leaderboard" },
+      { text: "⬅️ Konkurs menyusi", callback_data: "konkurs:open" },
+    ]);
+  } else if (section === "top") {
+    const topFive = participants.slice(0, 5);
+    const topTxt =
+      topFive.length === 0
+        ? ["<i>Hali heç kim odam qöşmagan.</i>"]
+        : topFive.map((p, idx) => {
+            const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `${idx + 1}.`;
+            const pct =
+              p.isEligible && totalEligibleWeight > 0
+                ? `${((p.referralsCount / totalEligibleWeight) * 100).toFixed(1)}%`
+                : "0%";
+            return `${medal} <b>${escapeHtml(p.firstName)}</b> — ${p.referralsCount} ta · <i>${pct}</i>`;
+          });
+    text = [
+      "👥 <b>Eng köp odam qöşganlar</b>",
+      "",
+      ...topTxt,
+    ].join("\n");
+    keyboard.push([
+      { text: "📊 Töliq jadval", callback_data: "konkurs:leaderboard" },
+      { text: "⬅️ Konkurs menyusi", callback_data: "konkurs:open" },
+    ]);
+  } else if (section === "chance") {
+    const eligibleCount = participants.filter((p) => p.isEligible).length;
+    text = [
+      "🎯 <b>Yutiş ehtimolim</b>",
+      "",
+      `• Qöşgan döstlaringiz: <b>${myCount} / ${minReq}</b>`,
+      `• Reytingdagi örningiz: <b>${myRankLabel}</b>`,
+      `• Şartni bajargan ishtirokçilar: <b>${eligibleCount} ta</b>`,
+      myCount >= minReq
+        ? `• Taxminiy yutiş ehtimoli: <b>~${myChance}%</b> ✅`
+        : `• Ehtimol ochilişi uçun yana <b>${minReq - myCount} ta</b> döst qöşing!`,
+      "",
+      "<i>Qança köp döst qöşsangiz, random tanlovda şuncha köp biletga ega bölasiz!</i>",
+    ].join("\n");
+    keyboard.push([
+      { text: "🔗 Referal havolam", callback_data: "konkurs:ref" },
+      { text: "⬅️ Konkurs menyusi", callback_data: "konkurs:open" },
+    ]);
+  } else if (section === "ref") {
+    text = [
+      "🔗 <b>Sizning konkurs-referal havolangiz</b>",
+      "",
+      `<code>${escapeHtml(contestRefLink)}</code>`,
+      "",
+      `📊 Natijangiz: <b>${myCount} / ${minReq}</b>`,
+      "<i>Havolani döstlaringiz, guruh yoki kanallarga yuboring — ular botga kirib kanallarga obuna bölsa hisoblanadi!</i>",
+    ].join("\n");
+    keyboard.push([{ text: "📤 Telegram orqali ulaşiş", url: shareUrl }]);
+    keyboard.push([{ text: "⬅️ Konkurs menyusi", callback_data: "konkurs:open" }]);
+  } else {
+    text = [
+      "🏆 <b>OYLIK KONKURS KABINETI</b>",
+      active ? `Holat: 🟢 <b>Faol</b> (${escapeHtml(active.title)})` : "Holat: ⏸ <b>Hozirça tanaffusda</b>",
+      active ? `✅ Qatnaşiş tasdiqlangan · Natija: <b>${myCount}/${minReq}</b>` : "",
+      active && myCount >= minReq ? `🎯 Taxminiy yutiş ehtimoli: <b>~${myChance}%</b>` : "",
+      winnerLine,
+      "",
+      "Kerakli bölimni tanlang:",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    keyboard.push([
+      { text: "📋 Şartlar", callback_data: "konkurs:rules" },
+      { text: "📊 Reytinglar jadvali", callback_data: "konkurs:leaderboard" },
+    ]);
+    keyboard.push([
+      { text: "👥 Eng köp qöşganlar", callback_data: "konkurs:top" },
+      { text: "🎯 Yutiş ehtimolim", callback_data: "konkurs:chance" },
+    ]);
+    keyboard.push([
+      { text: "🔗 Referal havolam", callback_data: "konkurs:ref" },
+      { text: "📤 Ulaşiş", url: shareUrl },
+    ]);
+    keyboard.push([{ text: "⬅️ Profilga qaytiş", callback_data: "menu:profile" }]);
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  });
+}
+
+export function buildAdminContestKeyboard(
+  active: ContestRecord | null,
+  latest: ContestRecord | null
+): Array<Array<Record<string, string>>> {
+  const rows: Array<Array<Record<string, string>>> = active
+    ? [
+        [{ text: "⛔️ Konkursni töxtatiş", callback_data: "adm_contest:stop" }],
+        [{ text: "🎯 Yakunlaş va ğolibni aniqlaş", callback_data: "adm_contest:finish" }],
+      ]
+    : [
+        [{ text: "🚀 Konkursni boşlaş", callback_data: "adm_contest:start" }],
+        ...(latest?.winnerUserId
+          ? [[{ text: "📢 Ğolibni qayta e’lon qiliş", callback_data: "adm_contest:announce_latest" }]]
+          : []),
+      ];
+  rows.push([
+    { text: "👁 Foydalanuvçi körinişi", callback_data: "konkurs:open" },
+    { text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" },
+  ]);
+  return rows;
+}
+
+async function sendAdminContestView(token: string, chatId: number): Promise<void> {
+  const active = getActiveContest();
+  const latest = active || getLatestContest();
+  const participants = active ? getContestParticipants(active.id) : [];
+  const eligible = participants.filter((p) => p.isEligible);
+  const topLines = participants.slice(0, 8).map((p, idx) => {
+    const label = p.username ? `@${p.username.replace(/^@/, "")}` : p.firstName;
+    return `${idx + 1}. ${escapeHtml(label)} (<code>${p.userId}</code>) — <b>${p.referralsCount} ta</b> ${p.isEligible ? "✅" : "⏳"}`;
+  });
+
+  const statusText = active
+    ? `🟢 <b>FAOL</b> · ${escapeHtml(active.title)}`
+    : latest
+      ? `⚪ <b>YAKUNLANGAN</b> · ${escapeHtml(latest.title)}`
+      : "⚪ Hali konkurs boşlanmagan";
+
+  const winnerLine =
+    latest?.winnerUserId
+      ? `🏅 <b>So‘nggi ğolib:</b> ${formatContestWinnerLabel({
+          firstName: latest.winnerName,
+          username: latest.winnerUsername,
+          userId: latest.winnerUserId,
+        })} (ID: <code>${latest.winnerUserId}</code>)`
+      : latest?.status === "ended"
+        ? "🏅 So‘nggi konkursda kamida 5 ta referalli ğolib topilmadi."
+        : "";
+
+  const text = [
+    "🏆 <b>Oylik Konkurs Boşqaruvi</b> (Faqat asosiy bot)",
+    "",
+    `📌 Holat: ${statusText}`,
+    `📅 Avto-tanlov kuni: har oyning <b>${latest?.drawDay ?? 15}-sanasi</b>`,
+    `🎯 Minimal şart: <b>${latest?.minReferrals ?? 5} ta</b> jonli referal`,
+    `🎁 Sovğa: <b>1 oylik (${latest?.prizeDays ?? 30} kun) bepul ⭐ Premium</b>`,
+    ...(active
+      ? [
+          `👥 Qatnaşuvçilar: <b>${participants.length} ta</b>`,
+          `✅ Şartni bajarganlar (≥${active.minReferrals}): <b>${eligible.length} ta</b>`,
+        ]
+      : []),
+    winnerLine,
+    ...(topLines.length > 0 ? ["", "📊 <b>Reyting (Top):</b>", ...topLines] : []),
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const rows = buildAdminContestKeyboard(active, latest);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendConciseStatsView(
+  token: string,
+  chatId: number,
+  viewerRole: "founder" | "owner" | "admin",
+  isPersonalBot = false
+): Promise<void> {
+  const s = computePlatformStats();
+  const activeVips = getManagedActiveVipSubscribers().length;
+  const openReports = getUserReports().filter((r) => r.status === "open").length;
+  const openErrors = getBotErrors().filter((e) => e.status !== "resolved").length;
+
+  const lines = [
+    "📊 <b>CINEROVA • Jonli Statistika</b>",
+    "",
+    `👥 Jami foydalanuvçilar: <b>${s.totalUsers}</b>`,
+    `📈 Bugun qöşilganlar: <b>+${s.joinedToday}</b>`,
+    `📆 Haftalik: <b>+${s.joinedWeek}</b> · Oylik: <b>+${s.joinedMonth}</b>`,
+    `⚡ Faol (7 kun): <b>${s.activeUsers}</b>`,
+    `👑 Faol VIP / Premium: <b>${activeVips}</b>`,
+    "",
+    `🎬 Kinolar: <b>${s.totalMovies}</b>`,
+    `🎨 Multfilmlar: <b>${s.totalCartoons}</b>`,
+    `📺 Seriallar: <b>${s.totalSeries}</b> (${s.totalEpisodes} qism)`,
+    `👁 Jami körişlar: <b>${s.totalMovieViews}</b>`,
+    `💳 Kutilayotgan tölovlar: <b>${s.pendingPaymentsCount}</b>`,
+    `💰 Tasdiqlangan tuşum: <b>${s.approvedPaymentsRevenue.toLocaleString("ru-RU")} söm</b>`,
+    ...(!isPersonalBot
+      ? [
+          `🤖 Şaxsiy botlar: <b>${s.activePersonalBotsCount}</b> faol / <b>${s.expiredPersonalBotsCount}</b> tugagan`,
+        ]
+      : []),
+    `⚠️ Oçiq şikoyatlar: <b>${openReports}</b>${!isPersonalBot && viewerRole === "founder" ? `\n🩺 Tizim xatolari: <b>${openErrors}</b>` : ""}`,
+  ];
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "🔄 Yangilaş", callback_data: "adm:stats" },
+          { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+        ],
+      ],
+    },
+  });
+}
+
+async function sendFounderStealthHub(
+  token: string,
+  chatId: number,
+  userId: number,
+  autoDeleteMs = 10 * 60_000
+): Promise<void> {
+  const stealthView = (() => {
+    const elevated = isFounderElevationActive(userId);
+    setFounderElevation(userId, false);
+    const stealthMember = getTeamMemberByTelegramId(userId);
+    const stealthTier = getUserSubscriptionTier(userId);
+    if (elevated) setFounderElevation(userId, true);
+    if (stealthMember) return stealthMember.role;
+    if (stealthTier === "vip") return "vip";
+    return "user";
+  })();
+  const stealthLabel =
+    stealthView === "owner"
+      ? "👑 Owner (Yaşirin)"
+      : stealthView === "admin"
+        ? "🛡 Admin (Yaşirin)"
+        : stealthView === "vip"
+          ? "💎 VIP (Yaşirin)"
+          : "👤 Oddiy foydalanuvçi";
+  const primaryId = getTrueFounderUserId();
+  const allowedIds = getAuthorizedFounderIds();
+  const allowedListText = allowedIds
+    .map((id) => (id === primaryId ? `<code>${id}</code> (Asosiy)` : `<code>${id}</code>`))
+    .join(", ");
+  const extraDeleteRows = allowedIds
+    .filter((id) => id !== primaryId)
+    .slice(0, 6)
+    .map((id) => [
+      {
+        text: `🗑 Founder ID o‘çiriş: ${id}`,
+        callback_data: `fnd:allow_del:${id}`,
+      },
+    ]);
+
+  const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "🥷 <b>Maxfiy Nazorat Paneli (FOUNDER)</b>",
+      "",
+      "⚡ Hozirgi holat: <b>FOUNDER rejimi FAOL</b>",
+      `🎭 Yaşirin qaytuvçi rol: <b>${stealthLabel}</b>`,
+      `🔑 Ruxsat etilgan ID lar (${allowedIds.length}): ${allowedListText || "—"}`,
+      "",
+      "<i>Barcha yaşirin rollar mavjud Owner va Adminlar röyxatidan töliq yopilgan. Yashirin qobilyatni yoqiş uçun «⚡ Founderni faollaştiriş» tugmasini bosing. (Uşbu panel 10 daqiqadan söng avtomatik öçiriladi)</i>",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "⚡ Founderni faollaştiriş", callback_data: "fnd:activate" }],
+        [{ text: "🛡 Boşqaruv paneli", callback_data: "adm:home" }],
+        [
+          { text: "🛡 Admin", callback_data: "fnd:self_admin" },
+          { text: "💎 VIP", callback_data: "fnd:self_vip" },
+          { text: "👑 Owner", callback_data: "fnd:self_owner" },
+        ],
+        [{ text: "👤 Foydalanuvçi rejimi", callback_data: "fnd:self_user" }],
+        [
+          { text: "➕ Founder ID qöşiş", callback_data: "fnd:allow_add" },
+          { text: "🔄 Founderni ötkaziş", callback_data: "fnd:add_prompt" },
+        ],
+        ...extraDeleteRows,
+      ],
+    },
+  });
+  scheduleTelegramAutoDelete(token, chatId, sent?.message_id, autoDeleteMs);
+}
+
+export function buildAdminHomePayload(
+  userId: number,
+  isPersonalBot = false,
+  blueprint?: BotBlueprint
+): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, unknown>>>;
+  summaryText: string;
+} | null {
+  const rawMember =
+    isPersonalBot && blueprint?.id
+      ? getBotTeamMemberByTelegramId(blueprint.id, userId)
+      : getTeamMemberByTelegramId(userId);
+  if (!rawMember) return null;
+  const effectiveRole: "founder" | "owner" | "admin" =
+    isPersonalBot && rawMember.role === "founder" ? "owner" : rawMember.role;
+
+  const stats = computePlatformStats();
+  const activeChs = getChannels().filter((c) => c.isActive).length;
+  const settings = getBotSettings();
+  const pubAdminLink = getPublicAdminSupportHandle(blueprint?.supportUsername);
+  const roleLabel =
+    effectiveRole === "founder"
+      ? "ASOSIY NAZORAT"
+      : effectiveRole === "owner"
+        ? "EGASI (Owner)"
+        : "ADMIN";
+
+  const text = [
+    `🛡 <b>CINEROVA Boşqaruv Paneli</b> (${roleLabel})`,
+    "",
+    `👥 Foydalanuvçilar: <b>${stats.totalUsers}</b> (+${stats.joinedToday} bugun)`,
+    `👑 Faol VIP / Premium: <b>${stats.premiumUsers}</b>`,
+    `🎬 Kinolar: <b>${stats.totalMovies}</b>`,
+    `🎨 Multfilmlar: <b>${stats.totalCartoons}</b>`,
+    `📺 Seriallar: <b>${stats.totalSeries}</b> (${stats.totalEpisodes} qism)`,
+    `🔒 Majburiy obuna: <b>${settings.requireSubscription ? "Faol" : "Öçirilgan"}</b> (${activeChs} kanal)`,
+    `💳 Kutilayotgan tölovlar: <b>${stats.pendingPaymentsCount}</b>`,
+    `🔗 Aloqa linki: ${escapeHtml(pubAdminLink || "Kiritilmagan (/add)")}`,
+  ].join("\n");
+
+  const hasMov = hasScopedStaffPermission(userId, "can_movies", blueprint);
+  const hasImp = hasScopedStaffPermission(userId, "can_import", blueprint);
+  const hasBc = hasScopedStaffPermission(userId, "can_broadcast", blueprint);
+  const adminChCount = !isPersonalBot ? listBotAdminChannels().length : 0;
+
+  const rows: Array<Array<Record<string, unknown>>> = [];
+  if (hasMov) {
+    rows.push([
+      { text: "➕ Kino / Qism qöşiş", callback_data: "adm:add_movie" },
+      { text: "🗂 Katalog vositalari", callback_data: "adm:catalog_tools" },
+    ]);
+  }
+  if (effectiveRole === "founder" || effectiveRole === "owner") {
+    rows.push([
+      { text: `🔒 Majburiy obuna (${activeChs})`, callback_data: "adm:channels" },
+      { text: `👑 VIP va Tölovlar (${stats.pendingPaymentsCount})`, callback_data: "adm:vip_hub" },
+    ]);
+    if (!isPersonalBot) {
+      rows.push([
+        { text: `📡 Admin kanallar (${adminChCount})`, callback_data: "adm:admin_channels" },
+        { text: `🛡 Guruh nazorati (${listGroupGates().length})`, callback_data: "adm:groups" },
+      ]);
+    }
+    rows.push([
+      ...(hasBc ? [{ text: "📢 Habar yuboriş", callback_data: "adm:broadcast" }] : []),
+      { text: "🛡 Jamoa va Adminlar", callback_data: "adm:team" },
+    ]);
+    rows.push([
+      { text: "🤖 AI Arxitektor (/sozlash)", callback_data: "adm:sozlash" },
+      { text: "🔗 Admin linkim (/add)", callback_data: "adm:set_my_link" },
+    ]);
+    if (!isPersonalBot) {
+      rows.push([
+        { text: "🏆 Oylik Konkurs", callback_data: "adm:contest" },
+        ...(effectiveRole === "founder"
+          ? [{ text: "🩺 Tizim xatolari", callback_data: "adm:errors" }]
+          : []),
+      ]);
+    }
+  } else {
+    const adminToolRow: Array<Record<string, unknown>> = [];
+    if (hasBc) {
+      adminToolRow.push({ text: "📢 Habar yuboriş", callback_data: "adm:broadcast" });
+    }
+    if (!isPersonalBot && (hasImp || hasMov)) {
+      adminToolRow.push({ text: `📡 Admin kanallar (${adminChCount})`, callback_data: "adm:admin_channels" });
+    }
+    adminToolRow.push({ text: "🔗 Admin linkim (/add)", callback_data: "adm:set_my_link" });
+    rows.push(adminToolRow);
+  }
+  rows.push([
+    { text: "🔄 Yangilaş", callback_data: "adm:home" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  return {
+    text,
+    inline_keyboard: rows,
+    summaryText: `Boşqaruv paneli oçildi: ${stats.totalMovies} kino, ${stats.totalUsers} foydalanuvçi, ${stats.pendingPaymentsCount} tölov.`,
+  };
+}
+
+async function sendAdminHome(
+  token: string,
+  chatId: number,
+  userId: number,
+  isPersonalBot = false,
+  blueprint?: BotBlueprint
+): Promise<void> {
+  const payload = buildAdminHomePayload(userId, isPersonalBot, blueprint);
+  if (!payload) return;
+
+  appendAiSessionTurn(userId, "assistant", payload.summaryText);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: payload.text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: payload.inline_keyboard },
+  });
+}
+
+function getPrimaryBotUsernameClean(): string {
+  const raw = (
+    cachedBotUsername ||
+    getBotSettings().botUsername ||
+    "CINEROVA_Bot"
+  ).replace(/^@+/, "");
+  if (!raw || raw.toLowerCase() === "cinerova_bot") return "CINEROVA_Bot";
+  return raw;
+}
+
+function resolveDefaultStaffRecipients(blueprint?: BotBlueprint): number[] {
+  if (blueprint?.id) {
+    const botOwners = getBotTeamMembers(blueprint.id)
+      .filter((m) => m.role === "owner")
+      .map((m) => m.telegramUserId);
+    return botOwners.length > 0 ? botOwners : blueprint.ownerUserId ? [blueprint.ownerUserId] : [];
+  }
+  const ownerIds = getVisibleTeamMembers("owner")
+    .filter((m) => m.role === "owner")
+    .map((m) => m.telegramUserId);
+  const founderId = getTrueFounderUserId();
+  return ownerIds.length > 0 ? ownerIds : founderId ? [founderId] : [];
+}
+
+export function buildMovieRequestSmsPayload(
+  reqItem: MovieRequestItem,
+  senderLabel?: string
+): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, string>>>;
+} {
+  const displaySender = (senderLabel || reqItem.userName || "Foydalanuvçi").trim();
+  const text = [
+    "📩 <b>Yangi kino buyurtmasi (SMS)</b>",
+    "",
+    `👤 Foydalanuvçi: <b>${escapeHtml(displaySender)}</b> (ID: <code>${reqItem.userId}</code>)`,
+    `🎬 Buyurtma: <b>${escapeHtml(reqItem.queryText)}</b>`,
+    `🕒 Vaqt: ${formatTashkentDateShort(reqItem.createdAt)}`,
+    "",
+    "<i>Tezkor javob (Atvet) yuboriş uçun quyidagi tugmani bosing yoki uşbu xabarga Reply qiling:</i>",
+  ].join("\n");
+  return {
+    text,
+    inline_keyboard: [
+      [{ text: "↩️ Javob (Atvet) qaytarish", callback_data: `req_reply:${reqItem.id}` }],
+      [
+        { text: "✅ Bajarildi", callback_data: `adm_done:${reqItem.id}` },
+        { text: "❌ Rad etiş", callback_data: `req_rej:${reqItem.id}` },
+      ],
+    ],
+  };
+}
+
+async function notifyMovieRequestToStaff(
+  token: string,
+  reqItem: MovieRequestItem,
+  senderLabel?: string,
+  blueprint?: BotBlueprint
+): Promise<number> {
+  const recipients = new Set<number>();
+  if (blueprint?.id) {
+    for (const m of getBotTeamMembers(blueprint.id)) {
+      if (m.role === "owner" || (m.role === "admin" && m.permissions.can_movies)) {
+        recipients.add(m.telegramUserId);
+      }
+    }
+    if (recipients.size === 0 && blueprint.ownerUserId) {
+      recipients.add(blueprint.ownerUserId);
+    }
+  } else {
+    for (const m of getTeamMembers()) {
+      if (m.role === "owner" || (m.role === "admin" && m.permissions.can_movies)) {
+        recipients.add(m.telegramUserId);
+      }
+    }
+    const founderId = getTrueFounderUserId();
+    if (founderId) recipients.add(founderId);
+  }
+
+  const payload = buildMovieRequestSmsPayload(reqItem, senderLabel);
+  let deliveredCount = 0;
+  for (const tid of recipients) {
+    try {
+      const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+        chat_id: tid,
+        text: payload.text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: payload.inline_keyboard },
+      });
+      if (sent?.message_id) {
+        saveSupportRoute({
+          chatId: tid,
+          botMessageId: sent.message_id,
+          staffUserId: tid,
+          userId: reqItem.userId,
+          direction: "user_to_staff",
+        });
+      }
+      deliveredCount += 1;
+    } catch {
+      // Skip unreachable staff chat
+    }
+  }
+  return deliveredCount;
+}
+
+async function deliverStaffMessageToUser(params: {
+  token: string;
+  staffId: number;
+  targetUserId: number;
+  text?: string;
+  photoFileId?: string;
+  videoFileId?: string;
+}): Promise<{ delivered: boolean; error?: string }> {
+  const route = saveSupportRoute({
+    chatId: params.targetUserId,
+    staffUserId: params.staffId,
+    userId: params.targetUserId,
+    direction: "staff_to_user",
+  });
+  const replyMarkup = {
+    inline_keyboard: [
+      [{ text: "↩️ Javob yoziş", callback_data: `user_reply_staff:${route.token}` }],
+    ],
+  };
+  const header = "📩 <b>Administrator xabari:</b>";
+  const body = params.text?.trim() ? `\n\n${escapeHtml(params.text.trim())}` : "";
+  const fullText = `${header}${body}`;
+
+  try {
+    let sent: { message_id?: number } | undefined;
+    if (params.photoFileId) {
+      sent = await callTelegramWithToken<{ message_id?: number }>(params.token, "sendPhoto", {
+        chat_id: params.targetUserId,
+        photo: params.photoFileId,
+        caption: fullText,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      });
+    } else if (params.videoFileId) {
+      sent = await callTelegramWithToken<{ message_id?: number }>(params.token, "sendVideo", {
+        chat_id: params.targetUserId,
+        video: params.videoFileId,
+        caption: fullText,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      });
+    } else {
+      sent = await callTelegramWithToken<{ message_id?: number }>(params.token, "sendMessage", {
+        chat_id: params.targetUserId,
+        text: fullText,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      });
+    }
+    if (sent?.message_id) {
+      saveSupportRoute({
+        chatId: params.targetUserId,
+        botMessageId: sent.message_id,
+        staffUserId: params.staffId,
+        userId: params.targetUserId,
+        direction: "staff_to_user",
+      });
+    }
+    return { delivered: true };
+  } catch (err) {
+    return {
+      delivered: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+async function deliverUserMessageToStaff(params: {
+  token: string;
+  userId: number;
+  firstName: string;
+  username?: string;
+  text?: string;
+  photoFileId?: string;
+  videoFileId?: string;
+  preferredStaffId?: number;
+  isReply?: boolean;
+  blueprint?: BotBlueprint;
+}): Promise<number> {
+  let targets: number[] = [];
+  if (params.preferredStaffId) {
+    if (params.blueprint?.id) {
+      const member = getBotTeamMemberByTelegramId(params.blueprint.id, params.preferredStaffId);
+      if (member) targets = [params.preferredStaffId];
+    } else {
+      const member = getTeamMemberByTelegramId(params.preferredStaffId);
+      const founderId = getTrueFounderUserId();
+      if (member || (founderId && params.preferredStaffId === founderId)) {
+        targets = [params.preferredStaffId];
+      }
+    }
+  }
+  if (targets.length === 0) {
+    targets = resolveDefaultStaffRecipients(params.blueprint);
+  }
+  const senderLabel = params.username
+    ? `${params.firstName} (@${params.username})`
+    : params.firstName;
+  const heading = params.isReply
+    ? "💬 <b>Foydalanuvçidan javob</b>"
+    : "📩 <b>Foydalanuvçidan murojaat</b>";
+  const body = params.text?.trim() ? `\n\n${escapeHtml(params.text.trim())}` : "";
+  const msgText = `${heading}\n👤 ${escapeHtml(senderLabel)} (ID: <code>${params.userId}</code>)${body}`;
+  const replyMarkup = {
+    inline_keyboard: [
+      [{ text: "↩️ Javob qaytariş", callback_data: `adm_msg_user:${params.userId}` }],
+    ],
+  };
+
+  let sentCount = 0;
+  for (const tid of targets) {
+    try {
+      let sent: { message_id?: number } | undefined;
+      if (params.photoFileId) {
+        sent = await callTelegramWithToken<{ message_id?: number }>(params.token, "sendPhoto", {
+          chat_id: tid,
+          photo: params.photoFileId,
+          caption: msgText,
+          parse_mode: "HTML",
+          reply_markup: replyMarkup,
+        });
+      } else if (params.videoFileId) {
+        sent = await callTelegramWithToken<{ message_id?: number }>(params.token, "sendVideo", {
+          chat_id: tid,
+          video: params.videoFileId,
+          caption: msgText,
+          parse_mode: "HTML",
+          reply_markup: replyMarkup,
+        });
+      } else {
+        sent = await callTelegramWithToken<{ message_id?: number }>(params.token, "sendMessage", {
+          chat_id: tid,
+          text: msgText,
+          parse_mode: "HTML",
+          reply_markup: replyMarkup,
+        });
+      }
+      if (sent?.message_id) {
+        saveSupportRoute({
+          chatId: tid,
+          botMessageId: sent.message_id,
+          staffUserId: tid,
+          userId: params.userId,
+          direction: "user_to_staff",
+        });
+      }
+      sentCount += 1;
+    } catch {
+      // Skip unreachable staff chat
+    }
+  }
+  return sentCount;
+}
+
+async function sendSystemErrorsView(token: string, chatId: number): Promise<void> {
+  const openErrors = getBotErrors(20).filter((e) => e.status !== "resolved");
+  if (openErrors.length === 0) {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: "✅ Hozirça hal qilinmagan tizim xatolari yöq.",
+      reply_markup: {
+        inline_keyboard: [[{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]],
+      },
+    });
+    return;
+  }
+
+  const shown = openErrors.slice(0, 6);
+  for (let i = 0; i < shown.length; i += 1) {
+    const err = shown[i];
+    const { bot, ownerUser } = findPersonalBotForError(err);
+    const lines = [
+      `🩺 <b>Tizim xatosi (${i + 1}/${openErrors.length})</b> · <code>${escapeHtml(err.severity.toUpperCase())}</code>`,
+      `📦 Modul: <b>${escapeHtml(err.module)}</b> (${escapeHtml(err.errorCode)})`,
+      `📝 Sabab: ${escapeHtml(err.message)}`,
+    ];
+    if (bot) {
+      const statusTxt =
+        bot.statusState === "invalid_token"
+          ? "Token yaroqsiz / bekor qilingan"
+          : bot.statusState === "expired"
+            ? "Muddati tugagan"
+            : bot.isActive
+              ? "Faol"
+              : "Töxtatilgan";
+      const ownerDisplay = ownerUser
+        ? `${ownerUser.firstName}${ownerUser.username ? ` (${ownerUser.username})` : ""}`
+        : bot.ownerName;
+      lines.push(
+        "",
+        `🤖 Bot: <b>${escapeHtml(bot.botUsername)}</b> (<code>${escapeHtml(statusTxt)}</code>)`,
+        `👤 Egasi: <b>${escapeHtml(ownerDisplay)}</b>`,
+        `🆔 Ega ID: <code>${bot.ownerUserId}</code>`
+      );
+    }
+
+    const btnRows: Array<Array<Record<string, string>>> = [];
+    if (bot) {
+      btnRows.push([
+        { text: "🔄 Tokenni tekşiriş", callback_data: `adm_err_fix:${err.id}` },
+        { text: "✉️ Egasiga yoziş", callback_data: `adm_msg_user:${bot.ownerUserId}` },
+      ]);
+      btnRows.push([
+        { text: "🗑 Botni öçiriş (Udalet)", callback_data: `adm_err_delbot:${err.id}` },
+        { text: "✅ Xatoni yopiş", callback_data: `adm_err_res:${err.id}` },
+      ]);
+    } else {
+      btnRows.push([
+        { text: "🔄 Töğirlaş / Tekşiriş", callback_data: `adm_err_fix:${err.id}` },
+        { text: "✅ Xatoni yopiş", callback_data: `adm_err_res:${err.id}` },
+      ]);
+    }
+    if (i === shown.length - 1) {
+      btnRows.push([{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]);
+    }
+
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: lines.join("\n"),
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: btnRows },
+    });
+  }
+}
+
+async function sendPersonalBotManageCard(
+  token: string,
+  chatId: number,
+  userId: number,
+  bot: BotBlueprint
+): Promise<void> {
+  const isExpired = bot.expiresAt <= Date.now();
+  const daysLeft = Math.max(0, Math.ceil((bot.expiresAt - Date.now()) / 86400_000));
+  const refBal = getUserReferralBalance(userId);
+  const statusLabel =
+    bot.statusState === "invalid_token"
+      ? "Token yaroqsiz (bekor qilingan)"
+      : isExpired
+        ? "Muddati tugagan"
+        : bot.isActive
+          ? "Faol"
+          : "Töxtatilgan";
+
+  const ownerHandle = getBotOwnerDisplayHandle(bot);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      `🤖 <b>${escapeHtml(bot.botName)}</b> (${escapeHtml(bot.botUsername)})`,
+      `👤 Egasi: <b>${escapeHtml(ownerHandle)}</b>`,
+      "",
+      `📊 Holat: <b>${escapeHtml(statusLabel)}</b>`,
+      `👥 Foydalanuvçilar: <b>${bot.usersCount}</b>`,
+      `📅 Tugash sanasi: <b>${new Date(bot.expiresAt).toLocaleDateString("uz-UZ")}</b> (${daysLeft} kun qoldi)`,
+      `🤝 Mavjud referal ballaringiz: <b>${refBal.availableReferrals} ta</b>`,
+      `💳 Tölov kartasi: <code>${escapeHtml(bot.paymentCardInfo)}</code>`,
+      `💬 Qöllab-quvvatlaş: ${escapeHtml(bot.supportUsername)}`,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          {
+            text: bot.isActive && !isExpired ? "⏸ Botni töxtatiş" : "▶️ Botni işga tuşiriş",
+            callback_data: `mybot_toggle:${bot.id}`,
+          },
+        ],
+        [
+          { text: "💳 Tölov orqali uzaytiriş", callback_data: `mybot_ext_pay:${bot.id}` },
+          { text: "🤝 Referal orqali uzaytiriş", callback_data: `mybot_ext_ref:${bot.id}` },
+        ],
+        [
+          { text: "🗑 Botni öçiriş", callback_data: `mybot_del_confirm:${bot.id}` },
+          { text: "⬅️ Şaxsiy botlarim", callback_data: "menu:personal_bots" },
+        ],
+      ],
+    },
+  });
+}
+
+async function sendPersonalBotReferralExtensionMenu(
+  token: string,
+  chatId: number,
+  userId: number,
+  bot: BotBlueprint
+): Promise<void> {
+  const bal = getUserReferralBalance(userId);
+  const botHandle = getPrimaryBotUsernameClean();
+  const refLink = `https://t.me/${botHandle}?start=${userId}`;
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent("CINEROVA — eng sara kinolar, seriallar va shaxsiy kino bot platformasi!")}`;
+
+  const tierButtons = BOT_REFERRAL_TIERS.map((t) => [
+    {
+      text:
+        bal.availableReferrals >= t.requiredReferrals
+          ? `✅ ${t.label} (Faollaştiriş)`
+          : `🔒 ${t.label} (yana ${t.requiredReferrals - bal.availableReferrals} ta kerak)`,
+      callback_data: `mybot_ref_redeem:${bot.id}:${t.id}`,
+    },
+  ]);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      `🤝 <b>Referal orqali muddatni uzaytiriş</b>`,
+      `🤖 Bot: <b>${escapeHtml(bot.botUsername)}</b> (Tugash sanasi: ${new Date(bot.expiresAt).toLocaleDateString("uz-UZ")})`,
+      "",
+      `📊 Sizning referal hisobingiz:`,
+      `• Jami taklif qilinganlar: <b>${bal.totalReferrals} ta</b>`,
+      `• Sarflangan referallar: <b>${bal.usedReferrals} ta</b>`,
+      `• <b>Mavjud balans: ${bal.availableReferrals} ta</b>`,
+      "",
+      `🔗 Shaxsiy taklif havolangiz (do‘stlaringiz shu havola orqali /start bosishi kerak):`,
+      `<code>${escapeHtml(refLink)}</code>`,
+      "",
+      `👇 Balansingiz yetarli bo‘lgan paketni tanlang:`,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        ...tierButtons,
+        [{ text: "📤 Döstlarga ulaşısh", url: shareUrl }],
+        [{ text: "⬅️ Bot boşqaruvi", callback_data: `mybot:${bot.id}` }],
+      ],
+    },
+  });
+}
+
+async function sendAdminChannelsMenu(
+  token: string,
+  chatId: number,
+  viewerRole: "founder" | "owner" | "admin",
+  isPersonalBot = false
+): Promise<void> {
+  const settings = getBotSettings();
+  const channels = getChannels();
+  const lines =
+    channels.length === 0
+      ? ["<i>Hozirça majburiy obuna kanallari qöşilmagan.</i>"]
+      : channels.map(
+          (c, i) =>
+            `${i + 1}. ${c.isActive ? "✅" : "⏸"} <b>${escapeHtml(c.name)}</b> (${escapeHtml(c.username)})`
+        );
+
+  const rows: Array<Array<Record<string, string>>> = [
+    [
+      {
+        text: settings.requireSubscription
+          ? "🔒 Majburiy obuna: YOQILGAN (Öçiriş)"
+          : "🔓 Majburiy obuna: ÖÇIRILGAN (Yoqiş)",
+        callback_data: "adm:ch_toggle_global",
+      },
+    ],
+    [{ text: "➕ Yangi kanal qöşiş", callback_data: "adm:ch_add" }],
+  ];
+
+  for (const ch of channels.slice(0, 12)) {
+    const locked =
+      !isPersonalBot &&
+      viewerRole !== "founder" &&
+      (isLockedByFounder(`channel:${ch.id}`) ||
+        isLockedByFounder(`channel:${ch.username.toLowerCase()}`));
+    rows.push([
+      {
+        text: `${ch.isActive ? "✅" : "⏸"} ${ch.name} (${ch.username})`,
+        callback_data: locked ? `adm_ch_locked:${ch.id}` : `adm_ch_tog:${ch.id}`,
+      },
+      ...(locked
+        ? []
+        : [{ text: "🗑", callback_data: `adm_ch_del:${ch.id}` }]),
+    ]);
+  }
+  if (!isPersonalBot) {
+    rows.push([{ text: "📡 Bot admin bölgan kanallar jadvali", callback_data: "adm:admin_channels" }]);
+  }
+  rows.push([{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      `🔒 <b>Majburiy Obuna Kanallari</b>`,
+      `Umumiy holat: <b>${settings.requireSubscription ? "Faol" : "Öçirilgan"}</b>`,
+      "",
+      ...lines,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendAdminChannelsTable(
+  token: string,
+  chatId: number
+): Promise<void> {
+  const adminChannels = listBotAdminChannels();
+  const lines =
+    adminChannels.length === 0
+      ? ["<i>Bot hozirça heç qaysi kanalda admin sifatida qayd etilmagan.</i>"]
+      : adminChannels.map((c, idx) => {
+          const st =
+            c.importStatus === "approved"
+              ? "✅ Import faol"
+              : c.importStatus === "rejected"
+                ? "❌ Rad etilgan"
+                : "⏳ Tasdiq kutilmoqda";
+          return `${idx + 1}. <b>${escapeHtml(c.name)}</b> (${escapeHtml(c.username)}) — ${st} · <b>${c.totalImported}</b> ta film`;
+        });
+
+  const rows: Array<Array<Record<string, string>>> = [];
+  for (const ch of adminChannels.slice(0, 20)) {
+    const icon = ch.importStatus === "approved" ? "✅" : ch.importStatus === "rejected" ? "❌" : "⏳";
+    rows.push([
+      {
+        text: `${icon} ${ch.name} (${ch.totalImported} ta)`,
+        callback_data: `adm_ch_pick:${ch.key}`,
+      },
+    ]);
+  }
+  rows.push([
+    { text: "🔄 Yangilaş", callback_data: "adm:admin_channels" },
+    { text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" },
+  ]);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "📡 <b>Bot Admin Bölgan Kanallar Jadvali</b>",
+      "",
+      ...lines,
+      "",
+      "👇 <i>Kanalni tanlang — filmlarni yuklaşni tasdiqlaş menyusi oçiladi:</i>",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+function parseStaffTargetInput(
+  rawText: string,
+  forwardedFrom?: { id: number; first_name?: string; username?: string }
+): {
+  targetUser: { id: number; name: string; username?: string; foundInDb?: boolean } | null;
+  customName: string;
+} {
+  if (forwardedFrom) {
+    return {
+      targetUser: {
+        id: forwardedFrom.id,
+        name: forwardedFrom.first_name || "Foydalanuvçi",
+        username: forwardedFrom.username,
+        foundInDb: true,
+      },
+      customName: "",
+    };
+  }
+  const parts = rawText.split("|").map((p) => p.trim());
+  const firstToken = parts[0] || rawText.trim().split(/\s+/)[0] || "";
+  const targetUser = findUserByIdOrUsername(firstToken);
+  const trailingAfterDigits =
+    /^\d+$/.test(firstToken) && parts.length === 1
+      ? rawText.trim().slice(firstToken.length).trim()
+      : "";
+  const customName = parts[1] || trailingAfterDigits || "";
+  return { targetUser, customName };
+}
+
+function buildTeamCandidateRows(
+  callbackPrefix: "adm_pick_admin" | "adm_pick_owner" | "adm_msg_user" | "fnd:add_pick",
+  excludeIds: number[]
+): Array<Array<Record<string, string>>> {
+  const founderId = getTrueFounderUserId();
+  const teamFounderIds = getTeamMembers()
+    .filter((m) => m.role === "founder")
+    .map((m) => m.telegramUserId);
+  const blocked = new Set<number>([
+    ...excludeIds,
+    ...teamFounderIds,
+    ...(founderId ? [founderId] : []),
+  ]);
+  const candidates = getAllUsers()
+    .filter((u) => !blocked.has(u.id))
+    .slice(0, 8);
+  return candidates.map((u) => [
+    {
+      text: `👤 ${u.firstName}${u.username ? ` (${u.username})` : ""} · ${u.id}`,
+      callback_data: `${callbackPrefix}:${u.id}`,
+    },
+  ]);
+}
+
+function buildUnverifiedIdWarning(
+  targetUid: number,
+  delivered: boolean,
+  foundInDb: boolean | undefined
+): string {
+  if (delivered) return "";
+  const founderId = getTrueFounderUserId();
+  const teamFounderIds = new Set(
+    getTeamMembers()
+      .filter((m) => m.role === "founder")
+      .map((m) => m.telegramUserId)
+  );
+  const suggestions = getAllUsers()
+    .filter(
+      (u) =>
+        u.id !== founderId &&
+        !teamFounderIds.has(u.id) &&
+        u.id !== targetUid
+    )
+    .slice(0, 5)
+    .map(
+      (u) =>
+        `• <b>${escapeHtml(u.firstName)}</b>${u.username ? ` (${escapeHtml(u.username)})` : ""} — <code>${u.id}</code>`
+    );
+  const hint = !foundInDb
+    ? "Kiritilgan ID bot bazasida ham, Telegram’da ham topilmadi (ID xato terilgan yoki foydalanuvçi botga hali /start bosmagan)."
+    : "Foydalanuvçiga Telegram orqali xabar yetkazib bölmadi (botni bloklagan yoki hali /start bosmagan).";
+  return [
+    "",
+    `⚠️ <b>Diqqat:</b> ${hint}`,
+    "Haqiqiy ID ni biliş uçun u botga <code>/myid</code> yuborsin yoki <code>@username</code> orqali tanlang.",
+    suggestions.length > 0
+      ? `\nBazada mavjud oxirgi foydalanuvçilar:\n${suggestions.join("\n")}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function formatStaffMemberLine(
+  idx: number,
+  name: string,
+  userId: number,
+  username?: string,
+  extra?: string
+): string {
+  const cleanName = name.trim();
+  const cleanHandle = username ? `@${username.replace(/^@+/, "")}` : "";
+  const showHandle =
+    cleanHandle && cleanName.toLowerCase() !== cleanHandle.toLowerCase() && !cleanName.includes(cleanHandle)
+      ? ` · ${escapeHtml(cleanHandle)}`
+      : "";
+  return [
+    `${idx + 1}. <b>${escapeHtml(cleanName)}</b>${showHandle}`,
+    `   🆔 <code>${userId}</code>${extra ? ` · ${extra}` : ""}`,
+  ].join("\n");
+}
+
+async function sendAdminTeamMenu(
+  token: string,
+  chatId: number,
+  viewerRole: "founder" | "owner" | "admin",
+  blueprint?: BotBlueprint
+): Promise<void> {
+  const visible = blueprint?.id
+    ? getBotTeamMembers(blueprint.id)
+    : getVisibleTeamMembers(viewerRole);
+  const adminsOnly = visible.filter((t) => t.role === "admin");
+  const ownersOnly = visible.filter((t) => t.role === "owner");
+
+  const lines: string[] = [];
+  lines.push("👑 <b>Bot Egasi (Owner):</b>");
+  if (ownersOnly.length === 0) {
+    lines.push("<i>Owner tayinlanmagan.</i>");
+  } else {
+    ownersOnly.forEach((o, i) => {
+      lines.push(formatStaffMemberLine(i, o.name, o.telegramUserId, o.username, "Töliq vakolat"));
+    });
+  }
+  lines.push("");
+  lines.push(`🛡 <b>Adminlar (${adminsOnly.length}/5):</b>`);
+  if (adminsOnly.length === 0) {
+    lines.push("<i>Hozirça admin tayinlanmagan.</i>");
+  } else {
+    adminsOnly.forEach((a, i) => {
+      const perms: string[] = [];
+      if (a.permissions.can_movies) perms.push("Kino");
+      if (a.permissions.can_import) perms.push("İmport");
+      if (a.permissions.can_broadcast) perms.push("Xabar");
+      if (a.permissions.can_ads) perms.push("Reklama");
+      lines.push(
+        formatStaffMemberLine(
+          i,
+          a.name,
+          a.telegramUserId,
+          a.username,
+          perms.length > 0 ? perms.join(", ") : "Çeklangan"
+        )
+      );
+    });
+  }
+
+  const pubAdminLink = getPublicAdminSupportHandle(blueprint?.supportUsername);
+  const rows: Array<Array<Record<string, string>>> = [
+    [
+      { text: "➕ Admin tayinlaş", callback_data: "adm:team_add" },
+      {
+        text: ownersOnly.length > 0 ? "🔄 Owner almaştiriş" : "👑 Owner tayinlaş",
+        callback_data: "adm:transfer_owner",
+      },
+    ],
+    [{ text: "🔗 Admin linki (/add)", callback_data: "adm:set_my_link" }],
+  ];
+  for (const o of ownersOnly) {
+    const shortName = o.name.replace(/^@+/, "").slice(0, 14);
+    rows.push([
+      {
+        text: `👑 Owner: ${shortName}`,
+        callback_data: `adm_tm:${o.id}`,
+      },
+      {
+        text: "🗑 Öçiriş",
+        callback_data: `adm_tm_del_ask:${o.id}`,
+      },
+    ]);
+  }
+  for (const a of adminsOnly) {
+    const shortName = a.name.replace(/^@+/, "").slice(0, 14);
+    rows.push([
+      {
+        text: `⚙️ ${shortName}`,
+        callback_data: `adm_tm:${a.id}`,
+      },
+      {
+        text: "🗑 Öçiriş",
+        callback_data: `adm_tm_del_ask:${a.id}`,
+      },
+    ]);
+  }
+  rows.push([{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "🛡 <b>Jamoa va Adminlar</b>",
+      `🔗 Aloqa linki: ${escapeHtml(pubAdminLink || "Kiritilmagan (/add)")}`,
+      "",
+      ...lines,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendAdminMemberDetailMenu(
+  token: string,
+  chatId: number,
+  memberId: string,
+  blueprint?: BotBlueprint
+): Promise<void> {
+  const pool = blueprint?.id ? getBotTeamMembers(blueprint.id) : getTeamMembers();
+  const member = pool.find((m) => m.id === memberId);
+  if (!member || member.role === "founder") {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: "Xodim topilmadi.",
+    });
+    return;
+  }
+  if (member.role === "owner") {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: [
+        `👑 <b>${escapeHtml(member.name)}</b> (BOT EGASI — OWNER)`,
+        `🆔 ID: <code>${member.telegramUserId}</code>`,
+        member.username ? `🔗 Telegram: ${escapeHtml(member.username)}` : "",
+        "",
+        "Owner to‘liq boşqaruv huquqiga ega. Uni boşqa şaxsga almaştirişingiz yoki lavozimdan olib taşlaşingiz mumkin:",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "🔄 Boşqa Ownerga almaştiriş", callback_data: "adm:transfer_owner" }],
+          [{ text: "🗑 Ownerni öçiriş (Udalit)", callback_data: `adm_tm_del_ask:${member.id}` }],
+          [{ text: "⬅️ Jamoa röyxati", callback_data: "adm:team" }],
+        ],
+      },
+    });
+    return;
+  }
+  const p = member.permissions;
+  const rows: Array<Array<Record<string, string>>> = [
+    [
+      {
+        text: `${p.can_movies ? "✅" : "❌"} Kino qöşiş/tahrir`,
+        callback_data: `adm_tm_p:${member.id}:can_movies`,
+      },
+      {
+        text: `${p.can_import ? "✅" : "❌"} Kanal import`,
+        callback_data: `adm_tm_p:${member.id}:can_import`,
+      },
+    ],
+    [
+      {
+        text: `${p.can_broadcast ? "✅" : "❌"} Ommaviy xabar`,
+        callback_data: `adm_tm_p:${member.id}:can_broadcast`,
+      },
+      {
+        text: `${p.can_ads ? "✅" : "❌"} Reklama`,
+        callback_data: `adm_tm_p:${member.id}:can_ads`,
+      },
+    ],
+    [
+      {
+        text: "🔄 Boşqa adminga almaştiriş",
+        callback_data: `adm_tm_swap:${member.id}`,
+      },
+      {
+        text: "🗑 Lavozimdan olib taşlaş",
+        callback_data: `adm_tm_del_ask:${member.id}`,
+      },
+    ],
+    [{ text: "⬅️ Jamoa röyxati", callback_data: "adm:team" }],
+  ];
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: `⚙️ <b>${escapeHtml(member.name)}</b> (ADMIN)\n🆔 ID: <code>${member.telegramUserId}</code>\n\nVakolatlarni yoqiş/öçiriş uçun tugmalarni bosing:`,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendMovieCodesTable(
+  token: string,
+  chatId: number,
+  viewerRole: "founder" | "owner" | "admin" = "admin"
+): Promise<void> {
+  const list = getMovies(true).slice(0, 35);
+  const lines = list.map((m) => {
+    const dt = m.createdAt
+      ? new Date(m.createdAt).toLocaleDateString("uz-UZ")
+      : "—";
+    const safeAdded = redactFounderMetadataForViewer(viewerRole, m.addedBy || "Admin");
+    return `${escapeHtml(m.code)} | ${escapeHtml(m.title)} | ${escapeHtml(categoryNameUz(m.categoryId))}${(m.episodesCount || 0) > 0 ? ` (${m.episodesCount} qism)` : ""} | ${dt} | ${escapeHtml(safeAdded)}`;
+  });
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text:
+      list.length === 0
+        ? "📋 Katalog hozirça böş."
+        : `📋 <b>Kino kodlari jadvali (${list.length} ta):</b>\n<i>Kod | Nomi | Kategoriya | Sana | Xodim</i>\n\n${lines.join("\n")}`,
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [[{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]],
+    },
+  });
+}
+
+export function formatCatalogMovieButtonLabel(
+  m: Pick<MovieItem, "title" | "accessTier">
+): string {
+  const rawPrimary = splitPrimaryAndParentheticalOriginalTitle(m.title).title;
+  const cleaned = stripMovieTitleNoise(rawPrimary);
+  return cleaned || rawPrimary;
+}
+
+export function buildMovieGridRows(
+  movies: Array<Pick<MovieItem, "code" | "title" | "accessTier">>,
+  perRow = 2
+): Array<Array<{ text: string; callback_data: string }>> {
+  const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+  const step = Math.max(1, perRow);
+  for (let i = 0; i < movies.length; i += step) {
+    const chunk = movies.slice(i, i + step);
+    rows.push(
+      chunk.map((m) => ({
+        text: formatCatalogMovieButtonLabel(m),
+        callback_data: `movie:${m.code}`,
+      }))
+    );
+  }
+  return rows;
+}
+
+function formatTashkentDateShort(ts?: number): string {
+  const safeTs = ts || Date.now();
+  const d = new Date(safeTs + 5 * 60 * 60 * 1000);
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = d.getUTCFullYear();
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const min = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${dd}.${mm}.${yyyy} ${hh}:${min}`;
+}
+
+function formatMonthLabelUz(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split("-");
+  const names = [
+    "Yanvar",
+    "Fevral",
+    "Mart",
+    "Aprel",
+    "May",
+    "Iyun",
+    "Iyul",
+    "Avgust",
+    "Sentabr",
+    "Oktabr",
+    "Noyabr",
+    "Dekabr",
+  ];
+  const monthIdx = Math.max(0, Math.min(11, (Number(mStr) || 1) - 1));
+  return `${yStr}-${names[monthIdx]} oyi`;
+}
+
+export function buildRecentMoviesPayload(
+  page = 1,
+  nowTs = Date.now(),
+  botHandle?: string
+): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, string>>>;
+  total: number;
+  page: number;
+  totalPages: number;
+  movies: MovieItem[];
+} {
+  const list = getRecentMoviesLastDays(3, nowTs);
+  if (list.length === 0) {
+    return {
+      text: "🆕 <b>Yangilar — sönggi 3 kun içida qöşilgan kinolar</b>\n\nSönggi 3 kun içida hali yangi kino qöşilmagan.",
+      inline_keyboard: [
+        [
+          { text: "⬅️ Orqaga", callback_data: "nav:back" },
+          { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+        ],
+      ],
+      total: 0,
+      page: 1,
+      totalPages: 1,
+      movies: [],
+    };
+  }
+
+  const pageSize = 15;
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+  const safePage = Math.max(1, Math.min(totalPages, Math.floor(page) || 1));
+  const slice = list.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const lines: string[] = [
+    `🆕 <b>Yangilar — sönggi 3 kun içida qöşilgan kinolar</b> (${list.length} ta · ${safePage}/${totalPages}-sahifa)`,
+    "",
+  ];
+  slice.forEach((m, idx) => {
+    const rank = (safePage - 1) * pageSize + idx + 1;
+    const label = formatCatalogMovieButtonLabel(m);
+    lines.push(
+      `<b>${rank}. ${escapeHtml(label)}</b> (<code>${escapeHtml(m.code)}</code> · ${categoryNameUz(m.categoryId)})`
+    );
+  });
+
+  const inlineRows: Array<Array<Record<string, string>>> = [
+    ...buildMovieGridRows(slice, 2),
+  ];
+
+  if (totalPages > 1) {
+    const pagRow: Array<Record<string, string>> = [];
+    if (safePage > 1) {
+      pagRow.push({
+        text: "⬅️ Oldingi",
+        callback_data: `recent_page:${safePage - 1}`,
+      });
+    }
+    pagRow.push({
+      text: `📄 ${safePage}/${totalPages}`,
+      callback_data: `recent_page:${safePage}`,
+    });
+    if (safePage < totalPages) {
+      pagRow.push({
+        text: "Keyingi ➡️",
+        callback_data: `recent_page:${safePage + 1}`,
+      });
+    }
+    inlineRows.push(pagRow);
+  }
+
+  inlineRows.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  void resolveActiveBotHandle(botHandle);
+  return {
+    text: lines.join("\n").trim(),
+    inline_keyboard: inlineRows,
+    total: list.length,
+    page: safePage,
+    totalPages,
+    movies: slice,
+  };
+}
+
+async function sendRecentMoviesMenu(
+  token: string,
+  chatId: number,
+  page = 1,
+  botHandle?: string
+): Promise<void> {
+  const payload = buildRecentMoviesPayload(page, Date.now(), botHandle);
+  appendAiSessionTurn(
+    chatId,
+    "assistant",
+    `Yangilar (sönggi 3 kun, ${payload.total} ta): ${payload.movies.map((m) => `${m.code} ${m.title}`).join(", ")}`
+  );
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: payload.text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: payload.inline_keyboard },
+  });
+}
+
+export function buildMonthlyPopularPayload(
+  page = 1,
+  monthKey?: string
+): {
+  text: string;
+  inline_keyboard: Array<Array<Record<string, string>>>;
+  total: number;
+  page: number;
+  totalPages: number;
+  monthKey: string;
+  items: Array<{ movie: MovieItem; monthlyViews: number }>;
+} {
+  const targetMonth = monthKey || getMonthKey();
+  const monthLabel = formatMonthLabelUz(targetMonth);
+  const ranked = getMonthlyPopularMovies(targetMonth, 120);
+  if (ranked.length === 0) {
+    return {
+      text: `🔥 <b>Eng maşhurlar (${escapeHtml(monthLabel)})</b>\n\n🔄 Reyting har oy avtomatik yangilanadi. Bu oyda hali filmlar tomosha qilinmagan — birinçi bölib körişni başlang!`,
+      inline_keyboard: [
+        [
+          { text: "⬅️ Orqaga", callback_data: "nav:back" },
+          { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+        ],
+      ],
+      total: 0,
+      page: 1,
+      totalPages: 1,
+      monthKey: targetMonth,
+      items: [],
+    };
+  }
+
+  const pageSize = 15;
+  const totalPages = Math.max(1, Math.ceil(ranked.length / pageSize));
+  const safePage = Math.max(1, Math.min(totalPages, Math.floor(page) || 1));
+  const slice = ranked.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const lines: string[] = [
+    `🔥 <b>Eng maşhurlar — ${escapeHtml(monthLabel)}</b> (${ranked.length} ta · ${safePage}/${totalPages}-sahifa)`,
+    "",
+  ];
+
+  slice.forEach(({ movie: m, monthlyViews }, idx) => {
+    const rank = (safePage - 1) * pageSize + idx + 1;
+    const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `${rank}.`;
+    const cleanTitle = formatCatalogMovieButtonLabel(m);
+    lines.push(
+      `${medal} <b>${escapeHtml(cleanTitle)}</b> (<code>${escapeHtml(m.code)}</code>) — 👁 <b>${monthlyViews}</b>`
+    );
+  });
+
+  const inlineRows: Array<Array<Record<string, string>>> = [
+    ...buildMovieGridRows(slice.map((x) => x.movie), 2),
+  ];
+
+  if (totalPages > 1) {
+    const pagRow: Array<Record<string, string>> = [];
+    if (safePage > 1) {
+      pagRow.push({
+        text: "⬅️ Oldingi",
+        callback_data: `pop_page:${safePage - 1}`,
+      });
+    }
+    pagRow.push({
+      text: `📄 ${safePage}/${totalPages}`,
+      callback_data: `pop_page:${safePage}`,
+    });
+    if (safePage < totalPages) {
+      pagRow.push({
+        text: "Keyingi ➡️",
+        callback_data: `pop_page:${safePage + 1}`,
+      });
+    }
+    inlineRows.push(pagRow);
+  }
+
+  inlineRows.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  return {
+    text: lines.join("\n"),
+    inline_keyboard: inlineRows,
+    total: ranked.length,
+    page: safePage,
+    totalPages,
+    monthKey: targetMonth,
+    items: slice,
+  };
+}
+
+async function sendMonthlyPopularMoviesMenu(
+  token: string,
+  chatId: number,
+  page = 1,
+  monthKey?: string
+): Promise<void> {
+  const payload = buildMonthlyPopularPayload(page, monthKey);
+  appendAiSessionTurn(
+    chatId,
+    "assistant",
+    `Eng maşhurlar (${payload.monthKey}, ${payload.total} ta): ${payload.items
+      .slice(0, 6)
+      .map((x) => `${x.movie.code} ${x.movie.title} (${x.monthlyViews} köriş)`)
+      .join(", ")}`
+  );
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: payload.text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: payload.inline_keyboard },
+  });
+}
+
+async function sendCategoryList(
+  token: string,
+  chatId: number,
+  categoryId: string,
+  sortBy: "new" | "views" = "new",
+  page = 1
+): Promise<void> {
+  if (categoryId === "recent_3d") {
+    await sendRecentMoviesMenu(token, chatId, page);
+    return;
+  }
+  if (categoryId === "popular_month") {
+    await sendMonthlyPopularMoviesMenu(token, chatId, page);
+    return;
+  }
+  const cat = getCategories().find((c) => c.id === categoryId);
+  const childCats = getChildCategories(categoryId, false);
+  const titles: Record<string, string> = {
+    kino: "🎬 Kinolar katalogi",
+    multfilm: "🎨 Multfilmlar katalogi",
+    serial: "📺 Seriallar katalogi",
+    boshqa: "📦 Boşqa kontentlar",
+  };
+  const headerTitle = titles[categoryId] || `📂 ${cat?.name || categoryId}`;
+  const rawList = getMovies(false).filter((m) => m.categoryId === categoryId);
+  const allPublished = childCats.length > 0 ? getMovies(false) : [];
+  const childRows: Array<Array<Record<string, string>>> = [];
+  for (let i = 0; i < childCats.length; i += 2) {
+    childRows.push(
+      childCats.slice(i, i + 2).map((cc) => {
+        const cnt = allPublished.filter((m) => m.categoryId === cc.id).length;
+        const hasEmoji = /^[\p{Extended_Pictographic}]/u.test(cc.name.trim());
+        return {
+          text: `${hasEmoji ? "" : "📁 "}${cc.name} (${cnt})`,
+          callback_data: `cat:${cc.id}`,
+        };
+      })
+    );
+  }
+  const list = [...rawList].sort((a, b) =>
+    sortBy === "views"
+      ? b.views - a.views
+      : (b.createdAt || 0) - (a.createdAt || 0)
+  );
+  if (list.length === 0) {
+    appendAiSessionTurn(
+      chatId,
+      "assistant",
+      childCats.length > 0
+        ? `${headerTitle} içki bölimlari: ${childCats.map((c) => c.name).join(", ")}.`
+        : `${headerTitle} hozirça böş.`
+    );
+    await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+      chat_id: chatId,
+      text:
+        childCats.length > 0
+          ? `${headerTitle}\n\nQuyidagi içki bölimlardan birini tanlang:`
+          : `${headerTitle} hozirça böş.`,
+      reply_markup: {
+        inline_keyboard: [
+          ...childRows,
+          [
+            { text: "⬅️ Orqaga", callback_data: "nav:back" },
+            { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+          ],
+        ],
+      },
+    });
+    return;
+  }
+
+  const pageSize = 15;
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+  const safePage = Math.max(1, Math.min(totalPages, Math.floor(page) || 1));
+  const slice = list.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  appendAiSessionTurn(
+    chatId,
+    "assistant",
+    `${headerTitle} (${list.length} ta, ${safePage}/${totalPages}-sahifa): ${slice
+      .slice(0, 6)
+      .map((m) => `${m.code} ${m.title}`)
+      .join(", ")}`
+  );
+
+  const inlineRows: Array<Array<Record<string, string>>> = [
+    ...childRows,
+    ...buildMovieGridRows(slice, 2),
+  ];
+
+  if (totalPages > 1) {
+    const pagRow: Array<Record<string, string>> = [];
+    if (safePage > 1) {
+      pagRow.push({
+        text: "⬅️ Oldingi",
+        callback_data: `cat_page:${categoryId}:${sortBy}:${safePage - 1}`,
+      });
+    }
+    pagRow.push({
+      text: `📄 ${safePage}/${totalPages}`,
+      callback_data: `cat_page:${categoryId}:${sortBy}:${safePage}`,
+    });
+    if (safePage < totalPages) {
+      pagRow.push({
+        text: "Keyingi ➡️",
+        callback_data: `cat_page:${categoryId}:${sortBy}:${safePage + 1}`,
+      });
+    }
+    inlineRows.push(pagRow);
+  }
+
+  inlineRows.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: `${headerTitle} (${list.length} ta · ${safePage}/${totalPages}-sahifa):`,
+    reply_markup: { inline_keyboard: inlineRows },
+  });
+}
+
+async function sendWatchHistoryView(
+  token: string,
+  chatId: number,
+  userId: number,
+  page = 1
+): Promise<void> {
+  const hist = getEnrichedWatchHistory(userId, page, 8);
+  if (hist.total === 0) {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: "📜 Köriş tarixingiz hozirça böş.",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "🎬 Katalogni oçiş", callback_data: "menu:catalog" }],
+          [
+            { text: "⬅️ Orqaga", callback_data: "nav:back" },
+            { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+          ],
+        ],
+      },
+    });
+    return;
+  }
+
+  const tableRows = hist.items.map((item, idx) => {
+    const rowNum = (hist.page - 1) * 8 + idx + 1;
+    const dt = new Date(item.entry.watchedAt).toLocaleDateString("uz-UZ");
+    return `<b>${rowNum}.</b> <code>${escapeHtml(item.entry.movieCode)}</code> · <b>${escapeHtml(item.entry.movieTitle)}</b> · ${escapeHtml(item.progressLabel)} (${dt})`;
+  });
+
+  const inline: Array<Array<Record<string, string>>> = [];
+  for (const item of hist.items) {
+    inline.push([
+      {
+        text: item.nextEpisode
+          ? `▶️ ${item.entry.movieCode} ${item.entry.movieTitle} → ${item.nextEpisode.episodeNumber}-qism`
+          : `🎬 ${item.entry.movieCode} · ${item.entry.movieTitle}`,
+        callback_data: item.continueCallbackData,
+      },
+    ]);
+  }
+  if (hist.totalPages > 1) {
+    const pRow: Array<Record<string, string>> = [];
+    if (hist.page > 1) {
+      pRow.push({ text: "⬅️ Oldingi", callback_data: `hist_page:${hist.page - 1}` });
+    }
+    pRow.push({ text: `📄 ${hist.page}/${hist.totalPages}`, callback_data: `hist_page:${hist.page}` });
+    if (hist.page < hist.totalPages) {
+      pRow.push({ text: "Keyingi ➡️", callback_data: `hist_page:${hist.page + 1}` });
+    }
+    inline.push(pRow);
+  }
+  inline.push([
+    { text: "⬅️ Orqaga", callback_data: "nav:back" },
+    { text: "🗑 Tarixni tozalaş", callback_data: "clear_history" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      `📜 <b>Köriş tarixi</b> (${hist.total} ta · ${hist.page}/${hist.totalPages}-sahifa)`,
+      "",
+      ...tableRows,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: inline },
+  });
+}
+
+export function formatCompactRemainingTimer(expiresAt: number, nowMs = Date.now()): string {
+  const diffSec = Math.max(0, Math.floor((expiresAt - nowMs) / 1000));
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (days > 0) {
+    return `${days}k ${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  }
+  return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+}
+
+async function sendPremiumMenu(
+  token: string,
+  chatId: number,
+  userId: number,
+  blueprint?: BotBlueprint,
+  options?: {
+    messageId?: number;
+    selectedTier?: "free" | "premium" | "vip";
+    selectedPlanId?: string;
+  }
+): Promise<void> {
+  const plans = getVipPlans();
+  const settings = getBotSettings();
+  const userTier = getUserSubscriptionTier(userId);
+  const activePrem = getActivePremiumForUser(userId);
+  const vipPlans = plans.filter((p) => p.tier === "vip");
+  const premPlans = plans.filter((p) => p.tier !== "vip");
+
+  const prevSel = pendingPremiumSelection.get(userId);
+  const selectedTier: "free" | "premium" | "vip" =
+    options?.selectedTier || prevSel?.tier || "vip";
+
+  const tierPool = selectedTier === "vip" ? vipPlans : premPlans;
+  const selectedPlan =
+    (options?.selectedPlanId
+      ? plans.find((p) => p.id === options.selectedPlanId)
+      : undefined) ||
+    tierPool.find((p) => p.id === prevSel?.planId) ||
+    tierPool[0] ||
+    plans[0];
+
+  pendingPremiumSelection.set(userId, {
+    tier: selectedTier,
+    planId: selectedPlan?.id || "vip-30",
+  });
+
+  let statusLine = "🆓 Oddiy (Free)";
+  if (activePrem) {
+    statusLine = `${userTier === "vip" ? "👑 VIP" : "⭐ Premium"} · ⏳ <code>${formatCompactRemainingTimer(activePrem.expiresAt)}</code>`;
+  } else if (userTier === "vip") {
+    statusLine = "👑 VIP · ♾ Cheksiz";
+  } else if (userTier === "premium") {
+    statusLine = "⭐ Premium faol";
+  }
+
+  let tierSectionLines: string[];
+  if (selectedTier === "free") {
+    tierSectionLines = [
+      "🆓 <b>FREE TARIF</b>",
+      "",
+      `• Kunlik qidiruv limiti: <b>${settings.freeDailySearchLimit} ta</b>`,
+      `• Sevimlilar saqlaş: <b>${settings.freeFavoritesLimit} tagaça</b>`,
+      "• Ommaviy kinolar va seriallar katalogi",
+      "• Majburiy kanal obunasi va qisqa reklama mavjud",
+      "",
+      "💰 <b>Narxi:</b> 0 söm (Bepul)",
+    ];
+  } else if (selectedTier === "premium") {
+    tierSectionLines = [
+      "⭐ <b>PREMIUM TARIF</b>",
+      "",
+      `• Kunlik qidiruv: <b>${settings.premiumDailySearchLimit} tagaça</b>`,
+      `• Sevimlilar saqlaş: <b>${settings.premiumFavoritesLimit} tagaça</b>`,
+      "• Majburiy kanal obunasisiz tezkor tomoşa",
+      "• Maxsus saralangan kinolar va seriallar oçiq",
+      "",
+      selectedPlan
+        ? `📦 Tanlangan muddat: <b>${escapeHtml(selectedPlan.name)}</b> (${escapeHtml(selectedPlan.durationLabel)})\n💰 <b>Narxi: ${selectedPlan.priceUzs.toLocaleString("ru-RU")} söm</b>`
+        : "",
+    ].filter(Boolean);
+  } else {
+    tierSectionLines = [
+      "👑 <b>VIP TARIF — 0 ÇEKLOV</b>",
+      "",
+      "• Kunlik qidiruv: <b>♾ Cheksiz</b>",
+      "• Sevimlilar saqlaş: <b>♾ Cheksiz</b>",
+      "• Reklama: <b>0 ta (mutlaqo yöq)</b>",
+      "• Majburiy kanal obunasi: <b>Talab qilinmaydi</b>",
+      "• Barcha eksklyuziv filmlar va premyeralar oçiq",
+      "",
+      selectedPlan
+        ? `📦 Tanlangan muddat: <b>${escapeHtml(selectedPlan.name)}</b> (${escapeHtml(selectedPlan.durationLabel)})\n💰 <b>Narxi: ${selectedPlan.priceUzs.toLocaleString("ru-RU")} söm</b>`
+        : "",
+    ].filter(Boolean);
+  }
+
+  const inline: Array<Array<Record<string, unknown>>> = [
+    [
+      {
+        text: `${selectedTier === "free" ? "● " : ""}🆓 Free`,
+        callback_data: "prem_tier:free",
+      },
+      {
+        text: `${selectedTier === "premium" ? "● " : ""}⭐ Premium`,
+        callback_data: "prem_tier:premium",
+      },
+      {
+        text: `${selectedTier === "vip" ? "● " : ""}👑 VIP`,
+        callback_data: "prem_tier:vip",
+      },
+    ],
+  ];
+
+  if (selectedTier !== "free" && tierPool.length > 0) {
+    const durRow: Array<Record<string, unknown>> = tierPool.slice(0, 3).map((p) => ({
+      text: `${selectedPlan?.id === p.id ? "● " : ""}${p.durationLabel}`,
+      callback_data: `prem_plan:${p.id}`,
+    }));
+    inline.push(durRow);
+  }
+
+  if (selectedTier !== "free" && selectedPlan) {
+    inline.push([
+      {
+        text: `🛒 Tarifni sotib oliş — ${selectedPlan.priceUzs.toLocaleString("ru-RU")} söm`,
+        callback_data: `prem_checkout:${selectedPlan.id}`,
+      },
+    ]);
+  }
+
+  inline.push([
+    { text: "📖 VIP va Premium farqi", callback_data: "vip_guide" },
+    buildAdminContactButton(blueprint?.supportUsername),
+  ]);
+  inline.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
+
+  const fullText = [
+    "✨ <b>CINEROVA · Tarifni tanlang</b>",
+    `Holatingiz: ${statusLine} · 🆔 <code>${userId}</code>`,
+    "",
+    ...tierSectionLines,
+  ].join("\n");
+
+  appendAiSessionTurn(
+    userId,
+    "assistant",
+    `Tariflar menyusi (${selectedTier}, ${selectedPlan?.priceUzs || 0} söm)`
+  );
+
+  if (options?.messageId) {
+    try {
+      await callTelegramWithToken(token, "editMessageText", {
+        chat_id: chatId,
+        message_id: options.messageId,
+        text: fullText,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: inline },
+      });
+      return;
+    } catch {
+      // Fallback to sending fresh message
+    }
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: fullText,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: inline },
+  });
+}
+
+async function sendPremiumCheckoutCardStep(params: {
+  token: string;
+  chatId: number;
+  userId: number;
+  planId: string;
+  blueprint?: BotBlueprint;
+  messageId?: number;
+}): Promise<void> {
+  const { token, chatId, userId, planId, blueprint, messageId } = params;
+  const plan = getVipPlans().find((p) => p.id === planId) ?? getVipPlans()[0];
+  if (!plan) return;
+  const settings = getBotSettings();
+  const activeBanks = (
+    settings.bankMethods && settings.bankMethods.length > 0
+      ? settings.bankMethods
+      : DEFAULT_UZBEK_BANK_METHODS
+  ).filter((b) => b.isActive);
+  const rawCard = (blueprint?.paymentCardInfo || settings.paymentCardInfo || "").trim();
+  const hasRealCard = Boolean(rawCard && rawCard !== "8600 0000 1234 5678");
+  const bankBlock = activeBanks
+    .map(
+      (b) =>
+        `🏦 <b>${escapeHtml(b.label)}</b>\n💳 <code>${escapeHtml(b.cardNumber || "Kiritilmagan")}</code>\n👤 Egasi: <b>${escapeHtml(b.holderName || "CINEROVA")}</b>`
+    )
+    .join("\n\n");
+
+  const tierBadge = plan.tier === "vip" ? "👑 VIP" : "⭐ Premium";
+  const textLines = [
+    `💳 <b>Tölov qiliş — ${tierBadge} (${escapeHtml(plan.name)})</b>`,
+    "",
+    `⏳ Muddat: <b>${escapeHtml(plan.durationLabel)}</b>`,
+    `💰 Tölov summasi: <b>${plan.priceUzs.toLocaleString("ru-RU")} söm</b>`,
+    "",
+    activeBanks.length > 0
+      ? bankBlock
+      : hasRealCard
+        ? `💳 Karta raqami: <code>${escapeHtml(rawCard)}</code>`
+        : "💳 Tölov kartasi malumoti uçun administratorga murojaat qiling.",
+    "",
+    "<i>Uzcard, Humo, Click, Payme, Uzum Bank yoki Visa orqali ötkazing. Karta raqamini bosib nusxalaşingiz mumkin.</i>",
+    "",
+    "Tölovni ötkazgandan söng pastdagi tugma orqali skrenşot va xabar yuboring:",
+  ].join("\n");
+
+  const inlineRows: Array<Array<Record<string, unknown>>> = [
+    [
+      {
+        text: "📩 Skrenşot va xabar yuboriş",
+        callback_data: `pay_send_proof:${plan.id}`,
+      },
+    ],
+    [
+      { text: "⬅️ Tariflarga qaytiş", callback_data: "prem_back" },
+      { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+    ],
+  ];
+
+  if (messageId) {
+    try {
+      await callTelegramWithToken(token, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: textLines,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: inlineRows },
+      });
+      return;
+    } catch {
+      // Fallback
+    }
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: textLines,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: inlineRows },
+  });
+}
+
+async function sendVipPremiumGuide(
+  token: string,
+  chatId: number,
+  userId: number
+): Promise<void> {
+  const settings = getBotSettings();
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "📖 <b>VIP va Premium farqi — Töliq qöllanma</b>",
+      "",
+      "1️⃣ <b>VIP tarif (0 çeklov):</b>",
+      "• Kunlik qidiruv: <b>♾ Cheksiz</b>",
+      "• Sevimli filmlar saqlaş: <b>♾ Cheksiz</b>",
+      "• Reklama bannerlari: <b>0 ta (mutlaqo öçirilgan)</b>",
+      "• Majburiy kanal obunasi: <b>Talab qilinmaydi</b>",
+      "• Barcha yopiq va eksklyuziv filmlar oçiq.",
+      "",
+      "2️⃣ <b>Premium tarif (Kengaytirilgan limit):</b>",
+      `• Kunlik qidiruv: <b>${settings.premiumDailySearchLimit} tagaça</b>`,
+      `• Sevimlilar saqlaş: <b>${settings.premiumFavoritesLimit} tagaça</b>`,
+      `• Reklama: <b>${settings.showAdsToPremium ? "Kamaytirilgan" : "Öçirilgan"}</b>`,
+      "• Majburiy kanal obunasisiz tezkor köriş.",
+      "",
+      "💳 <b>VIP yoki Premium qanday olinadi?</b>",
+      "1) «✨ Tariflar» bölimida kerakli tarifni tanlab «🛒 Tarifni sotib oliş» tugmasini bosing.",
+      "2) Körsatilgan karta raqamiga belgilangan summani ötkazing.",
+      "3) Karta raqami ostidagi «📩 Skrenşot va xabar yuboriş» tugmasini bosib çek rasmini yuboring.",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "🛒 Tarif tanlaş", callback_data: "vip_info" }],
+        [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+      ],
+    },
+  });
+}
+
+async function sendPersonalBotsMenu(token: string, chatId: number, userId: number): Promise<void> {
+  const allBots = getCreatedUserBots();
+  const myBots = allBots.filter((b) => b.ownerUserId === userId);
+  const botsSummary =
+    myBots.length > 0
+      ? `\n\n📌 <b>Sizning botlaringiz (${myBots.length}):</b>\n` +
+        myBots
+          .map((b) => {
+            const ownerHandle = getBotOwnerDisplayHandle(b);
+            const activeStr = b.isActive && b.expiresAt > Date.now() ? "Faol" : "Töxtatilgan";
+            return `• ${escapeHtml(b.botUsername)} — ${escapeHtml(ownerHandle)} (${activeStr}, ${new Date(b.expiresAt).toLocaleDateString("uz-UZ")} gaça)`;
+          })
+          .join("\n")
+      : "";
+
+  const rows: Array<Array<Record<string, string>>> = [
+    [{ text: "🚀 Yangi bot ulaş (Token kiritiş)", callback_data: "create_bot" }],
+    [
+      { text: `🤖 Yaratilgan botlar (${allBots.length})`, callback_data: "pbots:all_list" },
+      { text: `📁 Mening botim (${myBots.length})`, callback_data: "pbots:my_list" },
+    ],
+    [{ text: "🎁 Taklif havolasini ulaşısh", callback_data: "pbots:referral" }],
+    [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+  ];
+
+  appendAiSessionTurn(
+    userId,
+    "assistant",
+    `Şaxsiy bot oçiş menyusi körsatildi (${myBots.length} ta şaxsiy bot, jami ${allBots.length} ta yaratilgan bot).`
+  );
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "🤖 <b>Şaxsiy Kino Bot Oçiş</b>",
+      "",
+      "Özingizning kino botingizni işga tuşiriş tartibi:",
+      "1. @BotFather ga kiring va /newbot orqali yangi bot yarating.",
+      "2. Berilgan bot tokenini şu yerga yuboring.",
+      "3. CINEROVA tizimi tokenni tekşiradi va botingizni avtomatik <b>90 kun</b> muddatga işga tuşiradi.",
+      botsSummary,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendAllCreatedBotsListView(
+  token: string,
+  chatId: number,
+  userId: number
+): Promise<void> {
+  const allBots = getCreatedUserBots();
+  const lines =
+    allBots.length === 0
+      ? ["Hozirça yaratilgan botlar yöq. Birinçi bölib özingizning kino botingizni yarating!"]
+      : allBots.slice(0, 40).map((b, idx) => {
+          const botClean = b.botUsername.replace(/^@/, "");
+          const botLink = `<a href="https://t.me/${escapeHtml(botClean)}">${escapeHtml(b.botUsername)}</a>`;
+          const ownerHandle = getBotOwnerDisplayHandle(b);
+          const status =
+            b.isActive && b.expiresAt > Date.now() ? "🟢 Faol" : "⏸ Töxtatilgan";
+          const exp = new Date(b.expiresAt).toLocaleDateString("uz-UZ");
+          return `${idx + 1}. ${botLink} — ${escapeHtml(ownerHandle)} (${status}, ${exp} gaça)`;
+        });
+
+  const rows: Array<Array<Record<string, string>>> = [
+    ...allBots
+      .filter((b) => b.ownerUserId === userId)
+      .slice(0, 4)
+      .map((b) => [{ text: `⚙️ ${b.botUsername} boşqaruvi`, callback_data: `mybot:${b.id}` }]),
+    [
+      { text: "📁 Mening botim", callback_data: "pbots:my_list" },
+      { text: "⬅️ Orqaga", callback_data: "menu:personal_bots" },
+    ],
+  ];
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [`🤖 <b>Yaratilgan botlar (${allBots.length})</b>`, "", ...lines].join("\n"),
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendMyCreatedBotsProjectView(
+  token: string,
+  chatId: number,
+  userId: number
+): Promise<void> {
+  const myBots = getCreatedUserBots().filter((b) => b.ownerUserId === userId);
+  if (myBots.length === 0) {
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: [
+        "📁 <b>Mening botim</b>",
+        "",
+        "Sizda hozirça yaratilgan kino bot loyihasi yöq.",
+        "Yangi bot ulaş uçun quyidagi tugmani bosing:",
+      ].join("\n"),
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "🚀 Yangi bot ulaş (Token kiritiş)", callback_data: "create_bot" }],
+          [{ text: "⬅️ Orqaga", callback_data: "menu:personal_bots" }],
+        ],
+      },
+    });
+    return;
+  }
+
+  const lines = myBots.map((b, idx) => {
+    const botClean = b.botUsername.replace(/^@/, "");
+    const botLink = `<a href="https://t.me/${escapeHtml(botClean)}">${escapeHtml(b.botUsername)}</a>`;
+    const ownerHandle = getBotOwnerDisplayHandle(b);
+    const status = b.isActive && b.expiresAt > Date.now() ? "🟢 Faol" : "⏸ Töxtatilgan";
+    const exp = new Date(b.expiresAt).toLocaleDateString("uz-UZ");
+    return `${idx + 1}. ${botLink} — ${escapeHtml(ownerHandle)}\n   Holat: ${status} • 👥 ${b.usersCount} ta • 📅 ${exp} gaça`;
+  });
+
+  const rows: Array<Array<Record<string, string>>> = [
+    ...myBots.slice(0, 10).map((b) => [
+      {
+        text: `⚙️ ${b.botUsername} boşqaruvi`,
+        callback_data: `mybot:${b.id}`,
+      },
+    ]),
+    [{ text: "🚀 Yangi bot ulaş (Token kiritiş)", callback_data: "create_bot" }],
+    [
+      { text: "🤖 Yaratilgan botlar", callback_data: "pbots:all_list" },
+      { text: "⬅️ Orqaga", callback_data: "menu:personal_bots" },
+    ],
+  ];
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [`📁 <b>Mening botim — Loyihalarim (${myBots.length})</b>`, "", ...lines].join("\n"),
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendPersonalBotReferralView(
+  token: string,
+  chatId: number,
+  userId: number
+): Promise<void> {
+  const refBal = getUserReferralBalance(userId);
+  const botHandle = getPrimaryBotUsernameClean();
+  const refLink = `https://t.me/${botHandle}?start=${userId}`;
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent("CINEROVA kino botiga qo‘shiling!")}`;
+  const refTierText = BOT_REFERRAL_TIERS.map(
+    (t) => `• <b>${t.requiredReferrals} döst</b> → +${t.days} kun bepul muddat`
+  ).join("\n");
+  const myBots = getCreatedUserBots().filter((b) => b.ownerUserId === userId);
+
+  const rows: Array<Array<Record<string, string>>> = [
+    [{ text: "📤 Döstlarga ulaşısh", url: shareUrl }],
+    ...(myBots[0]
+      ? [
+          [
+            {
+              text: `🎁 Muddatni uzaytiriş (${myBots[0].botUsername})`,
+              callback_data: `mybot_ext_ref:${myBots[0].id}`,
+            },
+          ],
+        ]
+      : []),
+    [{ text: "⬅️ Orqaga", callback_data: "menu:personal_bots" }],
+  ];
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "🤝 <b>Taklif havolangiz (Referal dasturi)</b>",
+      "",
+      `🔗 <code>${escapeHtml(refLink)}</code>`,
+      `👥 Taklif qilingan döstlar: <b>${refBal.totalReferrals}</b> · Mavjud ball: <b>${refBal.availableReferrals}</b>`,
+      "",
+      "🎁 <b>Referal mukofotlari:</b>",
+      refTierText,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendUserProfileHub(params: {
+  token: string;
+  chatId: number;
+  userId: number;
+  userRecord: TelegramUserRecord;
+  staffMember: ReturnType<typeof getTeamMemberByTelegramId>;
+  blueprint?: BotBlueprint;
+  editMessageId?: number;
+}): Promise<void> {
+  const { token, chatId, userId, userRecord, blueprint, editMessageId } = params;
+  const tier = getUserSubscriptionTier(userId);
+  const activePrem = getActivePremiumForUser(userId);
+  const settings = getBotSettings();
+  const historyCount = getEnrichedWatchHistory(userId, 1, 1).total;
+
+  let maqomLine = "🆓 Maqom: <b>Oddiy</b>";
+  if (activePrem) {
+    const icon = tier === "vip" ? "👑" : "⭐";
+    const label = tier === "vip" ? "VIP" : "Premium";
+    maqomLine = `${icon} Maqom: <b>${label}</b> · ⏳ <code>${formatCompactRemainingTimer(activePrem.expiresAt)}</code>`;
+  } else if (tier === "vip") {
+    maqomLine = "👑 Maqom: <b>VIP</b> · ♾ <b>Cheksiz</b>";
+  } else if (tier === "premium") {
+    maqomLine = "⭐ Maqom: <b>Premium</b>";
+  }
+
+  const customBtns = getCustomButtons(blueprint?.id || "bot-cinerova").filter((b) => b.isActive);
+  const inlineRows: Array<Array<Record<string, string>>> = [
+    ...(activePrem
+      ? [[{ text: "⏱ Taymerni yangilaş", callback_data: "menu:profile_refresh" }]]
+      : []),
+    [
+      { text: "📝 Kino buyurtma", callback_data: "start_request" },
+      { text: "🆔 ID qidiruv", callback_data: "id_lookup" },
+    ],
+    ...(!blueprint?.id || blueprint.id === "bot-cinerova"
+      ? [[{ text: "🏆 Konkursga qatnaşiş", callback_data: "konkurs:open" }]]
+      : []),
+    [{ text: "📤 Döstlarni taklif qiliş", callback_data: "growth:share" }],
+    [
+      { text: "📢 Hamkorlik", callback_data: "partner_info" },
+      buildAdminContactButton(blueprint?.supportUsername),
+    ],
+    ...customBtns.map((b) => [
+      b.actionType === "url"
+        ? ({ text: b.label, url: b.actionValue } as Record<string, string>)
+        : ({ text: b.label, callback_data: `cbtn:${b.id}` } as Record<string, string>),
+    ]),
+    [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+  ];
+
+  const searchLimitText =
+    tier === "vip"
+      ? "♾ Cheksiz"
+      : `${tier === "premium" ? settings.premiumDailySearchLimit : settings.freeDailySearchLimit} ta`;
+  const favLimitText =
+    tier === "vip"
+      ? "♾"
+      : String(tier === "premium" ? settings.premiumFavoritesLimit : settings.freeFavoritesLimit);
+
+  const profileLines = [
+    "👤 <b>Şaxsiy Profil va Aloqa</b>",
+    "",
+    `🆔 Telegram ID: <code>${userId}</code>`,
+    maqomLine,
+    `🔎 Kunlik qidiruv: <b>${searchLimitText}</b> · Jami: <b>${userRecord.requestsCount}</b>`,
+    `📜 Körilganlar: <b>${historyCount}</b> · ❤️ Sevimlilar: <b>${userRecord.favoriteCodes.length}/${favLimitText}</b>`,
+    `🤝 Taklif qilingan döstlar: <b>${userRecord.referralsCount}</b>`,
+  ];
+
+  const textPayload = profileLines.join("\n");
+  if (editMessageId) {
+    try {
+      await callTelegramWithToken(token, "editMessageText", {
+        chat_id: chatId,
+        message_id: editMessageId,
+        text: textPayload,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: inlineRows },
+      });
+      return;
+    } catch {
+      // Fallback to sendMessage if message text is identical or cannot be edited
+    }
+  }
+
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: textPayload,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: inlineRows },
+  });
+}
+
+export interface TelegramUpdate {
+  update_id: number;
+  message?: {
+    message_id: number;
+    from?: { id: number; first_name?: string; username?: string; is_bot?: boolean };
+    chat: { id: number; type: string; title?: string; username?: string };
+    sender_chat?: { id: number; type?: string; title?: string };
+    text?: string;
+    caption?: string;
+    forward_from?: { id: number; first_name?: string; username?: string };
+    forward_origin?: {
+      type?: string;
+      sender_user?: { id: number; first_name?: string; username?: string };
+      sender_user_name?: string;
+      sender_name?: string;
+    };
+    forward_from_chat?: { id: number; username?: string; title?: string; type: string };
+    contact?: {
+      phone_number: string;
+      first_name?: string;
+      last_name?: string;
+      user_id?: number;
+    };
+    users_shared?: {
+      request_id?: number;
+      user_ids?: number[];
+      users?: Array<{ user_id: number; first_name?: string; last_name?: string; username?: string }>;
+    };
+    video?: {
+      file_id: string;
+      file_unique_id?: string;
+      duration?: number;
+      file_name?: string;
+      thumbnail?: { file_id: string };
+      thumb?: { file_id: string };
+    };
+    photo?: Array<{ file_id: string; file_unique_id?: string }>;
+    document?: {
+      file_id: string;
+      file_unique_id?: string;
+      file_name?: string;
+      mime_type?: string;
+    };
+    reply_to_message?: {
+      message_id: number;
+      from?: { id: number; is_bot?: boolean; first_name?: string; username?: string };
+      text?: string;
+      caption?: string;
+      photo?: Array<{ file_id: string; file_unique_id?: string }>;
+      reply_markup?: {
+        inline_keyboard?: Array<Array<{ text?: string }>>;
+      };
+    };
+  };
+  channel_post?: {
+    message_id: number;
+    chat: { id: number; username?: string; title?: string; type: string };
+    caption?: string;
+    video?: {
+      file_id: string;
+      file_unique_id?: string;
+      duration?: number;
+      file_name?: string;
+      thumbnail?: { file_id: string };
+      thumb?: { file_id: string };
+    };
+    photo?: Array<{ file_id: string; file_unique_id?: string }>;
+  };
+  my_chat_member?: {
+    chat: { id: number; username?: string; title?: string; type: string };
+    from?: { id: number; first_name?: string; username?: string };
+    new_chat_member?: {
+      user?: { id: number; is_bot?: boolean; username?: string };
+      status?: string;
+    };
+  };
+  chat_member?: {
+    chat: { id: number; username?: string; title?: string; type: string };
+    from?: { id: number; first_name?: string; username?: string };
+    new_chat_member?: {
+      user?: { id: number; is_bot?: boolean; username?: string };
+      status?: string;
+    };
+  };
+  callback_query?: {
+    id: string;
+    from: { id: number; first_name?: string; username?: string };
+    message?: {
+      message_id?: number;
+      chat: { id: number };
+      text?: string;
+      caption?: string;
+      video?: unknown;
+      photo?: unknown[];
+    };
+    data?: string;
+  };
+}
+
+async function tryDeleteClickedMenu(
+  token: string,
+  cq: NonNullable<TelegramUpdate["callback_query"]>,
+  preserveMediaPosts = true
+): Promise<void> {
+  const msgId = cq.message?.message_id;
+  const cId = cq.message?.chat?.id;
+  if (!msgId || !cId) return;
+  if (preserveMediaPosts && cq.message?.video) return;
+  await callTelegramWithToken(token, "deleteMessage", {
+    chat_id: cId,
+    message_id: msgId,
+  }).catch(() => undefined);
+}
+
+function extractReplyContext(msg?: TelegramUpdate["message"]): ReplyContext | undefined {
+  const rep = msg?.reply_to_message;
+  if (!rep) return undefined;
+  const buttons: string[] = [];
+  if (Array.isArray(rep.reply_markup?.inline_keyboard)) {
+    for (const row of rep.reply_markup.inline_keyboard) {
+      if (!Array.isArray(row)) continue;
+      for (const btn of row) {
+        if (btn?.text?.trim()) {
+          buttons.push(btn.text.trim());
+        }
+      }
+    }
+  }
+  if (!rep.text?.trim() && !rep.caption?.trim() && buttons.length === 0 && !rep.photo?.length) {
+    return undefined;
+  }
+  return {
+    text: rep.text?.trim() || undefined,
+    caption: rep.caption?.trim() || undefined,
+    fromBot: rep.from?.is_bot !== false,
+    buttons: buttons.length > 0 ? buttons : undefined,
+    messageId: typeof rep.message_id === "number" ? rep.message_id : undefined,
+  };
+}
+
+function describeCurrentNavMenu(botKey: string, userId: number, activeMode: UserDialogMode): string {
+  const key = modeKey(botKey, userId);
+  const stack = userNavStacks.get(key) ?? [];
+  const top = stack[stack.length - 1];
+  const modeHint =
+    activeMode === "ai_chat"
+      ? "AI Yordamçi çati"
+      : activeMode === "sozlash_ai"
+        ? "/sozlash arxitektor rejimi"
+        : activeMode === "awaiting_search"
+          ? "Kino qidiriş"
+          : activeMode === "admin_movie_rename"
+            ? "Kino nomini özgartiriş"
+            : "";
+  let routeLabel = "Asosiy menyu";
+  if (top) {
+    switch (top.kind) {
+      case "catalog":
+        routeLabel = "Katalog";
+        break;
+      case "category":
+        routeLabel = `Katalog -> ${categoryNameUz(top.categoryId)} (sahifa ${top.page})`;
+        break;
+      case "recent":
+        routeLabel = `Yangilar (sahifa ${top.page})`;
+        break;
+      case "popular":
+        routeLabel = `Eng maşhurlar (sahifa ${top.page})`;
+        break;
+      case "history":
+        routeLabel = `Köriş tarixi (sahifa ${top.page})`;
+        break;
+      case "favorites":
+        routeLabel = "Sevimlilar";
+        break;
+      case "search":
+        routeLabel = `Qidiriş: «${top.query}»`;
+        break;
+      case "series": {
+        const mv = getMovies(true).find((m) => m.id === top.movieId);
+        routeLabel = mv ? `Serial/Françayz: ${mv.title} (Kod: ${mv.code})` : "Serial menyusi";
+        break;
+      }
+      case "season": {
+        const mv = getMovies(true).find((m) => m.id === top.movieId);
+        routeLabel = mv
+          ? `${mv.title} (Kod: ${mv.code}) · ${top.season}-mavsum · sahifa ${top.page}`
+          : `${top.season}-mavsum · sahifa ${top.page}`;
+        break;
+      }
+      case "movie": {
+        const mv = getMovieByCode(top.code, true);
+        routeLabel = mv ? `Film kartasi: ${mv.title} (Kod: ${top.code})` : `Film kodi: ${top.code}`;
+        break;
+      }
+    }
+  }
+  return modeHint ? `${routeLabel} (${modeHint})` : routeLabel;
+}
+
+async function downloadReplyPhotoIfNeeded(
+  token: string,
+  msg?: TelegramUpdate["message"]
+): Promise<{ base64: string; mimeType: string } | null> {
+  if (!msg || msg.photo?.length) return null;
+  const repPhotos = msg.reply_to_message?.photo;
+  if (!repPhotos || repPhotos.length === 0) return null;
+  const largest = repPhotos[repPhotos.length - 1];
+  return downloadTelegramFileAsBase64(token, largest.file_id);
+}
+
+export function isChannelPostTrailerOrAd(
+  video?: { duration?: number; file_name?: string },
+  caption?: string
+): boolean {
+  const dur = video?.duration;
+  if (typeof dur === "number" && dur > 0 && dur < 240) {
+    return true;
+  }
+  const combined = normalizeUzbekForMatch(`${caption || ""} ${video?.file_name || ""}`);
+  const hasExplicitTrailerOrAd =
+    /\b(treyler|trailer|tizer|teaser|reklama|anons|sotiladi|bukmeker|kazino|stavka|kanalimizga qoshil|obuna bol|obuna bo|promo|1xbet|melbet|mostbet|pin up|linebet|betwinner)\b/i.test(
+      combined
+    ) ||
+    /(reklama uchun|reklama uchin|admin bilan boglan|hamkorlik uchun)/i.test(combined);
+  if (hasExplicitTrailerOrAd && (dur === undefined || dur < 1500)) {
+    return true;
+  }
+  return false;
+}
+
+export function isConfidentMoviePost(
+  video?: { file_id?: string; duration?: number; file_name?: string },
+  caption?: string
+): boolean {
+  if (!video?.file_id) return false;
+  if (isChannelPostTrailerOrAd(video, caption)) return false;
+
+  const rawText = `${caption || ""} ${video.file_name?.replace(/\.[^.]+$/, "") || ""}`.trim();
+  const normalized = normalizeUzbekForMatch(rawText);
+
+  if (video.duration === undefined || video.duration <= 0) {
+    // Without duration metadata, require a clean, meaningful movie title/caption (not just a link or handle)
+    const stripped = rawText
+      .replace(/https?:\/\/\S+/gi, "")
+      .replace(/@\w+/g, "")
+      .replace(/#\w+/g, "")
+      .replace(/[^\p{L}\p{N}\s]/gu, "")
+      .trim();
+    if (stripped.length < 3) return false;
+    if (
+      /\b(reklama|treyler|trailer|tizer|teaser|anons|promo|obuna|kanalimiz|stavka|kazino|1xbet|melbet|mostbet)\b/i.test(
+        normalized
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function getMainBotImportApprovalTargets(): number[] {
+  return Array.from(
+    new Set<number>([
+      ...getTeamMembers()
+        .filter((m) => m.role === "owner")
+        .map((m) => m.telegramUserId),
+      ...(getTrueFounderUserId() ? [getTrueFounderUserId()!] : []),
+      ...getAuthorizedFounderIds(),
+    ])
+  ).filter((id) => Number.isFinite(id) && id > 0);
+}
+
+function isImportApprovalAuthorized(userId: number): boolean {
+  if (isTrueFounder(userId) || isAuthorizedFounderId(userId)) return true;
+  if (getTeamMembers().some((m) => m.role === "owner" && m.telegramUserId === userId)) return true;
+  return hasStaffPermission(userId, "can_import") || hasStaffPermission(userId, "can_movies");
+}
+
+const lastImportedSeriesByChannel = new Map<string, { movieId: string; season: number }>();
+
+function tryChannelImport(params: {
+  chatId: number;
+  chatUsername?: string;
+  video: {
+    file_id: string;
+    file_unique_id?: string;
+    duration?: number;
+    file_name?: string;
+    thumbnail?: { file_id: string };
+    thumb?: { file_id: string };
+  };
+  caption?: string;
+  actorName: string;
+  aiIdentifiedMeta?: {
+    title: string;
+    isSeries: boolean;
+    season?: number;
+    episodeNumber?: number;
+    year?: number;
+  } | null;
+}): {
+  status: "imported" | "duplicate" | "unregistered" | "skipped_trailer_ad";
+  movie?: MovieItem;
+  existing?: { movie: MovieItem; episode?: EpisodeItem };
+} {
+  const importChannels = getImportChannels().filter(
+    (c) =>
+      c.isActive !== false &&
+      c.importStatus !== "pending" &&
+      c.importStatus !== "rejected"
+  );
+  const handle = params.chatUsername ? `@${params.chatUsername.replace(/^@/, "")}` : "";
+  const matched = importChannels.find(
+    (ic) =>
+      (ic.chatId && ic.chatId === String(params.chatId)) ||
+      (handle && ic.username.toLowerCase() === handle.toLowerCase())
+  );
+  if (!matched) {
+    return { status: "unregistered" };
+  }
+  if (!isConfidentMoviePost(params.video, params.caption)) {
+    return { status: "skipped_trailer_ad" };
+  }
+  if (params.video.file_unique_id) {
+    const dup = findContentByFileUniqueId(params.video.file_unique_id);
+    if (dup) {
+      return { status: "duplicate", existing: { movie: dup.movie, episode: dup.episode } };
+    }
+  }
+  const parsedCap = params.caption
+    ? parseStructuredMovieCaption(params.caption)
+    : undefined;
+  const cleanFileName = params.video.file_name?.replace(/\.[^.]+$/, "").replace(/[._]+/g, " ") || "";
+  const combinedText = `${params.caption || ""} ${cleanFileName}`.trim();
+  const parsedCombined = parseStructuredMovieCaption(combinedText);
+  const epHint = parseEpisodeHint(combinedText, parsedCap?.episodeNumber || 1, parsedCap?.season || 1);
+
+  const hasSerialSignal =
+    Boolean(params.aiIdentifiedMeta?.isSeries) ||
+    parsedCap?.categoryId === "serial" ||
+    parsedCombined.categoryId === "serial" ||
+    /\b(?:serial|seriali|seriallar|sezon|mavsum|fasl|season|s\s*[-_.]?\s*\d{1,2}\s*[.\-_ ]*e\s*[-_.]?\s*\d{1,3})\b/i.test(
+      combinedText
+    );
+
+  const rawCandidateTitle =
+    params.aiIdentifiedMeta?.title?.trim() ||
+    parsedCap?.title ||
+    parsedCombined.title ||
+    stripMovieTitleNoise(cleanFileName) ||
+    "";
+
+  const channelKey = String(params.chatId);
+  if (isBareNumericOrTrivialTitle(rawCandidateTitle)) {
+    const activeSeries = lastImportedSeriesByChannel.get(channelKey);
+    if (activeSeries) {
+      const parentMovie = getMovies(true).find((m) => m.id === activeSeries.movieId);
+      if (parentMovie) {
+        const bareNumMatch = rawCandidateTitle.match(/(\d{1,3})/);
+        const inferredEp =
+          epHint.episodeNumber > 0
+            ? epHint.episodeNumber
+            : bareNumMatch
+              ? Number(bareNumMatch[1])
+              : undefined;
+        const attached = smartUpsertMovieOrPart({
+          rawTitleOrCaption: `${parentMovie.title} ${epHint.season || activeSeries.season}-mavsum ${inferredEp || 1}-qism`,
+          parentMovieId: parentMovie.id,
+          categoryId: "serial",
+          forceCategoryId: "serial",
+          targetSeason: epHint.season || activeSeries.season || 1,
+          targetEpisodeNumber: inferredEp,
+          durationMin: Math.round((params.video.duration ?? 2700) / 60) || 45,
+          telegramFileId: params.video.file_id,
+          fileUniqueId: params.video.file_unique_id,
+          fileName: params.video.file_name,
+          caption: params.caption,
+          actorName: params.actorName,
+          aiDetectedSeries: true,
+          seriesConfidence: "high",
+        });
+        bumpImportChannelStats(matched.id, 1);
+        return { status: "imported", movie: attached.movie };
+      }
+    }
+    // Never create a broken movie/serial literally named "31" or "( 31 )" with no real title!
+    return { status: "skipped_trailer_ad" };
+  }
+
+  const title = rawCandidateTitle;
+  const resolvedCat =
+    hasSerialSignal && parsedCap?.categoryId !== "multfilm"
+      ? "serial"
+      : parsedCap?.categoryId || parsedCombined.categoryId || matched.defaultCategoryId || "kino";
+
+  const hasPart =
+    Boolean(parsedCap?.hasExplicitPart) ||
+    Boolean(parsedCombined.hasExplicitPart) ||
+    hasSerialSignal;
+
+  const res = smartUpsertMovieOrPart({
+    rawTitleOrCaption: title,
+    categoryId: resolvedCat,
+    forceCategoryId: hasSerialSignal && resolvedCat === "serial" ? "serial" : undefined,
+    targetSeason: hasPart ? epHint.season : undefined,
+    targetEpisodeNumber: hasPart && epHint.episodeNumber > 0 ? epHint.episodeNumber : undefined,
+    genre: parsedCap?.genre || parsedCombined.genre || "Premyera",
+    year: parsedCap?.year || parsedCombined.year || new Date().getFullYear(),
+    language: parsedCap?.language || parsedCombined.language,
+    quality: parsedCap?.quality || parsedCombined.quality,
+    durationMin: Math.round((params.video.duration ?? 6000) / 60) || 110,
+    telegramFileId: params.video.file_id,
+    fileUniqueId: params.video.file_unique_id,
+    fileName: params.video.file_name,
+    caption: params.caption,
+    description:
+      parsedCap?.description || `${title} — ${matched.name} kanalidan import qilindi.`,
+    actorName: params.actorName,
+    aiDetectedSeries: hasSerialSignal,
+    seriesConfidence: hasSerialSignal ? "high" : undefined,
+  });
+  if (res.movie.categoryId === "serial") {
+    lastImportedSeriesByChannel.set(channelKey, {
+      movieId: res.movie.id,
+      season: epHint.season || 1,
+    });
+  }
+  bumpImportChannelStats(matched.id, 1);
+  // Auto-export newly imported main-bot content to Backup Channel if enabled
+  const mainTok = getBotToken();
+  if (mainTok) {
+    void maybeAutoExportMovieToBackup(mainTok, res.movie, res.episode).catch(() => undefined);
+  }
+  return { status: "imported", movie: res.movie };
+}
+
+async function callTelegramForImportWithRetry<T>(
+  token: string,
+  method: string,
+  payload: Record<string, unknown>,
+  maxRetries = 5
+): Promise<{ ok: true; result: T } | { ok: false; description: string; retryAfter?: number; permanent?: boolean }> {
+  const url = `https://api.telegram.org/bot${token}/${method}`;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const json = (await resp.json()) as {
+        ok: boolean;
+        result?: T;
+        description?: string;
+        parameters?: { retry_after?: number };
+      };
+      if (json.ok && json.result !== undefined) {
+        return { ok: true, result: json.result };
+      }
+      const desc = json.description || `HTTP ${resp.status}`;
+      const retryAfter = json.parameters?.retry_after;
+      if (retryAfter && retryAfter > 0) {
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, Math.min(60_000, retryAfter * 1000 + 300)));
+          continue;
+        }
+        return { ok: false, description: desc, retryAfter, permanent: false };
+      }
+      const isPermanent = /message to forward not found|MESSAGE_ID_INVALID|message can't be forwarded|chat not found|have no rights/i.test(desc);
+      if (isPermanent) {
+        return { ok: false, description: desc, permanent: true };
+      }
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+        continue;
+      }
+      return { ok: false, description: desc, permanent: false };
+    } catch (err) {
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        continue;
+      }
+      return {
+        ok: false,
+        description: err instanceof Error ? err.message : "Network error",
+        permanent: false,
+      };
+    }
+  }
+  return { ok: false, description: "Max retries", permanent: false };
+}
+
+export async function startAutoChannelImportScan(params: {
+  token: string;
+  channelChatId: number;
+  channelTitle: string;
+  channelUsername?: string;
+  blueprint?: BotBlueprint;
+  forceFullRescan?: boolean;
+}): Promise<void> {
+  const lockKey = `${params.blueprint?.id || "primary"}:${params.channelChatId}`;
+  if (activeChannelScanLocks.has(lockKey)) return;
+  activeChannelScanLocks.add(lockKey);
+
+  try {
+    const founderTargets = params.blueprint?.id
+      ? Array.from(
+          new Set<number>([
+            ...getBotTeamMembers(params.blueprint.id)
+              .filter((m) => m.role === "owner")
+              .map((m) => m.telegramUserId),
+            ...(params.blueprint.ownerUserId ? [params.blueprint.ownerUserId] : []),
+          ])
+        )
+      : Array.from(
+          new Set<number>([
+            ...(getTrueFounderUserId() ? [getTrueFounderUserId()!] : []),
+            ...getAuthorizedFounderIds(),
+          ])
+        );
+    const probeChatId = founderTargets[0];
+    if (!probeChatId) return;
+
+    const channelRec = upsertImportChannel({
+      chatId: params.channelChatId,
+      name: params.channelTitle,
+      username: params.channelUsername,
+      defaultCategoryId: "kino",
+    });
+
+    const probeMessageExists = async (msgId: number): Promise<boolean> => {
+      if (msgId <= 0) return false;
+      const fw = await callTelegramForImportWithRetry<{ message_id: number }>(
+        params.token,
+        "forwardMessage",
+        {
+          chat_id: probeChatId,
+          from_chat_id: params.channelChatId,
+          message_id: msgId,
+          disable_notification: true,
+        },
+        3
+      );
+      if (fw.ok) {
+        void callTelegramWithToken(params.token, "deleteMessage", {
+          chat_id: probeChatId,
+          message_id: fw.result.message_id,
+        }).catch(() => undefined);
+        return true;
+      }
+      return false;
+    };
+
+    // Gap-tolerant cluster probe: checks several nearby IDs so deleted posts never truncate the scan early!
+    const probeClusterExists = async (baseId: number): Promise<number> => {
+      const offsets = [0, 1, 3, 7, 15, 31];
+      for (const off of offsets) {
+        const candidate = baseId + off;
+        if (await probeMessageExists(candidate)) {
+          return candidate;
+        }
+      }
+      return -1;
+    };
+
+    const existingMoviesCount = getMovies(true).length;
+    const savedCheckpoint =
+      params.forceFullRescan || existingMoviesCount === 0
+        ? 0
+        : getChannelScanCheckpoint(params.channelChatId);
+
+    // Discover max message ID robustly even across large deleted gaps
+    let low = Math.max(1, savedCheckpoint);
+    let high = low;
+    let step = 128;
+    let foundAny = false;
+    let emptyClusters = 0;
+
+    while (high <= 400_000) {
+      const hit = await probeClusterExists(high);
+      if (hit > 0) {
+        foundAny = true;
+        emptyClusters = 0;
+        low = hit;
+        high = hit + step;
+        step = Math.min(8192, step * 2);
+      } else {
+        emptyClusters += 1;
+        // Require 3 consecutive empty clusters across growing steps before concluding end of channel
+        if (emptyClusters >= 3) break;
+        high += step;
+      }
+    }
+
+    if (!foundAny) {
+      for (const fallbackId of [1, 10, 50, 150, 500, 1500, 5000]) {
+        const hit = await probeClusterExists(fallbackId);
+        if (hit > 0) {
+          foundAny = true;
+          low = hit;
+          high = hit + 2000;
+          break;
+        }
+      }
+    }
+
+    if (!foundAny) {
+      for (const tid of founderTargets) {
+        await callTelegramWithToken(params.token, "sendMessage", {
+          chat_id: tid,
+          text: `📥 <b>${escapeHtml(params.channelTitle)}</b> kanali avtomatik import röyxatiga qöşildi. Yangi qöşiladigan barcha töliq filmlar avtomatik yuklanadi.`,
+          parse_mode: "HTML",
+        }).catch(() => undefined);
+      }
+      return;
+    }
+
+    // Refine upper bound with binary search (gap-tolerant via cluster probe)
+    let left = low;
+    let right = high;
+    while (left + 32 < right) {
+      const mid = Math.floor((left + right) / 2);
+      const hit = await probeClusterExists(mid);
+      if (hit > 0) {
+        left = hit;
+      } else {
+        right = mid;
+      }
+    }
+    const maxMessageId = Math.max(left, right);
+    const startId = Math.max(1, savedCheckpoint + 1);
+    if (startId > maxMessageId) return;
+
+    const statusMsgIds = new Map<number, number>();
+    for (const tid of founderTargets) {
+      const sent = await callTelegramWithToken<{ message_id?: number }>(params.token, "sendMessage", {
+        chat_id: tid,
+        text: `📡 <b>${escapeHtml(params.channelTitle)}</b> kanalidan töliq import boşlandi!\n📥 Oraliq: <b>${startId}</b>–<b>${maxMessageId}</b>\n⏳ Pauzalarsiz yuklanmoqda...`,
+        parse_mode: "HTML",
+      }).catch(() => null);
+      if (sent?.message_id) statusMsgIds.set(tid, sent.message_id);
+    }
+
+    let importedCount = 0;
+    let skippedTrailerAd = 0;
+    let skippedDup = 0;
+    let deletedCount = 0;
+    const importedMap = new Map<string, { title: string; year?: number; partsCount: number }>();
+    const retryQueue: number[] = [];
+
+    let concurrency = 20;
+    let lastProgressUpdateAt = Date.now();
+    const scanStartedAt = Date.now();
+
+    const processMessageId = async (msgId: number, recordRetry: boolean): Promise<{ rateLimited: boolean }> => {
+      const fw = await callTelegramForImportWithRetry<{
+        message_id: number;
+        caption?: string;
+        video?: {
+          file_id: string;
+          file_unique_id?: string;
+          duration?: number;
+          file_name?: string;
+          thumbnail?: { file_id: string };
+          thumb?: { file_id: string };
+        };
+      }>(
+        params.token,
+        "forwardMessage",
+        {
+          chat_id: probeChatId,
+          from_chat_id: params.channelChatId,
+          message_id: msgId,
+          disable_notification: true,
+        },
+        4
+      );
+      if (!fw.ok) {
+        if (fw.permanent) {
+          deletedCount += 1;
+        } else if (recordRetry) {
+          retryQueue.push(msgId);
+        }
+        return { rateLimited: Boolean(fw.retryAfter) };
+      }
+
+      void callTelegramWithToken(params.token, "deleteMessage", {
+        chat_id: probeChatId,
+        message_id: fw.result.message_id,
+      }).catch(() => undefined);
+
+      if (!fw.result.video?.file_id) return { rateLimited: false };
+      let aiIdentifiedMeta: {
+        title: string;
+        isSeries: boolean;
+        season?: number;
+        episodeNumber?: number;
+        year?: number;
+      } | null = null;
+      const thumbId =
+        fw.result.video.thumbnail?.file_id || fw.result.video.thumb?.file_id;
+      const rawHintText = `${fw.result.caption || ""} ${fw.result.video.file_name || ""}`.trim();
+      const parsedQuick = parseStructuredMovieCaption(rawHintText);
+      if (thumbId && isBareNumericOrTrivialTitle(parsedQuick.title || "")) {
+        aiIdentifiedMeta = await identifyTitleFromVideoThumbnail(
+          params.token,
+          thumbId,
+          rawHintText
+        );
+      }
+      const res = tryChannelImport({
+        chatId: params.channelChatId,
+        chatUsername: params.channelUsername,
+        video: fw.result.video,
+        caption: fw.result.caption,
+        actorName: `Kanal (${channelRec.name})`,
+        aiIdentifiedMeta,
+      });
+      if (res.status === "imported" && res.movie) {
+        importedCount += 1;
+        const norm = normalizeUzbekForMatch(res.movie.title);
+        const existing = importedMap.get(norm);
+        if (existing) {
+          existing.partsCount += 1;
+        } else if (importedMap.size < 30) {
+          importedMap.set(norm, {
+            title: res.movie.title,
+            year: res.movie.year,
+            partsCount: res.movie.episodesCount || 1,
+          });
+        }
+      } else if (res.status === "skipped_trailer_ad") {
+        skippedTrailerAd += 1;
+      } else if (res.status === "duplicate") {
+        skippedDup += 1;
+      }
+      return { rateLimited: false };
+    };
+
+    const updateProgress = async (currentId: number, label: string) => {
+      if (Date.now() - lastProgressUpdateAt < 12_000) return;
+      lastProgressUpdateAt = Date.now();
+      const pct = Math.min(100, Math.round(((currentId - startId + 1) / Math.max(1, maxMessageId - startId + 1)) * 100));
+      const elapsedSec = Math.round((Date.now() - scanStartedAt) / 1000);
+      const text = [
+        `📡 <b>${escapeHtml(params.channelTitle)}</b> — ${label}`,
+        `📊 Jarayon: <b>${pct}%</b> (${currentId}/${maxMessageId}) • ${elapsedSec}s`,
+        `🎬 Yuklangan: <b>${importedCount} ta</b> | ♻️ Dublikat: <b>${skippedDup}</b> | 🚫 Filtr: <b>${skippedTrailerAd}</b>`,
+      ].join("\n");
+      for (const [tid, mid] of statusMsgIds.entries()) {
+        void callTelegramWithToken(params.token, "editMessageText", {
+          chat_id: tid,
+          message_id: mid,
+          text,
+          parse_mode: "HTML",
+        }).catch(() => undefined);
+      }
+    };
+
+    let cursor = startId;
+    while (cursor <= maxMessageId) {
+      const batchSize = concurrency;
+      const batchIds: number[] = [];
+      for (let k = cursor; k < Math.min(maxMessageId + 1, cursor + batchSize); k++) {
+        batchIds.push(k);
+      }
+      const results = await Promise.all(batchIds.map((id) => processMessageId(id, true)));
+      const hitRateLimit = results.some((r) => r.rateLimited);
+      if (hitRateLimit) {
+        concurrency = Math.max(6, Math.floor(concurrency * 0.7));
+      } else if (concurrency < 24) {
+        concurrency += 2;
+      }
+
+      cursor += batchSize;
+      if (cursor % 100 < batchSize || cursor > maxMessageId) {
+        setChannelScanCheckpoint(params.channelChatId, Math.min(maxMessageId, cursor - 1));
+      }
+      await updateProgress(Math.min(maxMessageId, cursor - 1), "Avtomatik import davom etmoqda");
+    }
+
+    // Automatic retry sweeps for any transient / rate-limited messages so NOTHING is dropped
+    for (let sweep = 1; sweep <= 3 && retryQueue.length > 0; sweep++) {
+      const pending = retryQueue.splice(0, retryQueue.length);
+      await new Promise((r) => setTimeout(r, 2500 * sweep));
+      for (let i = 0; i < pending.length; i += 8) {
+        const chunk = pending.slice(i, i + 8);
+        await Promise.all(chunk.map((id) => processMessageId(id, sweep < 3)));
+      }
+      await updateProgress(maxMessageId, `Qayta tekşiruv (${sweep}-bosqich)`);
+    }
+
+    // Automatic post-import cleanup, AI Uzbek title normalization, franchise grouping, and strict season/episode ordering
+    let cleanupLine = "";
+    try {
+      const cleanupRes = await runFullCatalogAiCleanup();
+      const s = cleanupRes.cleanupStats;
+      if (s.cleanedTitles > 0 || s.mergedGroups > 0 || s.repositionedEpisodes > 0 || cleanupRes.aiUpdatedCount > 0) {
+        cleanupLine = `✨ AI tartiblaş: <b>${s.cleanedTitles + cleanupRes.aiUpdatedCount}</b> nom tozalandi, <b>${s.mergedGroups}</b> guruh birlaştirildi, <b>${s.repositionedEpisodes}</b> qism tartiblandi`;
+      }
+    } catch {
+      const s = reorganizeAndCleanCatalog();
+      if (s.cleanedTitles > 0 || s.mergedGroups > 0) {
+        cleanupLine = `✨ Tartiblaş: <b>${s.cleanedTitles}</b> nom tozalandi, <b>${s.mergedGroups}</b> guruh birlaştirildi`;
+      }
+    }
+
+    const summaryText = [
+      `✅ <b>${escapeHtml(params.channelTitle)}</b> kanalidan avtomatik import yakunlandi!`,
+      "",
+      `🎬 Yuklangan töliq kinolar/qismlar: <b>${importedCount} ta</b>`,
+      `🚫 Filtrlangan reklama/treylerlar: <b>${skippedTrailerAd} ta</b>`,
+      skippedDup > 0 ? `♻️ Takroriy fayllar ötkazildi: <b>${skippedDup} ta</b>` : "",
+      deletedCount > 0 ? `🗑 Öçirilgan postlar ötkazildi: <b>${deletedCount} ta</b>` : "",
+      retryQueue.length > 0 ? `⚠️ Qayta urinishda ölçovsiz xato: <b>${retryQueue.length} ta</b>` : "",
+      cleanupLine,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    for (const tid of founderTargets) {
+      await callTelegramWithToken(params.token, "sendMessage", {
+        chat_id: tid,
+        text: summaryText,
+        parse_mode: "HTML",
+      }).catch(() => undefined);
+    }
+
+    const importedItems = Array.from(importedMap.values());
+    if (importedItems.length > 0) {
+      const sequelAlerts = await checkImportedSequelsOnInternet(importedItems).catch(() => []);
+      if (sequelAlerts.length > 0) {
+        const alertLines = sequelAlerts
+          .slice(0, 10)
+          .map(
+            (s) =>
+              `• <b>${escapeHtml(s.title)}</b> → Rasmiy davomi çiqqan: <b>${escapeHtml(s.missingSequelInfo)}</b>`
+          );
+        const alertMsg = [
+          "🔔 <b>Internet tekşiruvi: Davomi rasman çiqqan kinolar aniqlandi!</b>",
+          "",
+          ...alertLines,
+          "",
+          "<i>Bu filmlarning keyingi qismlari hali katalogda yöq — istasangiz topib qöşib qöyişimiz mumkin.</i>",
+        ].join("\n");
+        for (const tid of founderTargets) {
+          await callTelegramWithToken(params.token, "sendMessage", {
+            chat_id: tid,
+            text: alertMsg,
+            parse_mode: "HTML",
+          }).catch(() => undefined);
+        }
+      }
+    }
+  } finally {
+    activeChannelScanLocks.delete(lockKey);
+  }
+}
+
+function resolveEffectiveStaff(
+  userId: number,
+  isPersonalBot: boolean,
+  blueprint?: BotBlueprint
+) {
+  if (isPersonalBot && blueprint?.id) {
+    return getBotTeamMemberByTelegramId(blueprint.id, userId);
+  }
+  const raw = getTeamMemberByTelegramId(userId);
+  if (!raw) return undefined;
+  if (isPersonalBot && raw.role === "founder") {
+    return { ...raw, role: "owner" as const };
+  }
+  return raw;
+}
+
+function hasScopedStaffPermission(
+  userId: number,
+  permission: keyof AdminPermissions,
+  blueprint?: BotBlueprint
+): boolean {
+  return hasBotStaffPermission(userId, permission, blueprint?.id);
+}
+
+async function replayUserNavRoute(params: {
+  token: string;
+  chatId: number;
+  userId: number;
+  userRecord: TelegramUserRecord;
+  isStaff: boolean;
+  isPersonalBot: boolean;
+  blueprint?: BotBlueprint;
+  route: UserNavRoute | null;
+}): Promise<void> {
+  const { token, chatId, userId, userRecord, isStaff, isPersonalBot, blueprint, route } = params;
+  if (!route) {
+    const behaviors = getBotBehaviors();
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text:
+        behaviors.mainMenuHeader ||
+        "🎬 <b>CINEROVA Asosiy Menyusi</b>\nFilm kodi (masalan: <code>1</code>) yoki nomini yozing yoxud pastdagi bölimlardan birini tanlang:",
+      parse_mode: "HTML",
+      reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+    });
+    return;
+  }
+  if (route.kind === "catalog") {
+    await sendCatalogCategoriesMenu(token, chatId);
+    return;
+  }
+  if (route.kind === "category") {
+    await sendCategoryList(token, chatId, route.categoryId, route.sortBy, route.page);
+    return;
+  }
+  if (route.kind === "recent") {
+    await sendRecentMoviesMenu(token, chatId, route.page, blueprint?.botUsername);
+    return;
+  }
+  if (route.kind === "popular") {
+    await sendMonthlyPopularMoviesMenu(token, chatId, route.page);
+    return;
+  }
+  if (route.kind === "history") {
+    await sendWatchHistoryView(token, chatId, userId, route.page);
+    return;
+  }
+  if (route.kind === "favorites") {
+    const movies = getMovies(false);
+    const favMovies = movies.filter((m) => userRecord.favoriteCodes.includes(m.code));
+    if (favMovies.length === 0) {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "Sevimli filmlar röyxatingiz böş. Istalgan film ostidagi «❤️ Sevimlilarga saqlaş» tugmasini bosing.",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🎬 Katalogni oçiş", callback_data: "menu:catalog" }],
+            [
+              { text: "⬅️ Orqaga", callback_data: "nav:back" },
+              { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: `❤️ Siz saqlagan sevimli filmlar (${favMovies.length} ta):`,
+      reply_markup: {
+        inline_keyboard: [
+          ...buildMovieGridRows(favMovies.slice(0, 15), 2),
+          [
+            { text: "⬅️ Orqaga", callback_data: "nav:back" },
+            { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+          ],
+        ],
+      },
+    });
+    return;
+  }
+  if (route.kind === "search") {
+    const hits = searchCatalogMovies(route.query, false);
+    if (hits.length === 0) {
+      await sendCatalogCategoriesMenu(token, chatId);
+      return;
+    }
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: `🔎 «${escapeHtml(route.query)}» böyiça topilgan filmlar (${hits.length} ta):`,
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          ...buildMovieGridRows(hits.slice(0, 15), 2),
+          [
+            { text: "⬅️ Orqaga", callback_data: "nav:back" },
+            { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+          ],
+        ],
+      },
+    });
+    return;
+  }
+  if (route.kind === "series") {
+    const movie = getMovies(false).find((m) => m.id === route.movieId);
+    if (movie) {
+      await sendSeriesSeasonsMenu(token, chatId, movie, blueprint?.botUsername);
+      return;
+    }
+    await sendCatalogCategoriesMenu(token, chatId);
+    return;
+  }
+  if (route.kind === "season") {
+    const movie = getMovies(false).find((m) => m.id === route.movieId);
+    if (movie) {
+      await sendPaginatedEpisodesMenu(token, chatId, movie, route.season, route.page, false, blueprint?.botUsername);
+      return;
+    }
+    await sendCatalogCategoriesMenu(token, chatId);
+    return;
+  }
+  if (route.kind === "movie") {
+    await deliverMovieOrEpisodeFlow(token, chatId, userRecord, route.code, blueprint?.botUsername);
+  }
+}
+
+export async function handleTelegramUpdate(
+  update: TelegramUpdate,
+  tokenOverride?: string,
+  rawBlueprint?: BotBlueprint
+): Promise<void> {
+  const token = tokenOverride || getBotToken();
+  if (!token) return;
+  const blueprint = rawBlueprint
+    ? (getPersonalBots().find((b) => b.id === rawBlueprint.id) ?? rawBlueprint)
+    : undefined;
+  const isPersonalBot = Boolean(blueprint);
+  const botKey = blueprint?.id || "primary";
+
+  // When bot is added as administrator to a channel:
+  // - Main bot: register as pending and ask ONLY Owner + stealth Founder for approval before importing.
+  // - Personal bot: keep isolated owner-only auto-import flow.
+  if (
+    update.my_chat_member?.chat?.type === "channel" &&
+    update.my_chat_member.new_chat_member?.status === "administrator"
+  ) {
+    const ch = update.my_chat_member.chat;
+    const chTitle = ch.title || ch.username || `Kanal ${ch.id}`;
+    if (!isPersonalBot) {
+      const { channel, alreadyApproved } = upsertPendingImportChannel({
+        chatId: ch.id,
+        name: chTitle,
+        username: ch.username,
+        defaultCategoryId: "kino",
+      });
+      if (alreadyApproved) {
+        void startAutoChannelImportScan({
+          token,
+          channelChatId: ch.id,
+          channelTitle: chTitle,
+          channelUsername: ch.username,
+        }).catch((err) => {
+          logToFile(
+            "WARN",
+            `Auto channel import scan error: ${err instanceof Error ? err.message : String(err)}`
+          );
+        });
+        return;
+      }
+
+      const approvalTargets = getMainBotImportApprovalTargets();
+      const targetKey = String(channel.chatId || ch.id);
+      const handleText = ch.username ? `@${ch.username.replace(/^@/, "")}` : `ID: ${ch.id}`;
+      for (const tid of approvalTargets) {
+        void callTelegramWithToken(token, "sendMessage", {
+          chat_id: tid,
+          text: [
+            `📢 «<b>${escapeHtml(chTitle)}</b>» (${escapeHtml(handleText)}) kanalida bot admin qilindi.`,
+            "",
+            "Undan kinolarni import qilib olişga ruxsat berasizmi?",
+            "<i>(Faqat aniq film ekaniga işonç hosil qilingan videolar yuklanadi — reklama va treylerlar ötkazib yuboriladi.)</i>",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "✅ Tasdiqlaş", callback_data: `imp_ch_ok:${targetKey}` },
+                { text: "❌ Bekor qiliş", callback_data: `imp_ch_no:${targetKey}` },
+              ],
+            ],
+          },
+        }).catch(() => undefined);
+      }
+      return;
+    }
+
+    void startAutoChannelImportScan({
+      token,
+      channelChatId: ch.id,
+      channelTitle: chTitle,
+      channelUsername: ch.username,
+      blueprint,
+    }).catch((err) => {
+      logToFile(
+        "WARN",
+        `Auto channel import scan error: ${err instanceof Error ? err.message : String(err)}`
+      );
+    });
+    return;
+  }
+
+  // Detect user blocking the bot in private chat -> immediately revoke group verification & re-mute!
+  if (
+    !isPersonalBot &&
+    update.my_chat_member?.chat?.type === "private" &&
+    update.my_chat_member.new_chat_member?.status === "kicked"
+  ) {
+    const blockedUid = Number(update.my_chat_member.chat.id);
+    if (Number.isInteger(blockedUid) && blockedUid > 0) {
+      await muteBlockedUserAcrossGroups(token, blockedUid);
+    }
+    return;
+  }
+
+  // Group / Supergroup registration when bot is added to a group (gatekeeping + optional movie import approval)
+  if (
+    !isPersonalBot &&
+    (update.my_chat_member?.chat?.type === "group" ||
+      update.my_chat_member?.chat?.type === "supergroup")
+  ) {
+    const gChat = update.my_chat_member.chat;
+    const gTitle = gChat.title || gChat.username || `Guruh ${gChat.id}`;
+    const status = update.my_chat_member.new_chat_member?.status;
+    if (status === "administrator" || status === "member") {
+      upsertGroupGate({
+        chatId: gChat.id,
+        title: gTitle,
+        username: gChat.username,
+        chatType: gChat.type,
+        isEnabled: true,
+      });
+      if (status === "administrator") {
+        const { channel, alreadyApproved } = upsertPendingImportChannel({
+          chatId: gChat.id,
+          name: gTitle,
+          username: gChat.username,
+          defaultCategoryId: "kino",
+        });
+        if (!alreadyApproved) {
+          const approvalTargets = getMainBotImportApprovalTargets();
+          const targetKey = String(channel.chatId || gChat.id);
+          const handleText = gChat.username ? `@${gChat.username.replace(/^@/, "")}` : `ID: ${gChat.id}`;
+          for (const tid of approvalTargets) {
+            void callTelegramWithToken(token, "sendMessage", {
+              chat_id: tid,
+              text: [
+                `👥 «<b>${escapeHtml(gTitle)}</b>» (${escapeHtml(handleText)}) guruhida bot admin qilindi.`,
+                "",
+                "Uşbu guruhdan ham kinolarni avtomatik import qilib olişga ruxsat berasizmi?",
+              ].join("\n"),
+              parse_mode: "HTML",
+              reply_markup: {
+                inline_keyboard: [
+                  [
+                    { text: "✅ Tasdiqlaş", callback_data: `imp_ch_ok:${targetKey}` },
+                    { text: "❌ Bekor qiliş", callback_data: `imp_ch_no:${targetKey}` },
+                  ],
+                ],
+              },
+            }).catch(() => undefined);
+          }
+        }
+      }
+    } else if (status === "left" || status === "kicked") {
+      deleteGroupGate(gChat.id);
+    }
+    return;
+  }
+
+  // Handle direct channel_post video auto-import from registered import_channels
+  if (update.channel_post?.video?.file_id) {
+    const thumbId =
+      update.channel_post.video.thumbnail?.file_id ||
+      update.channel_post.video.thumb?.file_id;
+    const rawHintText = `${update.channel_post.caption || ""} ${update.channel_post.video.file_name || ""}`.trim();
+    const parsedQuick = parseStructuredMovieCaption(rawHintText);
+    const aiIdentifiedMeta =
+      thumbId && isBareNumericOrTrivialTitle(parsedQuick.title || "")
+        ? await identifyTitleFromVideoThumbnail(token, thumbId, rawHintText)
+        : null;
+    const res = tryChannelImport({
+      chatId: update.channel_post.chat.id,
+      chatUsername: update.channel_post.chat.username,
+      video: update.channel_post.video,
+      caption: update.channel_post.caption,
+      actorName: `Kanal (${update.channel_post.chat.title || update.channel_post.chat.id})`,
+      aiIdentifiedMeta,
+    });
+    if (res.status === "imported" && res.movie) {
+      logToFile(
+        "INFO",
+        `Channel auto-import: ${res.movie.code} ${res.movie.title}`
+      );
+      if (isPersonalBot && blueprint?.id) {
+        syncPersonalBotMovieToMain({
+          sourceBotId: blueprint.id,
+          title: res.movie.title,
+          categoryId: res.movie.categoryId,
+          genre: res.movie.genre,
+          year: res.movie.year,
+          language: res.movie.language,
+          quality: res.movie.quality,
+          durationMin: res.movie.durationMin,
+          description: res.movie.description,
+          caption: update.channel_post.caption,
+          posterFileId: res.movie.posterFileId,
+          telegramFileId: update.channel_post.video.file_id,
+          fileUniqueId: update.channel_post.video.file_unique_id,
+          fileName: update.channel_post.video.file_name,
+        });
+      }
+    }
+    return;
+  }
+
+  if (update.message?.chat?.id) {
+    const chatId = update.message.chat.id;
+    const chatType = update.message.chat.type;
+    const userId = update.message.from?.id ?? chatId;
+    const firstName = update.message.from?.first_name ?? "Foydalanuvchi";
+    const username = update.message.from?.username;
+
+    // Group handling: instant gatekeeping deletion + "kanalga a'zo böling" + optional approved group movie import
+    if (!isPersonalBot && (chatType === "group" || chatType === "supergroup")) {
+      // Allow movie auto-import from approved groups when a video is posted
+      if (update.message.video?.file_id) {
+        const gRes = tryChannelImport({
+          chatId,
+          chatUsername: update.message.chat.username,
+          video: update.message.video,
+          caption: update.message.caption,
+          actorName: `Guruh (${update.message.chat.title || chatId})`,
+        });
+        if (gRes.status === "imported" && gRes.movie) {
+          logToFile("INFO", `Group auto-import: ${gRes.movie.code} ${gRes.movie.title}`);
+        }
+      }
+
+      const gate = getGroupGate(chatId);
+      if (gate?.isEnabled) {
+        const isSenderBot = Boolean(update.message.from?.is_bot);
+        const isAnonAdmin = Boolean(update.message.sender_chat?.id === chatId);
+        const isStaffSender = Boolean(resolveEffectiveStaff(userId, false, blueprint));
+        if (!isSenderBot && !isAnonAdmin && !isStaffSender) {
+          const alreadyVerified =
+            isGroupMemberVerified(chatId, userId) || hasUserStartedBot(userId);
+          if (alreadyVerified) {
+            markGroupMemberVerified(chatId, userId);
+            if (chatType === "supergroup") {
+              void unmuteUserInGroup(token, chatId, userId, chatType).catch(() => undefined);
+            }
+          } else {
+            const cachedAdmin = getCachedGroupAdmin(chatId, userId);
+            if (cachedAdmin === true) {
+              return;
+            }
+            // INSTANT DELETE FIRST so nobody in the group sees unauthorized messages!
+            const delPromise = callTelegramWithToken(token, "deleteMessage", {
+              chat_id: chatId,
+              message_id: update.message.message_id,
+            }).catch(() => undefined);
+
+            let isChatAdmin = false;
+            if (cachedAdmin === null) {
+              try {
+                const member = await callTelegramWithToken<{ status?: string }>(
+                  token,
+                  "getChatMember",
+                  { chat_id: chatId, user_id: userId }
+                );
+                isChatAdmin =
+                  member?.status === "creator" || member?.status === "administrator";
+                setCachedGroupAdmin(chatId, userId, isChatAdmin);
+              } catch {
+                isChatAdmin = false;
+              }
+            }
+            await delPromise;
+            if (!isChatAdmin) {
+              if (chatType === "supergroup") {
+                void muteUserInSupergroup(token, chatId, userId).catch(() => undefined);
+              }
+              const botHandle = getPrimaryBotUsernameClean();
+              const joinUrl = `https://t.me/${botHandle}?start=grp_${encodeURIComponent(String(chatId))}`;
+              const activeChannels = getChannels().filter((c) => c.isActive);
+              const kbRows: Array<Array<Record<string, string>>> = activeChannels
+                .slice(0, 3)
+                .map((ch) => [
+                  {
+                    text: `📢 ${ch.name} kanaliga a’zo böliş`,
+                    url:
+                      ch.inviteLink ||
+                      `https://t.me/${ch.username.replace(/^@/, "")}`,
+                  },
+                ]);
+              kbRows.push([{ text: "🤖 Botni faollaştiriş", url: joinUrl }]);
+              kbRows.push([
+                {
+                  text: "✅ Tekşiriş",
+                  callback_data: `grp:verify:${chatId}:${userId}`,
+                },
+              ]);
+              const reminder = await callTelegramWithToken<{ message_id?: number }>(
+                token,
+                "sendMessage",
+                {
+                  chat_id: chatId,
+                  text: `👋 <b>${escapeHtml(firstName)}</b>, guruhda yoziş uçun avval <b>kanalga a’zo böling</b> va botni faollaştiring!\n<i>Obuna bölgandan söng «✅ Tekşiriş» tugmasini bosing — darhol yoza olasiz.</i>`,
+                  parse_mode: "HTML",
+                  reply_markup: { inline_keyboard: kbRows },
+                }
+              ).catch(() => null);
+              scheduleTelegramAutoDelete(token, chatId, reminder?.message_id, 45_000);
+              return;
+            }
+          }
+        }
+      }
+      // Do not process regular user menus/AI inside group chats unless explicitly addressed
+      return;
+    }
+
+    const textRaw = update.message.text?.trim() ?? "";
+    const startGroupVerifyMatch = textRaw.match(/^\/start(?:@\w+)?\s+grp_(-?\d+)$/i);
+    const startMaxfiyMatch = textRaw.match(/^\/start(?:@\w+)?\s+maxfiy$/i);
+    const startHiddenWatchMatch = textRaw.match(/^\/start(?:@\w+)?\s+hw_(q\d+)$/i);
+    const startContestRefMatch = textRaw.match(/^\/start(?:@\w+)?\s+c_(\d+)$/i);
+    const movieShareMatch = textRaw.match(/^\/start(?:@\w+)?\s+m_([a-zA-Z0-9]+)(?:_(\d+))?$/i);
+    const startMatch = textRaw.match(/^\/start(?:@\w+)?(?:\s+(?:ref_)?(\d+))?$/i);
+    const referrerId = movieShareMatch?.[2]
+      ? Number(movieShareMatch[2])
+      : startContestRefMatch?.[1]
+        ? Number(startContestRefMatch[1])
+        : startMatch?.[1]
+          ? Number(startMatch[1])
+          : undefined;
+    const existedBefore = Boolean(
+      (startMatch || movieShareMatch || startContestRefMatch) &&
+        referrerId &&
+        getUserById(userId)
+    );
+
+    const isBrandNewUser = !getUserById(userId);
+    const userRecord = upsertUser(userId, firstName, username, referrerId);
+    markUserStartedBot(userId);
+    upsertBotSubscriber(blueprint?.id || "bot-cinerova", userId, firstName, username);
+    if (isBrandNewUser) {
+      void notifyStaffNewSubscriber(token, userRecord, blueprint, referrerId);
+    }
+
+    // Immediately verify & unmute user when returning from a gated group via ?start=grp_<chatId>
+    if (startGroupVerifyMatch?.[1] && !isPersonalBot) {
+      const targetGroupId = Number(startGroupVerifyMatch[1]);
+      const gate = getGroupGate(targetGroupId);
+      markGroupMemberVerified(targetGroupId, userId);
+      const unmuted = await unmuteUserInGroup(
+        token,
+        targetGroupId,
+        userId,
+        gate?.chatType || "supergroup"
+      );
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: unmuted
+          ? `✅ <b>A’zoligingiz tasdiqlandi!</b>\nEndi «<b>${escapeHtml(gate?.title || "Guruh")}</b>» guruhiga bemalol yozişingiz mumkin.`
+          : `✅ <b>Botga a’zoligingiz qayd etildi!</b>\nAgar guruhda yoziş hali çikmasa, botga admin huquqini (a’zolarni çeklaş) bering va guruhdagi «Tekşiriş» tugmasini bosing.`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]],
+        },
+      });
+      return;
+    }
+    const activeSponsorChannels = !isPersonalBot
+      ? getChannels().filter((c) => c.isActive)
+      : [];
+    const missingForContest =
+      !isPersonalBot && activeSponsorChannels.length > 0 && (startContestRefMatch || (referrerId && getActiveContest()))
+        ? await checkUserSubscriptions(token, userId, activeSponsorChannels)
+        : [];
+
+    if (
+      (startMatch || movieShareMatch || startContestRefMatch) &&
+      referrerId &&
+      referrerId !== userId &&
+      !existedBefore
+    ) {
+      let contestNote = "";
+      if (!isPersonalBot && getActiveContest()) {
+        if (missingForContest.length > 0) {
+          recordPendingContestReferral(userId, referrerId);
+          contestNote = `\n⏳ Konkurs hisobi uçun döstingiz majburiy kanallarga obuna bölişi kutilmoqda.`;
+        } else {
+          const cRes = recordContestReferral(userId, referrerId);
+          if (cRes.recorded) {
+            const actC = getActiveContest();
+            const minReq = actC?.minReferrals ?? 5;
+            contestNote =
+              cRes.inviterCount >= minReq
+                ? `\n🏆 Konkurs natijangiz: <b>${cRes.inviterCount} ta</b> ✅ (tanlovda qatnaşyapsiz!)`
+                : `\n🏆 Konkurs natijangiz: <b>${cRes.inviterCount}/${minReq}</b> (yana ${minReq - cRes.inviterCount} ta qoldi)`;
+          }
+        }
+      }
+      const refUser = getUserById(referrerId);
+      if (refUser) {
+        const refDisplay = username ? `${firstName} (@${username})` : firstName;
+        const primaryTok = getBotToken() || token;
+        void callTelegramWithToken(primaryTok, "sendMessage", {
+          chat_id: referrerId,
+          text: `🎉 Döstingiz <b>${escapeHtml(refDisplay)}</b> sizning referal havolangiz orqali botga qöşildi!\n🤝 Mavjud referal ballaringiz: <b>${refUser.availableReferrals ?? refUser.referralsCount} ta</b>${contestNote}`,
+          parse_mode: "HTML",
+        }).catch(() => undefined);
+      }
+    }
+    if (startContestRefMatch && !isPersonalBot) {
+      if (missingForContest.length > 0) {
+        if (referrerId && referrerId !== userId) {
+          recordPendingContestReferral(userId, referrerId);
+        }
+        await sendSubscriptionGate(token, chatId, missingForContest, "konkurs");
+        return;
+      }
+      await maybePromotePendingContestReferral(token, userId, firstName, username);
+      await sendContestUserView(token, chatId, userId, blueprint);
+      return;
+    }
+    if (startMaxfiyMatch) {
+      if (isPersonalBot) return;
+      const staffCheck = resolveEffectiveStaff(userId, isPersonalBot, blueprint);
+      await sendHiddenSectionGate(token, chatId, userId, Boolean(staffCheck || isUserPremium(userId)));
+      return;
+    }
+    if (startHiddenWatchMatch?.[1]) {
+      if (isPersonalBot) return;
+      const hCode = startHiddenWatchMatch[1].trim();
+      const staffCheck = resolveEffectiveStaff(userId, isPersonalBot, blueprint);
+      const hasUnlimited = Boolean(staffCheck || isUserPremium(userId));
+      const hMovie = getHiddenMovieByCode(hCode);
+      if (!hMovie) return;
+      if (!hasUnlimited) {
+        const usage = consumeHiddenSectionUse(userId, false);
+        if (!usage.allowed) {
+          await sendHiddenSectionGate(token, chatId, userId, false);
+          return;
+        }
+      }
+      // Instant direct video delivery with no extra chatter
+      const eps = getEpisodes(hMovie.id, true);
+      if (eps.length > 0 && eps[0].videoFileId) {
+        await callTelegramWithToken(token, "sendVideo", {
+          chat_id: chatId,
+          video: eps[0].videoFileId,
+          supports_streaming: true,
+        }).catch(() => undefined);
+      } else if (hMovie.telegramFileId) {
+        await callTelegramWithToken(token, "sendVideo", {
+          chat_id: chatId,
+          video: hMovie.telegramFileId,
+          supports_streaming: true,
+        }).catch(() => undefined);
+      } else {
+        await sendHiddenItemDetail(token, chatId, hMovie, Boolean(staffCheck));
+      }
+      return;
+    }
+    if (movieShareMatch?.[1]) {
+      const sharedCode = movieShareMatch[1].trim();
+      if (!isPersonalBot && isScopedHiddenCode(sharedCode)) {
+        const staffCheck = resolveEffectiveStaff(userId, isPersonalBot, blueprint);
+        await sendHiddenSectionGate(token, chatId, userId, Boolean(staffCheck || isUserPremium(userId)));
+        return;
+      }
+      await deliverMovieOrEpisodeFlow(token, chatId, userRecord, sharedCode, blueprint?.botUsername);
+      return;
+    }
+    if (userRecord.isBlocked) {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "🚫 Sizning hisobingiz vaqtincha bloklangan.",
+      });
+      return;
+    }
+
+    const staffMember = resolveEffectiveStaff(userId, isPersonalBot, blueprint);
+    const isStaff = Boolean(staffMember);
+    const mKey = modeKey(botKey, userId);
+    const replyCtx = extractReplyContext(update.message);
+
+    // Handle forwarded channel video import if staff has can_import
+    if (
+      update.message.video?.file_id &&
+      update.message.forward_from_chat?.type === "channel" &&
+      hasScopedStaffPermission(userId, "can_import", blueprint)
+    ) {
+      const imp = tryChannelImport({
+        chatId: update.message.forward_from_chat.id,
+        chatUsername: update.message.forward_from_chat.username,
+        video: update.message.video,
+        caption: update.message.caption,
+        actorName: staffMember?.name || "Importer",
+      });
+      if (imp.status === "duplicate") {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Bu video fayli katalogda allaqaçon mavjud. Takroriy import rad etildi.",
+        });
+        return;
+      }
+      if (imp.status === "imported" && imp.movie) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Kanal videosi avtomatik import qilindi!\nKod: <b>${escapeHtml(imp.movie.code)}</b>\nNomi: <b>${escapeHtml(imp.movie.title)}</b>`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+    }
+
+    const imageDoc =
+      update.message.document?.file_id &&
+      update.message.document.mime_type?.toLowerCase().startsWith("image/")
+        ? update.message.document
+        : undefined;
+    const activeModePre = userDialogModes.get(mKey) ?? "idle";
+
+    // Contact / Forward / Shared-User ID resolver in idle or awaiting_id_lookup mode
+    if (
+      (activeModePre === "idle" || activeModePre === "awaiting_id_lookup") &&
+      !update.message.video &&
+      !(update.message.photo && update.message.photo.length > 0) &&
+      (update.message.contact ||
+        update.message.users_shared ||
+        update.message.forward_from ||
+        update.message.forward_origin?.sender_user ||
+        update.message.forward_origin?.sender_user_name ||
+        update.message.forward_origin?.sender_name)
+    ) {
+      if (update.message.contact) {
+        const c = update.message.contact;
+        const fullName = [c.first_name, c.last_name].filter(Boolean).join(" ") || "Kontakt";
+        let resolvedUsername = c.user_id
+          ? findUserByIdOrUsername(String(c.user_id))?.username
+          : undefined;
+        if (!resolvedUsername && c.user_id) {
+          const chatInfo = await callTelegramWithToken<{ username?: string }>(token, "getChat", {
+            chat_id: c.user_id,
+          }).catch(() => null);
+          if (chatInfo?.username) {
+            resolvedUsername = `@${chatInfo.username.replace(/^@/, "")}`;
+          }
+        }
+        const profileMeta = c.user_id
+          ? buildTelegramProfileLink(c.user_id, fullName, resolvedUsername)
+          : null;
+        const unameDisplay = resolvedUsername
+          ? escapeHtml(resolvedUsername.startsWith("@") ? resolvedUsername : `@${resolvedUsername}`)
+          : "<i>Username örnatilmagan</i>";
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "🆔 <b>Kontakt Telegram ma’lumoti</b>",
+            "",
+            `👤 Niki: ${profileMeta ? profileMeta.htmlLink : `<b>${escapeHtml(fullName)}</b>`}`,
+            c.user_id ? `🆔 Telegram ID: <code>${c.user_id}</code>` : "🆔 Telegram ID: <i>Telegram akkauntga ulanmagan</i>",
+            `🔗 Username: ${unameDisplay}`,
+            `📞 Telefon: <code>${escapeHtml(c.phone_number)}</code>`,
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: profileMeta
+            ? { inline_keyboard: [[{ text: "👤 Profilga ötiş", url: profileMeta.url }]] }
+            : buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      if (update.message.users_shared) {
+        const uList = update.message.users_shared.users || [];
+        const idList = update.message.users_shared.user_ids || [];
+        if (uList.length === 1) {
+          const u = uList[0];
+          const card = formatTelegramUserIdCard({
+            id: u.user_id,
+            firstName: u.first_name,
+            lastName: u.last_name,
+            username: u.username,
+            sourceLabel: "Tanlangan foydalanuvçi ID ma’lumoti",
+          });
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: card.text,
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: card.inline_keyboard },
+          });
+          return;
+        }
+        const lines: string[] = ["🆔 <b>Tanlangan foydalanuvçi ma’lumotlari</b>", ""];
+        if (uList.length > 0) {
+          for (const u of uList) {
+            const nm = [u.first_name, u.last_name].filter(Boolean).join(" ") || "Foydalanuvçi";
+            const link = buildTelegramProfileLink(u.user_id, nm, u.username);
+            lines.push(
+              `👤 ${link.htmlLink}${link.cleanUsername ? ` (@${escapeHtml(link.cleanUsername)})` : ""} — ID: <code>${u.user_id}</code>`
+            );
+          }
+        } else {
+          for (const id of idList) {
+            lines.push(`🆔 Telegram ID: <code>${id}</code>`);
+          }
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: lines.join("\n"),
+          parse_mode: "HTML",
+          reply_markup: activeModePre === "awaiting_id_lookup"
+            ? buildIdLookupKeyboard()
+            : buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      const fwdUser = update.message.forward_from || update.message.forward_origin?.sender_user;
+      if (fwdUser) {
+        const card = formatTelegramUserIdCard({
+          id: fwdUser.id,
+          firstName: fwdUser.first_name,
+          username: fwdUser.username,
+          sourceLabel: "Forward qilingan şaxs ID ma’lumoti",
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: card.inline_keyboard },
+        });
+        return;
+      }
+      const hiddenSenderName =
+        update.message.forward_origin?.sender_user_name ||
+        update.message.forward_origin?.sender_name;
+      if (hiddenSenderName) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "🔒 <b>Forward qilingan şaxs maxfiylik sozlamasi sababli ID yopiq</b>",
+            `👤 Ism: <b>${escapeHtml(hiddenSenderName)}</b>`,
+            "",
+            "<i>Aniq ID ni oliş uçun pastdagi <b>«👤 Foydalanuvçi tanlaş (ID)»</b> tugmasi orqali tanlang yoki şaxsdan <code>/myid</code> yuborişini sörang.</i>",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: buildIdLookupKeyboard(),
+        });
+        return;
+      }
+    }
+
+    // Handle photo/image-document messages intelligently:
+    // - payment receipt when userDialogMode === 'awaiting_payment_receipt' | 'awaiting_bot_payment_receipt'
+    // - movie poster upload ONLY when staff is in 'admin_add_movie' or explicitly tags caption as poster / pipe metadata
+    // - otherwise download image & analyze via Multimodal Gemini Vision!
+    if ((update.message.photo && update.message.photo.length > 0) || imageDoc) {
+      const largest = update.message.photo?.length
+        ? update.message.photo[update.message.photo.length - 1]
+        : { file_id: imageDoc!.file_id, file_unique_id: imageDoc!.file_unique_id };
+      const photoCaption = (update.message.caption ?? "").trim();
+      const activeMode = activeModePre;
+      const captionNorm = normalizeUzbekForMatch(photoCaption);
+
+      if (activeMode === "awaiting_payment_receipt") {
+        userDialogModes.set(mKey, "idle");
+        const planId = pendingPaymentPlanId.get(userId) || "vip-30";
+        pendingPaymentPlanId.delete(userId);
+        const plan = getVipPlans().find((p) => p.id === planId) ?? getVipPlans()[0];
+        const payment = createPayment({
+          userId,
+          userName: username ? `${firstName} (@${username})` : firstName,
+          planId: plan.id,
+          planName: plan.name,
+          amountUzs: plan.priceUzs,
+          paymentMethod: "Karta",
+          receiptNote: photoCaption ? `[Çek skrinşoti] ${photoCaption}` : "[Çek skrinşoti yuborildi]",
+          receiptFileId: largest.file_id,
+        });
+        await notifyPaymentReviewers(token, payment, largest.file_id, blueprint);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Tölov çekingiz qabul qilindi (${escapeHtml(payment.id)}) va administratorga tekşiriş uçun yuborildi.\nTarif: <b>${escapeHtml(plan.name)}</b>\nHolat: <b>Kutilmoqda</b>`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+
+      if (activeMode === "awaiting_bot_payment_receipt") {
+        userDialogModes.set(mKey, "idle");
+        const pendingExt = pendingBotExtPayment.get(userId);
+        pendingBotExtPayment.delete(userId);
+        const bot = pendingExt ? getPersonalBots().find((b) => b.id === pendingExt.botId) : undefined;
+        const plan = BOT_EXTENSION_PLANS.find((p) => p.id === pendingExt?.planId) ?? BOT_EXTENSION_PLANS[0];
+        if (!bot) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "⚠️ Shaxsiy bot topilmadi.",
+            reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+          });
+          return;
+        }
+        const payment = createPayment({
+          userId,
+          userName: username ? `${firstName} (@${username})` : firstName,
+          planId: `botext:${bot.id}:${plan.days}`,
+          planName: `🤖 ${bot.botUsername} (${plan.name})`,
+          amountUzs: plan.priceUzs,
+          paymentMethod: "Karta",
+          receiptNote: photoCaption ? `[Bot uzaytiriş çeki] ${photoCaption}` : "[Bot uzaytiriş çeki rasmi]",
+          receiptFileId: largest.file_id,
+        });
+        await notifyPaymentReviewers(token, payment, largest.file_id, blueprint);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Bot muddatini uzaytiriş çeki qabul qilindi (${escapeHtml(payment.id)}) va administratorga tekşiriş uçun yuborildi.\n🤖 Bot: <b>${escapeHtml(bot.botUsername)}</b>\n⏳ Muddat: <b>${escapeHtml(plan.name)}</b>\nHolat: <b>Kutilmoqda</b>`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+
+      if (activeMode === "awaiting_admin_message" || activeMode === "awaiting_user_reply") {
+        userDialogModes.set(mKey, "idle");
+        const preferredStaff = pendingUserReplyStaffId.get(userId);
+        pendingUserReplyStaffId.delete(userId);
+        await deliverUserMessageToStaff({
+          token,
+          userId,
+          firstName,
+          username,
+          text: photoCaption,
+          photoFileId: largest.file_id,
+          preferredStaffId: preferredStaff,
+          isReply: activeMode === "awaiting_user_reply",
+          blueprint,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✅ Rasmli javobingiz administratorga yuborildi!",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+
+      if (activeMode === "admin_message_user" && isStaff) {
+        userDialogModes.set(mKey, "idle");
+        const targetUid = pendingStaffMessageTarget.get(userId);
+        const linkedReqId = pendingStaffRequestId.get(userId);
+        pendingStaffMessageTarget.delete(userId);
+        pendingStaffRequestId.delete(userId);
+        if (!targetUid) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "⚠️ Foydalanuvçi tanlanmagan.",
+          });
+          return;
+        }
+        const res = await deliverStaffMessageToUser({
+          token,
+          staffId: userId,
+          targetUserId: targetUid,
+          text: photoCaption,
+          photoFileId: largest.file_id,
+        });
+        if (res.delivered && linkedReqId) {
+          updateMovieRequestStatus(linkedReqId, "fulfilled");
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: res.delivered
+            ? `✅ Rasmli xabar <code>${targetUid}</code> foydalanuvçisiga yuborildi.`
+            : `❌ Xabar yuborib bölmadi: ${escapeHtml(res.error || "Foydalanuvçi botni bloklagan")}`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+
+      // Direct Telegram swipe-reply with photo to a support thread
+      if (activeMode === "idle" && update.message.reply_to_message?.message_id) {
+        const route = findSupportRouteByMessage(chatId, update.message.reply_to_message.message_id);
+        if (route && route.direction === "staff_to_user") {
+          await deliverUserMessageToStaff({
+            token,
+            userId,
+            firstName,
+            username,
+            text: photoCaption,
+            photoFileId: largest.file_id,
+            preferredStaffId: route.staffUserId,
+            isReply: true,
+            blueprint,
+          });
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "✅ Rasmli javobingiz administratorga yuborildi!",
+          });
+          return;
+        }
+        if (route && route.direction === "user_to_staff" && isStaff) {
+          const res = await deliverStaffMessageToUser({
+            token,
+            staffId: userId,
+            targetUserId: route.userId,
+            text: photoCaption,
+            photoFileId: largest.file_id,
+          });
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: res.delivered
+              ? `✅ Rasmli javobingiz <code>${route.userId}</code> ga yuborildi.`
+              : `❌ Yuborib bölmadi: ${escapeHtml(res.error || "Xato")}`,
+            parse_mode: "HTML",
+          });
+          return;
+        }
+      }
+
+      // Handle staff uploading a poster photo for a regular catalog movie
+      if (
+        activeMode === "admin_movie_poster" &&
+        hasScopedStaffPermission(userId, "can_movies", blueprint)
+      ) {
+        const targetMovieId = pendingMoviePosterTarget.get(userId);
+        pendingMoviePosterTarget.delete(userId);
+        userDialogModes.set(mKey, "idle");
+        if (targetMovieId && setMoviePosterFileId(targetMovieId, largest.file_id)) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "✅ Film posteri (rasmi) yangilandi!",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "✏️ Filmga qaytiş", callback_data: `adm_edit:${targetMovieId}` }],
+              ],
+            },
+          });
+          return;
+        }
+      }
+
+      // Handle staff uploading a crisp HD poster photo for a /maxfiy item
+      if (
+        !isPersonalBot &&
+        activeMode === "admin_hidden_poster" &&
+        hasScopedStaffPermission(userId, "can_movies", blueprint)
+      ) {
+        const targetMovieId = pendingHiddenPosterMovieId.get(userId);
+        pendingHiddenPosterMovieId.delete(userId);
+        userDialogModes.set(mKey, "idle");
+        if (targetMovieId && setMoviePosterFileId(targetMovieId, largest.file_id)) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "✅ Maxfiy kontent rasmi (poster) yangilandi! Endi veb-katalogda va botda tiniq körinadi.",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "🎬 Kontentni oçiş", callback_data: `hidden:item:${targetMovieId}` }],
+              ],
+            },
+          });
+          return;
+        }
+      }
+
+      // Broadcast photo capture when admin is drafting a broadcast
+      if (
+        (activeMode === "admin_broadcast") &&
+        hasScopedStaffPermission(userId, "can_broadcast", blueprint)
+      ) {
+        const draft = pendingBroadcastDraft.get(userId);
+        if (draft) {
+          draft.messageType = "photo";
+          draft.fileId = largest.file_id;
+          draft.message = photoCaption || draft.title || "CINEROVA yangiligi";
+          pendingBroadcastDraft.set(userId, draft);
+          userDialogModes.set(mKey, "idle");
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "🖼 Rasm qabul qilindi! Xabar yuborişga tayyor.\n\nPastdagi tugma orqali xabar ostiga inlayn tugma qöşişingiz yoki darhol yuborişingiz mumkin:",
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "🔗 Inlayn tugma qöşiş", callback_data: "adm:bc_add_btn" }],
+                [{ text: "🚀 Hozir yuboriş", callback_data: "adm:bc_send" }],
+                [{ text: "❌ Bekor qiliş", callback_data: "adm:home" }],
+              ],
+            },
+          });
+          return;
+        }
+      }
+
+      if (
+        !isPersonalBot &&
+        activeMode === "admin_hidden_upload" &&
+        hasScopedStaffPermission(userId, "can_movies", blueprint)
+      ) {
+        pendingAdminPosterFileId.set(userId, largest.file_id);
+        userDialogModes.set(mKey, "admin_hidden_upload");
+        const target = pendingHiddenUploadTarget.get(userId);
+        const hiddenCat = target?.categoryId
+          ? getHiddenCategories().find((c) => c.id === target.categoryId)
+          : getHiddenCategories()[0];
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🖼 Maxfiy kontent plakati biriktirildi!${hiddenCat ? ` (Bölim: <b>${escapeHtml(hiddenCat.name)}</b>)` : ""}\n\nEndi şu rasm bilan saqlanadigan video faylni yuboring.`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "✅ Yakunlaş", callback_data: "hidden:upload_done" }]],
+          },
+        });
+        return;
+      }
+
+      const isExplicitPoster =
+        hasScopedStaffPermission(userId, "can_movies", blueprint) &&
+        (activeMode === "admin_add_movie" ||
+          (/^(?:poster|plakat|afisha|afişa)\s*[:=-]/i.test(captionNorm) &&
+            !/(ochir|olib tashla|tahrir|ozgartir|nima bol|tushun)/i.test(captionNorm)) ||
+          (photoCaption.includes("|") &&
+            !/(ochir|olib tashla|sahifa|menyu|tugma|banner)/i.test(captionNorm)));
+
+      if (isExplicitPoster && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        pendingAdminPosterFileId.set(userId, largest.file_id);
+        userDialogModes.set(mKey, "admin_add_movie");
+        const chosenCatId = pendingAdminCategoryId.get(userId);
+        const chosenCat = chosenCatId ? getCategories().find((c) => c.id === chosenCatId) : undefined;
+        if (chosenCat) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `🖼 Plakat biriktirildi! (Bölim: <b>${escapeHtml(chosenCat.name)}</b>)\n\nEndi video fayl (1 ta yoki köp) yoxud film nomini yuboring:`,
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: "📂 Bölimni almaştiriş", callback_data: "adm:add_movie" },
+                  { text: "✅ Yakunlaş", callback_data: "adm:add_done" },
+                ],
+              ],
+            },
+          });
+        } else {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "🖼 Plakat rasmi biriktirildi! Endi film joylanadigan bölimni tanlang:",
+            parse_mode: "HTML",
+            reply_markup: buildAdminCategoryPickerMarkup(),
+          });
+        }
+        return;
+      }
+
+      const imgData = await downloadTelegramFileAsBase64(token, largest.file_id);
+      if (!imgData) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Rasmni yuklab olişda muammo yuz berdi. Iltimos, qayta urinib köring.",
+        });
+        return;
+      }
+
+      const aiRes = await withTypingIndicator(token, chatId, () =>
+        runUnifiedAiTurn({
+          userId,
+          userName: username ? `${firstName} (@${username})` : firstName,
+          message:
+            photoCaption ||
+            (isStaff
+              ? "Uşbu rasm/skrinşotda nima körsatilganini tahlil qiling va kerakli amalni bajaring."
+              : "Uşbu rasmdagi kino qaysi film ekanini katalogdan topib bering."),
+          forceSozlashMode: activeMode === "sozlash_ai",
+          openChatMode: activeMode === "ai_chat",
+          replyTo: replyCtx,
+          currentMenu: describeCurrentNavMenu(botKey, userId, activeMode),
+          imageBase64: imgData.base64,
+          imageMimeType: imgData.mimeType,
+          isPersonalBot,
+          personalBotId: blueprint?.id,
+        })
+      );
+      if (aiRes.sozlashActive) {
+        userDialogModes.set(mKey, "sozlash_ai");
+      }
+      await sendAiResponseToTelegram(token, chatId, aiRes);
+      return;
+    }
+
+    // Support thread video forwarding / direct video replies
+    if (update.message.video?.file_id) {
+      const vidMode = userDialogModes.get(mKey) ?? "idle";
+      const vidCaption = update.message.caption?.trim() ?? "";
+      if (vidMode === "awaiting_admin_message" || vidMode === "awaiting_user_reply") {
+        userDialogModes.set(mKey, "idle");
+        const preferredStaff = pendingUserReplyStaffId.get(userId);
+        pendingUserReplyStaffId.delete(userId);
+        await deliverUserMessageToStaff({
+          token,
+          userId,
+          firstName,
+          username,
+          text: vidCaption,
+          videoFileId: update.message.video.file_id,
+          preferredStaffId: preferredStaff,
+          isReply: vidMode === "awaiting_user_reply",
+          blueprint,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✅ Video javobingiz administratorga yuborildi!",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      if (vidMode === "admin_message_user" && isStaff) {
+        userDialogModes.set(mKey, "idle");
+        const targetUid = pendingStaffMessageTarget.get(userId);
+        const linkedReqId = pendingStaffRequestId.get(userId);
+        pendingStaffMessageTarget.delete(userId);
+        pendingStaffRequestId.delete(userId);
+        if (targetUid) {
+          const res = await deliverStaffMessageToUser({
+            token,
+            staffId: userId,
+            targetUserId: targetUid,
+            text: vidCaption,
+            videoFileId: update.message.video.file_id,
+          });
+          if (res.delivered && linkedReqId) {
+            updateMovieRequestStatus(linkedReqId, "fulfilled");
+          }
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: res.delivered
+              ? `✅ Video xabar <code>${targetUid}</code> foydalanuvçisiga yuborildi.`
+              : `❌ Yuborib bölmadi: ${escapeHtml(res.error || "Xato")}`,
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+          });
+          return;
+        }
+      }
+      if (vidMode === "idle" && update.message.reply_to_message?.message_id) {
+        const route = findSupportRouteByMessage(chatId, update.message.reply_to_message.message_id);
+        if (route && route.direction === "staff_to_user") {
+          await deliverUserMessageToStaff({
+            token,
+            userId,
+            firstName,
+            username,
+            text: vidCaption,
+            videoFileId: update.message.video.file_id,
+            preferredStaffId: route.staffUserId,
+            isReply: true,
+            blueprint,
+          });
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "✅ Video javobingiz administratorga yuborildi!",
+          });
+          return;
+        }
+        if (route && route.direction === "user_to_staff" && isStaff) {
+          const res = await deliverStaffMessageToUser({
+            token,
+            staffId: userId,
+            targetUserId: route.userId,
+            text: vidCaption,
+            videoFileId: update.message.video.file_id,
+          });
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: res.delivered
+              ? `✅ Video javobingiz <code>${route.userId}</code> ga yuborildi.`
+              : `❌ Yuborib bölmadi: ${escapeHtml(res.error || "Xato")}`,
+            parse_mode: "HTML",
+          });
+          return;
+        }
+      }
+    }
+
+    // Handle broadcast video capture when admin is drafting broadcast
+    if (
+      update.message.video?.file_id &&
+      (userDialogModes.get(mKey) ?? "idle") === "admin_broadcast" &&
+      hasScopedStaffPermission(userId, "can_broadcast", blueprint)
+    ) {
+      const draft = pendingBroadcastDraft.get(userId);
+      if (draft) {
+        draft.messageType = "video";
+        draft.fileId = update.message.video.file_id;
+        draft.message = update.message.caption?.trim() || draft.title || "CINEROVA videosi";
+        pendingBroadcastDraft.set(userId, draft);
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🎥 Video qabul qilindi! Xabar yuborişga tayyor.\n\nPastdagi tugma orqali xabar ostiga inlayn tugma qöşişingiz yoki darhol yuborişingiz mumkin:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "🔗 Inlayn tugma qöşiş", callback_data: "adm:bc_add_btn" }],
+              [{ text: "🚀 Hozir yuboriş", callback_data: "adm:bc_send" }],
+              [{ text: "❌ Bekor qiliş", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
+      }
+    }
+
+    // Handle in-section /maxfiy video upload (main bot + staff ONLY)
+    if (
+      !isPersonalBot &&
+      update.message.video?.file_id &&
+      (userDialogModes.get(mKey) ?? "idle") === "admin_hidden_upload" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const target = pendingHiddenUploadTarget.get(userId);
+      const hiddenCats = getHiddenCategories();
+      const targetCatId = target?.categoryId || hiddenCats[0]?.id;
+      const targetHiddenCat = targetCatId
+        ? hiddenCats.find((c) => c.id === targetCatId)
+        : undefined;
+      if (!targetCatId || !targetHiddenCat) {
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Avval yaşirin bölim yarating (Katalog vositalari → Tugmalar boşqaruvi).",
+        });
+        return;
+      }
+      const rawCap =
+        update.message.caption?.trim() ||
+        (update.message.video.file_name || "Maxfiy video").replace(/\.[^.]+$/, "");
+      const explicitPosterId = pendingAdminPosterFileId.get(userId);
+      const vidThumbId =
+        explicitPosterId ||
+        update.message.video.thumbnail?.file_id ||
+        update.message.video.thumb?.file_id;
+      if (explicitPosterId) {
+        pendingAdminPosterFileId.delete(userId);
+      }
+      const saved = smartUpsertMovieOrPart({
+        rawTitleOrCaption: rawCap,
+        parentMovieId: target?.parentMovieId,
+        categoryId: targetCatId,
+        forceCategoryId: targetCatId,
+        isHiddenSection: true,
+        posterFileId: vidThumbId,
+        durationMin: Math.round((update.message.video.duration ?? 600) / 60) || 10,
+        telegramFileId: update.message.video.file_id,
+        fileUniqueId: update.message.video.file_unique_id,
+        fileName: update.message.video.file_name,
+        caption: update.message.caption,
+        addedById: userId,
+        actorName: staffMember?.name || "Admin",
+      });
+      if (vidThumbId && !saved.movie.posterFileId) {
+        setMoviePosterFileId(saved.movie.id, vidThumbId);
+        saved.movie.posterFileId = vidThumbId;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `✅ Maxfiy bölimda saqlandi: <b>${escapeHtml(saved.movie.title)}</b> (<code>${escapeHtml(saved.movie.code)}</code>)`,
+          saved.episode ? `📺 Qism: <b>${saved.episode.season}-fasl ${saved.episode.episodeNumber}-qism</b>` : "",
+          `🖼 Rasm: <b>${saved.movie.posterFileId ? "✅ Biriktirildi" : "Avto muqova"}</b> · 🎞 Video: <b>✅ Saqlandi</b>`,
+          "<i>Yana rasm/video yuborishingiz yoki «✅ Yakunlaş» tugmasini bosishingiz mumkin.</i>",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🎬 Kontentni oçiş", callback_data: `hidden:item:${saved.movie.id}` }],
+            [{ text: "✅ Yakunlaş", callback_data: "hidden:upload_done" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    // Handle missing-slot episode insertion (e.g. adding 3-qism to an existing movie days later)
+    // Handle replacing an existing movie's video while preserving its code
+    if (
+      update.message.video?.file_id &&
+      (userDialogModes.get(mKey) ?? "idle") === "admin_movie_replace_video" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const targetId = pendingMovieReplaceTarget.get(userId);
+      pendingMovieReplaceTarget.delete(userId);
+      userDialogModes.set(mKey, "idle");
+      if (targetId) {
+        const updated = replaceMovieVideo({
+          movieId: targetId,
+          telegramFileId: update.message.video.file_id,
+          fileUniqueId: update.message.video.file_unique_id,
+          fileName: update.message.video.file_name,
+          actorName: staffMember?.name || "Admin",
+        });
+        if (updated) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `✅ <b>${escapeHtml(updated.title)}</b> (Kod: ${escapeHtml(updated.code)}) videosi muvaffaqiyatli almaştirildi!`,
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "✏️ Filmga qaytiş", callback_data: `adm_edit:${updated.id}` }],
+              ],
+            },
+          });
+          return;
+        }
+      }
+    }
+
+    if (
+      update.message.video?.file_id &&
+      (userDialogModes.get(mKey) ?? "idle") === "admin_insert_slot_ep" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const slot = pendingSlotTarget.get(userId);
+      if (slot) {
+        const hint = parseEpisodeHint(
+          update.message.caption || update.message.video.file_name,
+          slot.episodeNumber || 1,
+          slot.season
+        );
+        const epNum = slot.episodeNumber || hint.episodeNumber;
+        const sNum = slot.season || hint.season;
+        const res = smartUpsertMovieOrPart({
+          rawTitleOrCaption: update.message.caption || `${epNum}-qism`,
+          parentMovieId: slot.movieId,
+          targetSeason: sNum,
+          targetEpisodeNumber: epNum,
+          durationMin: Math.round((update.message.video.duration ?? 2700) / 60) || 45,
+          telegramFileId: update.message.video.file_id,
+          fileUniqueId: update.message.video.file_unique_id,
+          fileName: update.message.video.file_name,
+          caption: update.message.caption,
+          addedById: userId,
+          actorName: staffMember?.name || "Admin",
+        });
+        pendingSlotTarget.delete(userId);
+        userDialogModes.set(mKey, "idle");
+        const gaps = analyzeSeriesGaps(res.movie.id);
+        const presentText = gaps.seasons.map((s) => `${s.seasonNumber}-fasl: [${s.presentRanges}]`).join(", ");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ <b>${sNum}-fasl ${epNum}-qism</b> öz örniga joylandi!\n🎬 Film: <b>${escapeHtml(res.movie.title)}</b> (${escapeHtml(res.movie.code)})\n📊 Tartib: ${escapeHtml(presentText)}`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "📺 Qismlarni köriş", callback_data: `series:${res.movie.id}` }],
+              [{ text: "✏️ Filmga qaytiş", callback_data: `adm_edit:${res.movie.id}` }],
+            ],
+          },
+        });
+        return;
+      }
+    }
+
+    // Handle batch multi-episode upload queue for staff (works for ANY movie, up to 200 items)
+    if (
+      update.message.video?.file_id &&
+      (userDialogModes.get(mKey) ?? "idle") === "admin_batch_episodes" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const targetSeriesId = pendingBatchSeriesId.get(userId);
+      if (targetSeriesId) {
+        const list = pendingBatchEpisodeItems.get(userId) ?? [];
+        const existingMax = getEpisodes(targetSeriesId, true)
+          .filter((e) => e.season === 1)
+          .reduce((mx, e) => Math.max(mx, e.episodeNumber), 0);
+        const hint = parseEpisodeHint(
+          update.message.caption || update.message.video.file_name,
+          existingMax + list.length + 1,
+          1
+        );
+        list.push({
+          season: hint.season,
+          episodeNumber: hint.episodeNumber,
+          title: `${hint.episodeNumber}-qism`,
+          videoFileId: update.message.video.file_id,
+          fileUniqueId: update.message.video.file_unique_id,
+          fileName: update.message.video.file_name,
+          caption: update.message.caption,
+          durationMin: Math.round((update.message.video.duration ?? 2700) / 60) || 45,
+        });
+        pendingBatchEpisodeItems.set(userId, list);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `📥 Navbatga qöşildi (<b>${list.length} ta video</b>): ${hint.season}-fasl <b>${hint.episodeNumber}-qism</b>.\nYana video yuboring (9, 10, 20, 100+ ta) yoki saqlaş tugmasini bosing:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: `✅ ${list.length} ta qismni saqlaş`, callback_data: "adm:batch_commit" }],
+              [{ text: "❌ Bekor qiliş", callback_data: "adm:batch_cancel" }],
+            ],
+          },
+        });
+        return;
+      }
+    }
+
+    // Handle bulk DISTINCT movies queue (1, 9, 10, 20, 100+ separate movies)
+    if (
+      update.message.video?.file_id &&
+      (userDialogModes.get(mKey) ?? "idle") === "admin_bulk_movies" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      if (update.message.video.file_unique_id) {
+        const dup = findContentByFileUniqueId(update.message.video.file_unique_id);
+        if (dup) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `⚠️ Bu video katalogda allaqachon mavjud: <b>${escapeHtml(dup.movie.code)} · ${escapeHtml(dup.movie.title)}</b>${dup.episode ? ` (${dup.episode.episodeNumber}-qism)` : ""}. Ötkazib yuborildi.`,
+            parse_mode: "HTML",
+          });
+          return;
+        }
+      }
+      const queue = pendingAdminVideoQueue.get(userId) ?? [];
+      queue.push({
+        fileId: update.message.video.file_id,
+        fileUniqueId: update.message.video.file_unique_id,
+        duration: update.message.video.duration,
+        fileName: update.message.video.file_name,
+        caption: update.message.caption?.trim(),
+      });
+      pendingAdminVideoQueue.set(userId, queue);
+      const parsedCap = update.message.caption
+        ? parseStructuredMovieCaption(update.message.caption)
+        : undefined;
+      const previewName =
+        parsedCap?.title ||
+        update.message.video.file_name?.replace(/\.[^.]+$/, "") ||
+        `Video ${queue.length}`;
+      const qText = `📦 Navbatda <b>${queue.length} ta video</b> (Sönggisi: <i>${escapeHtml(previewName)}</i>)\n\nYana videolar yuboring yoki hammasini saqlang:`;
+      const qMarkup = {
+        inline_keyboard: [
+          [{ text: `✅ ${queue.length} tasini alohida kino qilib saqlaş`, callback_data: "adm:q_as_movies" }],
+          [{ text: `📺 ${queue.length} tasini bitta kinoga qism qilib saqlaş`, callback_data: "adm:q_as_series" }],
+          [{ text: "🗑 Navbatni tozalaş", callback_data: "adm:q_clear" }],
+        ],
+      };
+      const prevQ = pendingQueueBatchMsg.get(chatId);
+      if (prevQ && Date.now() - prevQ.updatedAt < 5 * 60_000) {
+        try {
+          await callTelegramWithToken(token, "editMessageText", {
+            chat_id: chatId,
+            message_id: prevQ.messageId,
+            text: qText,
+            parse_mode: "HTML",
+            reply_markup: qMarkup,
+          });
+          pendingQueueBatchMsg.set(chatId, { messageId: prevQ.messageId, updatedAt: Date.now() });
+          return;
+        } catch {
+          // Fallback to new message
+        }
+      }
+      const sentQ = await callTelegramWithToken<{ message_id: number }>(token, "sendMessage", {
+        chat_id: chatId,
+        text: qText,
+        parse_mode: "HTML",
+        reply_markup: qMarkup,
+      });
+      if (sentQ?.message_id) {
+        pendingQueueBatchMsg.set(chatId, { messageId: sentQ.message_id, updatedAt: Date.now() });
+      }
+      return;
+    }
+
+    // Handle video upload from authorized staff (single, smart caption, or multi-video queue)
+    if (update.message.video?.file_id && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      if (update.message.video.file_unique_id) {
+        const dup = findContentByFileUniqueId(update.message.video.file_unique_id);
+        if (dup) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `⚠️ Bu video fayli katalogda allaqachon mavjud:\n🎬 <b>${escapeHtml(dup.movie.code)} · ${escapeHtml(dup.movie.title)}</b>${dup.episode ? ` (${dup.episode.season}-fasl ${dup.episode.episodeNumber}-qism)` : ""}`,
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: `👁 Kartani köriş (${dup.movie.code})`, callback_data: `movie:${dup.movie.code}` }],
+                [{ text: "✏️ Tahrirlaş", callback_data: `adm_edit:${dup.movie.id}` }],
+              ],
+            },
+          });
+          return;
+        }
+      }
+
+      const caption = (update.message.caption ?? "").trim();
+      const chosenCatId = pendingAdminCategoryId.get(userId);
+      const videoFileName = update.message.video.file_name;
+      const videoThumbId =
+        update.message.video.thumbnail?.file_id || update.message.video.thumb?.file_id;
+      const activePosterId = pendingAdminPosterFileId.get(userId);
+      const curMode = userDialogModes.get(mKey) ?? "idle";
+      const hasStructuredOrAutoSave =
+        Boolean(caption) &&
+        (chosenCatId === "auto" ||
+          Boolean(chosenCatId) ||
+          caption.includes("|") ||
+          /(?:nomi|janr|yil|qism|fasl)\s*[:=-]/i.test(caption) ||
+          curMode === "admin_add_movie");
+
+      // If video uploaded WITH caption (or pipe/structured metadata), AI classifies & saves immediately!
+      if (caption && hasStructuredOrAutoSave) {
+        let catId = chosenCatId || "auto";
+        let rawTitle = caption;
+        let genre = "";
+        let year: number | undefined;
+        let accessTier: "free" | "vip" = "free";
+        let desc = "";
+
+        if (caption.includes("|")) {
+          const parts = caption.split("|").map((p) => p.trim());
+          rawTitle = parts[0] || caption;
+          if (parts[1] && getCategories().some((c) => c.id === parts[1].toLowerCase())) {
+            catId = parts[1].toLowerCase();
+          }
+          if (parts[2]) genre = parts[2];
+          if (parts[3] && Number(parts[3])) year = Number(parts[3]);
+          if (parts[4]?.toLowerCase() === "vip") accessTier = "vip";
+          if (parts[5]) desc = parts[5];
+        }
+
+        let imgBase64: string | undefined;
+        let imgMime: string | undefined;
+        const visualFileId = activePosterId || videoThumbId;
+        if (visualFileId && (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)) {
+          const dl = await downloadTelegramFileAsBase64(token, visualFileId).catch(() => null);
+          if (dl) {
+            imgBase64 = dl.base64;
+            imgMime = dl.mimeType;
+          }
+        }
+
+        const aiClass = await withTypingIndicator(token, chatId, () =>
+          classifyAndNormalizeUploadedMedia({
+            rawTitleOrCaption: rawTitle,
+            fileName: videoFileName,
+            requestedCategoryId: catId,
+            imageBase64: imgBase64,
+            imageMimeType: imgMime,
+            enableWebSearch: true,
+          })
+        );
+
+        const epHintForSave =
+          aiClass.hasExplicitPart && aiClass.episodeNumber
+            ? ` ${aiClass.season && aiClass.season > 1 ? `${aiClass.season}-fasl ` : ""}${aiClass.episodeNumber}-qism`
+            : "";
+
+        const result = smartUpsertMovieOrPart({
+          rawTitleOrCaption: `${aiClass.canonicalTitle}${epHintForSave}`,
+          categoryId: catId === "auto" ? aiClass.categoryId : catId,
+          forceCategoryId: catId === "auto" ? aiClass.categoryId : undefined,
+          originalTitle: aiClass.originalTitle,
+          genre: genre || aiClass.genre || "Drama",
+          year: year || aiClass.year,
+          accessTier,
+          description: desc || aiClass.description || undefined,
+          durationMin: Math.round((update.message.video.duration ?? 5400) / 60) || 90,
+          posterFileId: activePosterId,
+          telegramFileId: update.message.video.file_id,
+          fileUniqueId: update.message.video.file_unique_id,
+          fileName: update.message.video.file_name,
+          caption,
+          addedById: userId,
+          actorName: staffMember?.name || "Admin",
+          deferAutoPromoteAbove10: true,
+          aiDetectedSeries: aiClass.isLikelySeries || aiClass.mediaKind === "serial",
+          seriesConfidence: aiClass.confidence,
+        });
+
+        pendingAdminVideo.delete(userId);
+        pendingAdminPosterFileId.delete(userId);
+        userDialogModes.set(mKey, "admin_add_movie");
+        await sendMovieSaveResultWithSerialGuard({
+          token,
+          chatId,
+          result,
+          rawInputTitle: rawTitle,
+          aiMeta: aiClass,
+        });
+        return;
+      }
+
+      // Accumulate in queue if admin sends captionless videos (1, 10, 50, 200+ unlimited)
+      const vidItem: PendingAdminVideoItem = {
+        fileId: update.message.video.file_id,
+        fileUniqueId: update.message.video.file_unique_id,
+        duration: update.message.video.duration,
+        fileName: update.message.video.file_name,
+        caption,
+        thumbnailFileId: videoThumbId,
+      };
+      pendingAdminVideo.set(userId, vidItem);
+      const qList = pendingAdminVideoQueue.get(userId) ?? [];
+      qList.push(vidItem);
+      pendingAdminVideoQueue.set(userId, qList);
+      userDialogModes.set(mKey, "admin_add_movie");
+
+      if (qList.length > 1) {
+        const qText = `🎥 Navbatda <b>${qList.length} ta video</b> yiğildi!\n\nUmumiy nomini yozib yuboring (masalan: <i>Aleks</i> yoki <i>Qasoskorlar</i>) — AI nomini töğirlab, bölim va qismlarga avtomatik joylaydi — yoxud pastdan tanlang:`;
+        const qMarkup = {
+          inline_keyboard: [
+            [{ text: `🤖 ${qList.length} tasini AI bilan saralab saqlaş`, callback_data: "adm:q_as_smart" }],
+            [{ text: `📺 ${qList.length} tasini bitta kinoga qism qilib saqlaş`, callback_data: "adm:q_as_series" }],
+            [{ text: `📦 ${qList.length} tasini alohida saqlaş`, callback_data: "adm:q_as_movies" }],
+            [
+              { text: "🗑 Tozalaş", callback_data: "adm:q_clear" },
+              { text: "✅ Yakunlaş", callback_data: "adm:add_done" },
+            ],
+          ],
+        };
+        const prevQ = pendingQueueBatchMsg.get(chatId);
+        if (prevQ && Date.now() - prevQ.updatedAt < 5 * 60_000) {
+          try {
+            await callTelegramWithToken(token, "editMessageText", {
+              chat_id: chatId,
+              message_id: prevQ.messageId,
+              text: qText,
+              parse_mode: "HTML",
+              reply_markup: qMarkup,
+            });
+            pendingQueueBatchMsg.set(chatId, { messageId: prevQ.messageId, updatedAt: Date.now() });
+            return;
+          } catch {
+            // Fallback to new message
+          }
+        }
+        const sentQ = await callTelegramWithToken<{ message_id: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: qText,
+          parse_mode: "HTML",
+          reply_markup: qMarkup,
+        });
+        if (sentQ?.message_id) {
+          pendingQueueBatchMsg.set(chatId, { messageId: sentQ.message_id, updatedAt: Date.now() });
+        }
+        return;
+      }
+
+      const activeLabel =
+        !chosenCatId || chosenCatId === "auto"
+          ? "🤖 Avtomatik AI saralaş"
+          : getCategories().find((c) => c.id === chosenCatId)?.name || chosenCatId;
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🎥 Video qabul qilindi! (Rejim: <b>${escapeHtml(activeLabel)}</b>)\n\nEndi film yoki qism nomini yozib yuboring (masalan: <i>Qasoskorlar</i> yoki <i>Aleks 1-qism</i>), yoxud ketma-ket yana istalgança video tashlayvering:`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "📂 Bölimni almaştiriş", callback_data: "adm:add_movie" },
+              { text: "✅ Yakunlaş", callback_data: "adm:add_done" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (!textRaw) {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "Iltimos, kino kodini (masalan: 101) yoki film nomini matn ko‘rinishida yuboring.",
+      });
+      return;
+    }
+
+    if (startMatch) {
+      userDialogModes.set(mKey, "idle");
+      clearUserNavStack(mKey);
+      setSozlashSessionActive(userId, false);
+      pendingAdminCategoryId.delete(userId);
+      pendingAdminVideo.delete(userId);
+      pendingAdminVideoQueue.delete(userId);
+      pendingAdminPosterFileId.delete(userId);
+      pendingSlotTarget.delete(userId);
+      pendingBroadcastDraft.delete(userId);
+      pendingVipTargetUser.delete(userId);
+      pendingSwapTargetAdmin.delete(userId);
+      pendingPlanEditId.delete(userId);
+      pendingPlanCreateTier.delete(userId);
+      const behaviors = getBotBehaviors();
+      if (behaviors.skipWelcomeBanner) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text:
+            behaviors.mainMenuHeader ||
+            "🎬 <b>CINEROVA Asosiy Menyusi</b>\nQuyidagi bölimlardan birini tanlang yoki töğridan-töğri kino kodi yuboring:",
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+      } else {
+        await sendWelcomeBanner(token, chatId, blueprint);
+      }
+      return;
+    }
+
+    if (/^\/myid(?:@\w+)?$/i.test(textRaw)) {
+      const card = formatTelegramUserIdCard({
+        id: userId,
+        firstName,
+        username,
+        sourceLabel: "Sizning Telegram ID ma’lumotingiz",
+      });
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: card.text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: card.inline_keyboard },
+      });
+      return;
+    }
+
+    const idCmdMatch = textRaw.match(/^\/id(?:@\w+)?(?:\s+(.+))?$/i);
+    if (idCmdMatch) {
+      const arg = (idCmdMatch[1] || "").trim();
+      if (!arg) {
+        userDialogModes.set(mKey, "awaiting_id_lookup");
+        await sendIdLookupPrompt(token, chatId);
+        return;
+      }
+      // Inline lookup: /id @username | /id https://t.me/username | /id 123456
+      const cleanArg = arg
+        .replace(/^https?:\/\/(?:t\.me|telegram\.me)\//i, "")
+        .replace(/^t\.me\//i, "")
+        .split(/[?/]/)[0]
+        .trim();
+      const dbMatch = findUserByIdOrUsername(cleanArg);
+      if (dbMatch && dbMatch.foundInDb) {
+        const card = formatTelegramUserIdCard({
+          id: dbMatch.id,
+          firstName: dbMatch.name,
+          username: dbMatch.username,
+          sourceLabel: "Topilgan Telegram ID ma’lumoti",
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: card.inline_keyboard },
+        });
+        return;
+      }
+      const chatTarget = /^-?\d+$/.test(cleanArg)
+        ? Number(cleanArg)
+        : `@${cleanArg.replace(/^@/, "")}`;
+      const chatInfo = await callTelegramWithToken<{
+        id: number;
+        first_name?: string;
+        last_name?: string;
+        title?: string;
+        username?: string;
+        type?: string;
+      }>(token, "getChat", { chat_id: chatTarget }).catch(() => null);
+      if (chatInfo?.id) {
+        const card = formatTelegramUserIdCard({
+          id: chatInfo.id,
+          firstName: chatInfo.first_name || chatInfo.title || cleanArg,
+          lastName: chatInfo.last_name,
+          username: chatInfo.username,
+          sourceLabel: "Telegram ID ma’lumoti",
+          typeLabel: chatInfo.type,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: card.inline_keyboard },
+        });
+        return;
+      }
+      userDialogModes.set(mKey, "awaiting_id_lookup");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `⚠️ <code>${escapeHtml(arg)}</code> Telegram Bot API orqali topilmadi.`,
+          "<i>Telegram begona şaxsiy profillarni @username orqali oçiq bermaydi. Aniq ID ni biliş uçun pastdagi <b>«👤 Foydalanuvçi tanlaş (ID)»</b> tugmasi orqali tanlang yoki o‘sha odamdan xabar forward qiling!</i>",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: buildIdLookupKeyboard(),
+      });
+      return;
+    }
+
+    // Hidden /jadval command protected by staff permissions
+    if (/^\/jadval(?:@\w+)?$/i.test(textRaw)) {
+      if (!isStaff) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Kino kodlari jadvali faqat vakolatli xodimlar (Owner, Admin) uçun oçiq.",
+        });
+        return;
+      }
+      await sendMovieCodesTable(token, chatId, staffMember?.role || "admin");
+      return;
+    }
+
+    // /buyruqlar command — Public commands table (excludes all Founder commands)
+    if (/^\/(?:buyruqlar|commands)(?:@\w+)?$/i.test(textRaw)) {
+      await sendPublicCommandsTable(token, chatId, isStaff);
+      return;
+    }
+
+    // /maxfiy command — MAIN BOT ONLY, ALWAYS confirms before entry (states limits clearly)
+    if (/^\/maxfiy(?:@\w+)?$/i.test(textRaw)) {
+      if (isPersonalBot) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Bu buyruq uşbu botda mavjud emas.",
+        });
+        return;
+      }
+      userDialogModes.set(mKey, "idle");
+      const hasUnlimited = Boolean(isStaff || isUserPremium(userId));
+      await sendHiddenSectionGate(token, chatId, userId, hasUnlimited);
+      return;
+    }
+
+    // /konkurs command — MAIN BOT ONLY (gated behind mandatory sponsor channels)
+    if (/^\/(?:konkurs|contest|tanlov)(?:@\w+)?$/i.test(textRaw)) {
+      if (isPersonalBot) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Bu buyruq uşbu botda mavjud emas.",
+        });
+        return;
+      }
+      userDialogModes.set(mKey, "idle");
+      const activeChannels = getChannels().filter((c) => c.isActive);
+      if (activeChannels.length > 0) {
+        const missing = await checkUserSubscriptions(token, userId, activeChannels);
+        if (missing.length > 0) {
+          await sendSubscriptionGate(token, chatId, missing, "konkurs");
+          return;
+        }
+        await maybePromotePendingContestReferral(token, userId, firstName, username);
+      }
+      await sendContestUserView(token, chatId, userId, blueprint);
+      return;
+    }
+
+    const normTextRaw = normalizeUzbekForMatch(textRaw);
+
+    if (
+      /^\/admin(?:@\w+)?$/i.test(textRaw) ||
+      normTextRaw === normalizeUzbekForMatch("🛡 Boshqaruv paneli")
+    ) {
+      userDialogModes.set(mKey, "idle");
+      setSozlashSessionActive(userId, false);
+      pendingAdminCategoryId.delete(userId);
+      pendingAdminVideo.delete(userId);
+      pendingAdminVideoQueue.delete(userId);
+      pendingAdminPosterFileId.delete(userId);
+      pendingSlotTarget.delete(userId);
+      pendingBroadcastDraft.delete(userId);
+      pendingVipTargetUser.delete(userId);
+      pendingSwapTargetAdmin.delete(userId);
+      pendingPlanEditId.delete(userId);
+      pendingPlanCreateTier.delete(userId);
+      if (!isStaff) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🔒 Boşqaruv paneliga kiriş uçun Owner «Jamoa va Adminlar» bölimiga uşbu ID raqamingizni qöşişi kerak:\n\n<code>${userId}</code>`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      await sendAdminHome(token, chatId, userId, isPersonalBot, blueprint);
+      return;
+    }
+
+    if (
+      normTextRaw === normalizeUzbekForMatch("❌ Bekor qilish") ||
+      normTextRaw === normalizeUzbekForMatch("Bekor qilish") ||
+      normTextRaw === normalizeUzbekForMatch("✅ Yakunlash") ||
+      normTextRaw === normalizeUzbekForMatch("Yakunlash")
+    ) {
+      const prevMode = userDialogModes.get(mKey) ?? "idle";
+      userDialogModes.set(mKey, "idle");
+      setSozlashSessionActive(userId, false);
+      pendingAdminCategoryId.delete(userId);
+      pendingAdminVideo.delete(userId);
+      pendingAdminVideoQueue.delete(userId);
+      pendingAdminPosterFileId.delete(userId);
+      pendingPaymentPlanId.delete(userId);
+      pendingBotExtPayment.delete(userId);
+      pendingSlotTarget.delete(userId);
+      pendingBroadcastDraft.delete(userId);
+      pendingVipTargetUser.delete(userId);
+      pendingSwapTargetAdmin.delete(userId);
+      pendingPlanEditId.delete(userId);
+      pendingPlanCreateTier.delete(userId);
+      pendingStaffMessageTarget.delete(userId);
+      pendingStaffRequestId.delete(userId);
+      pendingUserReplyStaffId.delete(userId);
+
+      if (
+        staffMember &&
+        (prevMode === "admin_team_add" || prevMode === "admin_transfer_owner" || prevMode === "admin_team_swap")
+      ) {
+        await sendAdminTeamMenu(token, chatId, staffMember.role, blueprint);
+        return;
+      }
+      if (staffMember && prevMode === "admin_channel_add") {
+        await sendAdminChannelsMenu(token, chatId, staffMember.role);
+        return;
+      }
+      if (staffMember && (prevMode === "admin_edit_plan" || prevMode === "admin_add_plan")) {
+        await sendAdminPlansEditMenu(token, chatId);
+        return;
+      }
+      if (staffMember && (prevMode === "admin_grant_vip" || prevMode === "admin_revoke_vip" || prevMode === "admin_edit_card" || prevMode === "admin_edit_bank")) {
+        await sendAdminVipHub(token, chatId);
+        return;
+      }
+      if (staffMember && prevMode === "admin_batch_episodes") {
+        await sendAdminCatalogToolsMenu(token, chatId);
+        return;
+      }
+      if (staffMember && (prevMode.startsWith("admin_") || prevMode === "founder_add_target" || prevMode === "founder_allow_add")) {
+        await sendAdminHome(token, chatId, userId, isPersonalBot, blueprint);
+        return;
+      }
+      if (prevMode === "ai_chat") {
+        await sendAiHubMenu(token, chatId, userId, isStaff);
+        return;
+      }
+      if (prevMode === "awaiting_request" || prevMode === "awaiting_admin_message" || prevMode === "awaiting_bot_token") {
+        await sendUserProfileHub({ token, chatId, userId, userRecord, staffMember: staffMember ?? null, blueprint });
+        return;
+      }
+      if (prevMode === "awaiting_payment_receipt" || prevMode === "awaiting_bot_payment_receipt") {
+        await sendPremiumMenu(token, chatId, userId, blueprint);
+        return;
+      }
+
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "Bekor qilindi. <b>CINEROVA Asosiy Menyusi</b>dasiz:",
+        parse_mode: "HTML",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    // Dynamic bot pages (/instagram, reply keyboard page buttons, etc.) & custom modules
+    const dynamicPage = getBotPageBySlugOrCommand(textRaw);
+    if (dynamicPage) {
+      userDialogModes.set(mKey, "idle");
+      await sendBotPage(token, chatId, dynamicPage);
+      return;
+    }
+    const dynamicMod = getBotBehaviors().customModules.find(
+      (m) => m.isActive && m.command && m.command.toLowerCase() === textRaw.toLowerCase()
+    );
+    if (dynamicMod) {
+      userDialogModes.set(mKey, "idle");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: dynamicMod.replyHtml,
+        parse_mode: "HTML",
+      });
+      return;
+    }
+
+    const behaviorsForMenu = getBotBehaviors();
+    const ovRevNorm = new Map(
+      Object.entries(behaviorsForMenu.buttonOverrides || {}).map(([k, v]) => [
+        normalizeUzbekForMatch(v),
+        normalizeUzbekForMatch(k),
+      ])
+    );
+    const canonicalMenuNorm = ovRevNorm.get(normTextRaw) || normTextRaw;
+    const MENU_CANONICAL_MAP = new Map<string, string>([
+      [normalizeUzbekForMatch("🔎 Qidiriş"), "🔎 Qidiriş"],
+      [normalizeUzbekForMatch("🔎 Kod / Nom qidiriş"), "🔎 Qidiriş"],
+      [normalizeUzbekForMatch("🔎 Kino qidirish"), "🔎 Qidiriş"],
+      [normalizeUzbekForMatch("🎬 Katalog"), "🎬 Katalog"],
+      [normalizeUzbekForMatch("🎬 Katalog (Filmlar)"), "🎬 Katalog"],
+      [normalizeUzbekForMatch("🎬 Kino katalogi"), "🎬 Katalog"],
+      [normalizeUzbekForMatch("🆕 Premyeralar"), "🆕 Yangilar"],
+      [normalizeUzbekForMatch("🆕 Yangilar"), "🆕 Yangilar"],
+      [normalizeUzbekForMatch("🆕 Yangilari"), "🆕 Yangilar"],
+      [normalizeUzbekForMatch("🔥 Eng maşhurlar"), "🔥 Eng maşhurlar"],
+      [normalizeUzbekForMatch("🔥 Eng maşhurlari"), "🔥 Eng maşhurlar"],
+      [normalizeUzbekForMatch("❤️ Sevimlilar"), "❤️ Sevimlilar"],
+      [normalizeUzbekForMatch("📜 Ko‘rish tarixi"), "📜 Köriş tarixi"],
+      [normalizeUzbekForMatch("👑 Premium"), "👑 Premium"],
+      [normalizeUzbekForMatch("👑 Premium obuna"), "👑 Premium"],
+      [normalizeUzbekForMatch("👑 Premium imkoniyatlar"), "👑 Premium"],
+      [normalizeUzbekForMatch("📝 Kino buyurtma"), "📝 Kino buyurtma"],
+      [normalizeUzbekForMatch("🤖 Shaxsiy bot ochish"), "🤖 Şaxsiy bot oçiş"],
+      [normalizeUzbekForMatch("🤖 Kino bot yaratish"), "🤖 Şaxsiy bot oçiş"],
+      [normalizeUzbekForMatch("🤖 AI Yordamchi"), "🤖 AI Yordamçi"],
+      [normalizeUzbekForMatch("👤 Profil va Aloqa"), "👤 Profil va Aloqa"],
+      [normalizeUzbekForMatch("👤 Profilim va Hisob"), "👤 Profil va Aloqa"],
+      [normalizeUzbekForMatch("👤 Profilim"), "👤 Profil va Aloqa"],
+      [normalizeUzbekForMatch("📊 Statistika"), "📊 Statistika"],
+      [normalizeUzbekForMatch("📜 Buyruqlar jadvali"), "📜 Buyruqlar jadvali"],
+      [normalizeUzbekForMatch("Buyruqlar jadvali"), "📜 Buyruqlar jadvali"],
+      [normalizeUzbekForMatch("ℹ️ Yordam va Aloqa"), "ℹ️ Yordam va Aloqa"],
+      [normalizeUzbekForMatch("⚙️ Sozlamalar"), "ℹ️ Yordam va Aloqa"],
+    ]);
+    const canonicalTextRaw = MENU_CANONICAL_MAP.get(canonicalMenuNorm) || textRaw;
+
+    if (MENU_CANONICAL_MAP.has(canonicalMenuNorm)) {
+      userDialogModes.set(mKey, "idle");
+      setSozlashSessionActive(userId, false);
+    }
+
+    // Secret Founder Commands (/founder, /founderadd) — strictly blocked on personal bots
+    const founderCmdMatch = textRaw.match(/^\/founder(?:@\w+)?(?:\s+(.*))?$/i);
+    if (founderCmdMatch) {
+      scheduleTelegramAutoDelete(token, chatId, update.message.message_id, 5 * 60_000);
+      if (isPersonalBot || (!isTrueFounder(userId) && !isAuthorizedFounderId(userId))) {
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Noma’lum buyruq. Asosiy menyudan foydalaning.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      const fArg = normalizeUzbekForMatch((founderCmdMatch[1] || "").trim());
+      userDialogModes.set(mKey, "idle");
+      if (fArg === "owner" || fArg === "admin" || fArg === "vip" || fArg === "user") {
+        setFounderStealthRole({
+          founderId: userId,
+          role: fArg,
+        });
+        setFounderElevation(userId, false);
+        const nowStaff = Boolean(resolveEffectiveStaff(userId, isPersonalBot, blueprint));
+        const label =
+          fArg === "owner"
+            ? "👑 Owner"
+            : fArg === "admin"
+              ? "🛡 Admin"
+              : fArg === "vip"
+                ? "💎 VIP"
+                : "👤 Oddiy foydalanuvçi";
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🎭 Yaşirin rolingiz yangilandi: <b>${label}</b>.\nMaxfiy nazoratni qayta yoqiş uçun: <code>/founder</code>`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(nowStaff, isPersonalBot, userId),
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      setFounderElevation(userId, true);
+      await sendFounderStealthHub(token, chatId, userId, 10 * 60_000);
+      return;
+    }
+
+    const founderAddMatch = textRaw.match(/^\/founderadd(?:@\w+)?(?:\s+(.*))?$/i);
+    if (founderAddMatch) {
+      scheduleTelegramAutoDelete(token, chatId, update.message.message_id, 5 * 60_000);
+      if (isPersonalBot || (!isTrueFounder(userId) && !isAuthorizedFounderId(userId))) {
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Noma’lum buyruq. Asosiy menyudan foydalaning.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      const arg = (founderAddMatch[1] || "").trim();
+      if (arg) {
+        const { targetUser, customName } = parseStaffTargetInput(
+          arg,
+          update.message.forward_from
+        );
+        if (!targetUser) {
+          const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+            chat_id: chatId,
+            text: "⚠️ Foydalanuvçi topilmadi. Botga /start bosgan şaxsning <code>@username</code> ini yoki Telegram ID sini kiriting.",
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "cancel_mode" }]],
+            },
+          });
+          scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+          return;
+        }
+        try {
+          const res = transferTrueFounder({
+            actorId: userId,
+            targetTelegramUserId: targetUser.id,
+            targetName: customName || targetUser.name,
+            targetUsername: targetUser.username,
+          });
+          userDialogModes.set(mKey, "idle");
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: res.newFounder.telegramUserId,
+            text: "🛡 Sizga tizimning maxfiy <b>FOUNDER</b> vakolati ötkazildi! Faollaştiriş uçun <code>/founder</code> buyruğini yuboring.",
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(true, false, res.newFounder.telegramUserId),
+          }).catch(() => undefined);
+          const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+            chat_id: chatId,
+            text: `✅ Founder vakolati <b>${escapeHtml(res.newFounder.name)}</b> (ID: <code>${res.newFounder.telegramUserId}</code>${res.newFounder.username ? `, ${escapeHtml(res.newFounder.username)}` : ""}) ga ötkazildi!`,
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(
+              Boolean(resolveEffectiveStaff(userId, isPersonalBot, blueprint)),
+              isPersonalBot,
+              userId
+            ),
+          });
+          scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        } catch (err) {
+          const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+            chat_id: chatId,
+            text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Founderni ötkazib bölmadi.")}`,
+          });
+          scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        }
+        return;
+      }
+      userDialogModes.set(mKey, "founder_add_target");
+      const candidateRows = buildTeamCandidateRows("fnd:add_pick", [userId]);
+      const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "🔄 <b>Yangi Founder tayinlaş (/founderadd)</b>",
+          "",
+          "Yangi Founder qilinadigan şaxsni quyidan tanlang YOKI uning <code>@username</code> ini / Telegram ID sini yuboring (yoxud xabarini forward qiling):",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            ...candidateRows,
+            [{ text: "❌ Bekor qiliş", callback_data: "cancel_mode" }],
+          ],
+        },
+      });
+      scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+      return;
+    }
+
+    // /add command — lets administrators bind/update their @username & public admin contact link
+    const addCmdMatch = textRaw.match(/^\/add(?:@\w+)?(?:\s+(.*))?$/i);
+    if (addCmdMatch) {
+      if (!staffMember) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 /add buyruği faqat bot administratorlari uçun.",
+        });
+        return;
+      }
+      const arg = (addCmdMatch[1] || "").trim();
+      const targetAddMatch = arg.match(/^(\d{5,15})\s+@?([a-zA-Z0-9_]{4,32})(?:\s+(.+))?$/);
+      if (targetAddMatch && (staffMember.role === "founder" || staffMember.role === "owner")) {
+        const tId = Number(targetAddMatch[1]);
+        const tHandle = `@${targetAddMatch[2]}`;
+        const tName = targetAddMatch[3]?.trim();
+        if (!isPersonalBot && tId === getTrueFounderUserId() && staffMember.role !== "founder") {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "🔒 Bu foydalanuvçini tahrirlab bölmaydi.",
+          });
+          return;
+        }
+        try {
+          if (isPersonalBot && blueprint?.id) {
+            const existingBotStaff = getBotTeamMemberByTelegramId(blueprint.id, tId);
+            if (!existingBotStaff) {
+              addOrUpdateBotTeamMember(blueprint.id, {
+                telegramUserId: tId,
+                name: tName || findUserByIdOrUsername(String(tId))?.name || `Admin ${tId}`,
+                username: tHandle,
+                role: "admin",
+                actorName: staffMember.name,
+              });
+            }
+            const updated = updateStaffUsername(tId, tHandle, blueprint.id);
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: `✅ Administrator havolasi saqlandi!\n👤 Admin: <b>${escapeHtml(updated.member.name)}</b> (<code>${tId}</code>)\n🔗 Telegram: ${escapeHtml(updated.member.username || tHandle)}\n🌐 Bot aloqa linki: ${escapeHtml(updated.supportHandle || tHandle)}`,
+              parse_mode: "HTML",
+            });
+          } else {
+            const existingStaff = getTeamMemberByTelegramId(tId);
+            if (!existingStaff) {
+              addOrUpdateTeamMember({
+                telegramUserId: tId,
+                name: tName || findUserByIdOrUsername(String(tId))?.name || `Admin ${tId}`,
+                username: tHandle,
+                role: "admin",
+                actorName: staffMember.role === "founder" ? "Tizim" : staffMember.name,
+              });
+            }
+            const updated = updateStaffUsername(tId, tHandle);
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: `✅ Administrator havolasi saqlandi!\n👤 Admin: <b>${escapeHtml(updated.member.name)}</b> (<code>${tId}</code>)\n🔗 Telegram: ${escapeHtml(updated.member.username || tHandle)}\n🌐 Bot aloqa linki: ${escapeHtml(updated.supportHandle || tHandle)}`,
+              parse_mode: "HTML",
+            });
+          }
+        } catch (err) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Havolani saqlab bölmadi.")}`,
+          });
+        }
+        return;
+      }
+
+      if (arg) {
+        try {
+          const res = updateStaffUsername(userId, arg, isPersonalBot ? blueprint?.id : undefined);
+          userDialogModes.set(mKey, "idle");
+          const linkTarget = (res.supportHandle || res.member.username || arg).replace(/^@/, "");
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `✅ Sizning administrator havolangiz yangilandi: <b>${escapeHtml(res.member.username || "")}</b>\n🔗 Botdagi faol admin linki: https://t.me/${escapeHtml(linkTarget)}`,
+            parse_mode: "HTML",
+          });
+        } catch (err) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Username noto‘g‘ri.")}`,
+          });
+        }
+        return;
+      }
+
+      userDialogModes.set(mKey, "admin_set_username");
+      const quickBtns: Array<Array<Record<string, string>>> = [];
+      if (username) {
+        quickBtns.push([
+          { text: `✅ @${username} ni qöyiş`, callback_data: "adm:use_my_uname" },
+        ]);
+      }
+      quickBtns.push([{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "🔗 <b>Admin aloqa linki (/add)</b>",
+          "",
+          "Botdagi «💬 Administratorga yoziş» tugmasi sizga ulanişi uçun faqat Telegram <b>@username</b> ingizni yuboring (masalan: <code>@alisher_uz</code> yoki <code>alisher_uz</code>).",
+          "",
+          "<i>Boshqa heç narsa kerak emas — şuning özi yetarli!</i>",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: quickBtns },
+      });
+      return;
+    }
+
+    // Exclusive AI /sozlash command (Founder & Owner only; handled strictly by AI)
+    const isSozlashCommand = /^\/sozlash(?:@\w+)?(?:\s|$)/i.test(textRaw);
+    if (isSozlashCommand) {
+      if (!staffMember || (staffMember.role !== "founder" && staffMember.role !== "owner")) {
+        userDialogModes.set(mKey, "idle");
+        setSozlashSessionActive(userId, false);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 /sozlash buyruği faqat Owner vakolati bilan AI orqali işlaydi.",
+        });
+        return;
+      }
+      const replyImg = await downloadReplyPhotoIfNeeded(token, update.message);
+      const aiRes = await withTypingIndicator(token, chatId, () =>
+        runUnifiedAiTurn({
+          userId,
+          userName: username ? `${firstName} (@${username})` : firstName,
+          message: textRaw,
+          forceSozlashMode: true,
+          replyTo: replyCtx,
+          currentMenu: describeCurrentNavMenu(botKey, userId, activeMode),
+          imageBase64: replyImg?.base64,
+          imageMimeType: replyImg?.mimeType,
+          isPersonalBot,
+          personalBotId: blueprint?.id,
+        })
+      );
+      userDialogModes.set(mKey, aiRes.sozlashActive ? "sozlash_ai" : "idle");
+      await sendAiResponseToTelegram(token, chatId, aiRes);
+      return;
+    }
+
+    if (/^\/ai(?:@\w+)?$/i.test(textRaw) || canonicalTextRaw === "🤖 AI Yordamçi") {
+      userDialogModes.set(mKey, "ai_chat");
+      await sendAiHubMenu(token, chatId, userId, isStaff);
+      return;
+    }
+
+    const activeMode = userDialogModes.get(mKey) ?? "idle";
+
+    if (
+      activeMode === "founder_add_target" &&
+      !isPersonalBot &&
+      (isTrueFounder(userId) || isAuthorizedFounderId(userId))
+    ) {
+      userDialogModes.set(mKey, "idle");
+      scheduleTelegramAutoDelete(token, chatId, update.message.message_id, 5 * 60_000);
+      const { targetUser, customName } = parseStaffTargetInput(
+        textRaw,
+        update.message.forward_from
+      );
+      if (!targetUser) {
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Foydalanuvçi topilmadi. Botga /start bosgan şaxsning <code>@username</code> ini yoki Telegram ID sini kiriting:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "cancel_mode" }]],
+          },
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      try {
+        const res = transferTrueFounder({
+          actorId: userId,
+          targetTelegramUserId: targetUser.id,
+          targetName: customName || targetUser.name,
+          targetUsername: targetUser.username,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: res.newFounder.telegramUserId,
+          text: "🛡 Sizga tizimning maxfiy <b>FOUNDER</b> vakolati ötkazildi! Faollaştiriş uçun <code>/founder</code> buyruğini yuboring.",
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(true, false, res.newFounder.telegramUserId),
+        }).catch(() => undefined);
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Founder vakolati <b>${escapeHtml(res.newFounder.name)}</b> (ID: <code>${res.newFounder.telegramUserId}</code>${res.newFounder.username ? `, ${escapeHtml(res.newFounder.username)}` : ""}) ga ötkazildi!`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(
+            Boolean(resolveEffectiveStaff(userId, isPersonalBot, blueprint)),
+            isPersonalBot,
+            userId
+          ),
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+      } catch (err) {
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Founderni ötkazib bölmadi.")}`,
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+      }
+      return;
+    }
+
+    if (
+      activeMode === "founder_allow_add" &&
+      !isPersonalBot &&
+      (isTrueFounder(userId) || isAuthorizedFounderId(userId))
+    ) {
+      userDialogModes.set(mKey, "idle");
+      scheduleTelegramAutoDelete(token, chatId, update.message.message_id, 5 * 60_000);
+      const rawNum = Number(textRaw.trim());
+      const parsed =
+        Number.isInteger(rawNum) && rawNum > 0
+          ? { id: rawNum }
+          : parseStaffTargetInput(textRaw, update.message.forward_from).targetUser;
+      if (!parsed || !Number.isInteger(parsed.id) || parsed.id <= 0) {
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Töri raqamli Telegram ID kiriting (masalan: <code>8744954482</code>):",
+          parse_mode: "HTML",
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      try {
+        addAuthorizedFounderId(userId, parsed.id);
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ <code>${parsed.id}</code> Founder ruxsatlar röyxatiga qöşildi.`,
+          parse_mode: "HTML",
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        await sendFounderStealthHub(token, chatId, userId, 10 * 60_000);
+      } catch (err) {
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Qöşib bölmadi.")}`,
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+      }
+      return;
+    }
+
+    if (activeMode === "sozlash_ai") {
+      if (!staffMember || (staffMember.role !== "founder" && staffMember.role !== "owner")) {
+        userDialogModes.set(mKey, "idle");
+        setSozlashSessionActive(userId, false);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 /sozlash buyruği faqat Owner vakolati bilan AI orqali işlaydi.",
+        });
+        return;
+      }
+      const replyImg = await downloadReplyPhotoIfNeeded(token, update.message);
+      const aiRes = await withTypingIndicator(token, chatId, () =>
+        runUnifiedAiTurn({
+          userId,
+          userName: username ? `${firstName} (@${username})` : firstName,
+          message: textRaw,
+          forceSozlashMode: true,
+          replyTo: replyCtx,
+          currentMenu: describeCurrentNavMenu(botKey, userId, activeMode),
+          imageBase64: replyImg?.base64,
+          imageMimeType: replyImg?.mimeType,
+          isPersonalBot,
+          personalBotId: blueprint?.id,
+        })
+      );
+      userDialogModes.set(mKey, aiRes.sozlashActive ? "sozlash_ai" : "idle");
+      await sendAiResponseToTelegram(token, chatId, aiRes);
+      return;
+    }
+
+    if (activeMode === "ai_chat" || /^\/ai(?:@\w+)?\s+/i.test(textRaw)) {
+      const queryText = textRaw.replace(/^\/ai(?:@\w+)?\s+/i, "").trim();
+      const replyImg = await downloadReplyPhotoIfNeeded(token, update.message);
+      const aiRes = await withTypingIndicator(token, chatId, () =>
+        runUnifiedAiTurn({
+          userId,
+          userName: username ? `${firstName} (@${username})` : firstName,
+          message: queryText,
+          openChatMode: true,
+          replyTo: replyCtx,
+          currentMenu: describeCurrentNavMenu(botKey, userId, activeMode),
+          imageBase64: replyImg?.base64,
+          imageMimeType: replyImg?.mimeType,
+          isPersonalBot,
+          personalBotId: blueprint?.id,
+        })
+      );
+      if (aiRes.sozlashActive) {
+        userDialogModes.set(mKey, "sozlash_ai");
+      }
+      await sendAiResponseToTelegram(token, chatId, {
+        ...aiRes,
+        showExitAiButton: true,
+      });
+      return;
+    }
+
+    if (activeMode === "awaiting_report_reason") {
+      userDialogModes.set(mKey, "idle");
+      const targetCode = pendingReportCode.get(userId);
+      pendingReportCode.delete(userId);
+      const rep = createUserReport({
+        userId,
+        userName: username ? `${firstName} (@${username})` : firstName,
+        movieCode: targetCode,
+        reason: textRaw,
+      });
+      if (isPersonalBot && blueprint?.id) {
+        const owners = resolveDefaultStaffRecipients(blueprint);
+        for (const oid of owners) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: oid,
+            text: `⚠️ <b>Yangi kino şikoyati</b>\n\n🎬 Kod: <code>${escapeHtml(targetCode || "?")}</code>\n👤 ${escapeHtml(rep.userName)}: ${escapeHtml(rep.reason)}`,
+            parse_mode: "HTML",
+          }).catch(() => undefined);
+        }
+      } else {
+        await notifyFounderCriticalAlert(
+          "Yangi kino shikoyati",
+          `${targetCode || "?"} bo‘yicha ${rep.userName}: ${rep.reason}`
+        );
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "✅ Shikoyatingiz qabul qilindi va mas’ul administratorga yuborildi. Rahmat!",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (activeMode === "awaiting_request") {
+      userDialogModes.set(mKey, "idle");
+      const senderLabel = username ? `${firstName} (@${username})` : firstName;
+      const reqItem = addMovieRequest(
+        userId,
+        username ? `@${username}` : firstName,
+        textRaw
+      );
+      await notifyMovieRequestToStaff(token, reqItem, senderLabel, blueprint);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Buyurtmangiz qabul qilindi va darhol administratorga yuborildi: «${escapeHtml(textRaw)}».\n\nTez orada sizga javob beriladi!`,
+        parse_mode: "HTML",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (activeMode === "awaiting_bot_token") {
+      if (isPersonalBot) {
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Şaxsiy bot yaratiş faqat asosiy botda amalga oşiriladi.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      const candidateTok = textRaw.trim();
+      try {
+        const verified = await verifyTelegramBotToken(candidateTok);
+        const created = createPersonalBotRecord({
+          ownerUserId: userId,
+          ownerName: username ? `${firstName} (@${username})` : firstName,
+          botName: verified.firstName,
+          botUsername: verified.username,
+          rawToken: candidateTok,
+        });
+        userDialogModes.set(mKey, "idle");
+        void startPersonalBotWorker(created, candidateTok);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            `🎉 <b>Tabriklaymiz!</b>`,
+            `🤖 <b>${escapeHtml(created.botName)}</b> (${escapeHtml(created.botUsername)}) muvaffaqiyatli ulandi va <b>90 kun</b> muddatga işga tuşirildi!`,
+            "",
+            `📅 Tugash sanasi: <b>${new Date(created.expiresAt).toLocaleDateString("uz-UZ")}</b>`,
+            "<i>Endi botingizni quyidagi menyu orqali boşqarişingiz mumkin.</i>",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: `⚙️ ${created.botUsername} boşqaruvi`, callback_data: `mybot:${created.id}` }],
+              [{ text: "🤖 Şaxsiy botlarim", callback_data: "menu:personal_bots" }],
+            ],
+          },
+        });
+      } catch (err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Bot tokeni tasdiqlanmadi.")}\n\n@BotFather dan olingan haqiqiy tokenni qayta yuboring yoki bekor qiling:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "menu:personal_bots" }]],
+          },
+        });
+      }
+      return;
+    }
+
+    if (activeMode === "admin_set_username" && isStaff) {
+      try {
+        const res = updateStaffUsername(userId, textRaw, isPersonalBot ? blueprint?.id : undefined);
+        userDialogModes.set(mKey, "idle");
+        const linkTarget = (res.supportHandle || res.member.username || "").replace(/^@/, "");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Sizning administrator havolangiz yangilandi: <b>${escapeHtml(res.member.username || "")}</b>\n🔗 Botdagi faol admin linki: https://t.me/${escapeHtml(linkTarget)}`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+      } catch (err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Username noto‘g‘ri.")}\nMasalan: <code>@alisher_uz</code>`,
+          parse_mode: "HTML",
+        });
+      }
+      return;
+    }
+
+    if (
+      activeMode === "admin_edit_card" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      const cleaned = textRaw.trim();
+      if (cleaned.length < 8) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Karta raqami va egasining ismini töliq yozing (masalan: <code>8600 1234 5678 9012 (Ali V.)</code>):",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      if (!isPersonalBot && staffMember.role !== "founder" && isLockedByFounder("settings:paymentCardInfo")) {
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🛡 Tölov kartasi tizim qoidasi bilan himoyalangan.",
+        });
+        return;
+      }
+      userDialogModes.set(mKey, "idle");
+      const synced = applyQuickCardUpdateToSettings(cleaned);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Yangi tölov kartasi bazada saqlandi va faollaştirildi:\n🏦 <b>${escapeHtml(synced.updatedCard.label)}</b>\n💳 <code>${escapeHtml(synced.updatedCard.cardNumber || "")}</code> (${escapeHtml(synced.updatedCard.holderName || "CINEROVA")})`,
+        parse_mode: "HTML",
+      });
+      await sendAdminVipHub(token, chatId);
+      return;
+    }
+
+    if (
+      activeMode === "admin_edit_bank" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      const bankId = pendingBankEditId.get(userId);
+      pendingBankEditId.delete(userId);
+      userDialogModes.set(mKey, "idle");
+      const slot: "national" | "visa" | undefined =
+        bankId === "visa" ? "visa" : bankId === "national" ? "national" : undefined;
+      const parts = textRaw.split("|").map((p) => p.trim()).filter(Boolean);
+      if (parts.length === 0) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Karta raqamini yuboring (masalan: <code>8600 1234 5678 9012 | Ali V.</code>).",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const synced = applyQuickCardUpdateToSettings(
+        parts.slice(0, 2).join(" | "),
+        slot
+      );
+      if (parts[2]) {
+        const nextMethods = synced.methods.map((m) =>
+          m.id === synced.updatedCard.id ? { ...m, paymentLink: parts[2] } : m
+        );
+        updateBotSettings({ bankMethods: nextMethods });
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ <b>${escapeHtml(synced.updatedCard.label)}</b> ma’lumotlari yangilandi va bazada faollaştirildi!\n💳 <code>${escapeHtml(synced.updatedCard.cardNumber || "")}</code> (${escapeHtml(synced.updatedCard.holderName || "CINEROVA")})`,
+        parse_mode: "HTML",
+      });
+      await sendAdminBankMethodsMenu(token, chatId);
+      return;
+    }
+
+    if (
+      activeMode === "admin_edit_plan" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      const planId = pendingPlanEditId.get(userId);
+      pendingPlanEditId.delete(userId);
+      userDialogModes.set(mKey, "idle");
+      if (!planId) {
+        await sendAdminPlansEditMenu(token, chatId);
+        return;
+      }
+      const parts = textRaw.split("|").map((p) => p.trim()).filter(Boolean);
+      let nextPrice: number | undefined;
+      let nextDays: number | undefined;
+      let nextName: string | undefined;
+      let nextTier: "vip" | "premium" | undefined;
+
+      for (const part of parts) {
+        const low = part.toLowerCase();
+        if (low === "vip" || low === "premium") {
+          nextTier = low as "vip" | "premium";
+          continue;
+        }
+        if (/^\d[\d\s.,]*$/.test(part)) {
+          const val = Number(part.replace(/[^\d]/g, ""));
+          if (val >= 1000 && nextPrice === undefined) {
+            nextPrice = val;
+          } else if (val > 0 && val < 1000 && nextDays === undefined) {
+            nextDays = val;
+          } else if (val > 0 && nextPrice === undefined) {
+            nextPrice = val;
+          }
+          continue;
+        }
+        if (!nextName) nextName = part;
+      }
+
+      if (!nextPrice && !nextDays && !nextName && !nextTier) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Narx yoki ma’lumotni yuboring (masalan: <code>35000</code> yoki <code>35000 | 30 | VIP 1 oy</code>).",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const updated = updateVipPlanDetails(planId, {
+        ...(nextPrice !== undefined ? { priceUzs: nextPrice } : {}),
+        ...(nextDays !== undefined ? { durationDays: nextDays } : {}),
+        ...(nextName ? { name: nextName } : {}),
+        ...(nextTier ? { tier: nextTier } : {}),
+      });
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: updated
+          ? `✅ Tarif yangilandi: ${updated.tier === "vip" ? "👑 VIP" : "⭐ Premium"} · <b>${escapeHtml(updated.name)}</b> — <b>${updated.priceUzs.toLocaleString("ru-RU")} söm</b> (${updated.durationDays} kun)`
+          : "⚠️ Tarif topilmadi.",
+        parse_mode: "HTML",
+      });
+      await sendAdminPlanDetailMenu(token, chatId, planId);
+      return;
+    }
+
+    if (
+      activeMode === "admin_add_plan" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      const targetTier = pendingPlanCreateTier.get(userId) || "premium";
+      pendingPlanCreateTier.delete(userId);
+      userDialogModes.set(mKey, "idle");
+      const parts = textRaw.split("|").map((p) => p.trim()).filter(Boolean);
+      const priceDigits = Number((parts[0] || textRaw).replace(/[^\d]/g, ""));
+      const daysDigits = parts[1] ? Number(parts[1].replace(/[^\d]/g, "")) : 30;
+      const safeDays = Number.isFinite(daysDigits) && daysDigits > 0 ? daysDigits : 30;
+      const customName =
+        parts[2] ||
+        `${targetTier === "vip" ? "VIP" : "Premium"} ${safeDays} kun`;
+      if (!Number.isFinite(priceDigits) || priceDigits < 1000) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Yangi tarif narxini kiriting (kamida 1000 söm, masalan: <code>39000</code> yoki <code>39000 | 30 | Premium 1 oy</code>).",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const created = upsertVipPlan({
+        name: customName,
+        tier: targetTier,
+        durationDays: safeDays,
+        priceUzs: priceDigits,
+        durationLabel: `${safeDays} kun`,
+      });
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Yangi tarif yaratildi: ${created.tier === "vip" ? "👑 VIP" : "⭐ Premium"} · <b>${escapeHtml(created.name)}</b> — <b>${created.priceUzs.toLocaleString("ru-RU")} söm</b> (${created.durationDays} kun)`,
+        parse_mode: "HTML",
+      });
+      await sendAdminPlanDetailMenu(token, chatId, created.id);
+      return;
+    }
+
+    if (
+      activeMode === "admin_cat_wiz_name" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const cleanName = textRaw.trim();
+      if (cleanName.length < 2) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Tugma nomini kiriting (kamida 2 ta belgi, masalan: <code>🎭 Drama</code>).",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const prev = pendingCatWizard.get(userId) || {};
+      pendingCatWizard.set(userId, { ...prev, name: cleanName });
+      userDialogModes.set(mKey, "admin_cat_wiz_desc");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `2/3-qadam: <b>«${escapeHtml(cleanName)}»</b> tugmasi nima maqsadda yaratilmoqda? Qisqa izoh yozing:`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "⏭ İzohsiz davom etiş", callback_data: "adm:cat_wiz_skip_desc" }]],
+        },
+      });
+      return;
+    }
+
+    if (
+      activeMode === "admin_cat_wiz_desc" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const prev = pendingCatWizard.get(userId) || {};
+      pendingCatWizard.set(userId, { ...prev, description: textRaw.trim() });
+      userDialogModes.set(mKey, "idle");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `3/3-qadam: <b>«${escapeHtml(prev.name || "Yangi tugma")}»</b> köriniş holatini tanlang:`,
+          `• İzoh: <i>${escapeHtml(textRaw.trim())}</i>`,
+          prev.parentId ? `• Joylaşuvi: <b>«${escapeHtml(prev.parentId)}» içida</b>` : `• Joylaşuvi: <b>Asosiy katalog</b>`,
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "👁 Barçaga körinsin", callback_data: "adm_cat_wiz_fin:public" }],
+            ...(!isPersonalBot
+              ? [[{ text: "🙈 Yaşirin holatda (/maxfiy)", callback_data: "adm_cat_wiz_fin:hidden" }]]
+              : []),
+          ],
+        },
+      });
+      return;
+    }
+
+    if (
+      activeMode === "admin_cat_rename" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const targetId = pendingCatRenameId.get(userId);
+      pendingCatRenameId.delete(userId);
+      userDialogModes.set(mKey, "idle");
+      if (!targetId) return;
+      const updated = renameCategory(targetId, textRaw.trim());
+      if (updated) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Tugma nomi yangilandi: <b>${escapeHtml(updated.name)}</b>`,
+          parse_mode: "HTML",
+        });
+      }
+      await sendAdminCategoryButtonsMenu(token, chatId, isPersonalBot);
+      return;
+    }
+
+    if (
+      activeMode === "admin_movie_rename" &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const target = pendingMovieRenameTarget.get(userId);
+      pendingMovieRenameTarget.delete(userId);
+      userDialogModes.set(mKey, "idle");
+      if (!target) return;
+      const newName = textRaw.replace(/\s+/g, " ").trim();
+      if (!newName) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Film nomi böş bölişi mumkin emas.",
+        });
+        return;
+      }
+      const res = renameMovieOrEpisode({
+        movieId: target.movieId,
+        episodeId: target.episodeId,
+        newTitle: newName,
+        actorName: staffMember?.name || "Admin",
+      });
+      if (!res.movie) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Film topilmadi.",
+        });
+        return;
+      }
+      appendAiSessionTurn(
+        userId,
+        "assistant",
+        `Film nomi yangilandi: «${res.movie.title}» (Kod: ${res.movie.code})`,
+        { menuContext: `Film kartasi: ${res.movie.title} (Kod: ${res.movie.code})` }
+      );
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Nom yangilandi!\n🎬 <b>${escapeHtml(res.episode ? res.episode.title : res.movie.title)}</b> (Kod: ${escapeHtml(res.movie.code)})`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "👁 Kartani ochiş", callback_data: `movie:${res.movie.code}` },
+              { text: "✏️ Tahrirlaş", callback_data: `adm_edit:${res.movie.id}` },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (activeMode === "admin_backup_channel" && staffMember && !isPersonalBot) {
+      userDialogModes.set(mKey, "idle");
+      const rawRef = textRaw.trim();
+      if (!rawRef) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Iltimos, kanal @username, https://t.me/... havola yoki -100... ID kiriting.",
+        });
+        return;
+      }
+      const saved = setBackupExportConfig({ channelRef: rawRef });
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Zaxira kanal saqlandi: <code>${escapeHtml(saved.channelRef)}</code>\n\nBotni uşbu kanalga <b>admin</b> qilib qöying va pastdagi «▶️ START — Eksportni boşlaş» tugmasini bosing.`,
+        parse_mode: "HTML",
+      });
+      await sendAdminBackupHub(token, chatId);
+      return;
+    }
+
+    if (activeMode === "awaiting_hidden_code") {
+      if (isPersonalBot) {
+        userDialogModes.set(mKey, "idle");
+        return;
+      }
+      const hasUnlimited = Boolean(isStaff || isUserPremium(userId));
+      if (!isHiddenSessionActive(mKey) && !hasUnlimited) {
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⏱ Maxfiy bölim 25 daqiqa ötgani uçun avtomatik yopildi. Qaytadan kiriş uçun /maxfiy buyruğini bosing.",
+          reply_markup: {
+            inline_keyboard: [[{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]],
+          },
+        });
+        return;
+      }
+      const tier = getUserSubscriptionTier(userId);
+      const sq = consumeHiddenSearchUse(userId, tier, Boolean(isStaff));
+      if (!sq.allowed) {
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "🔎 <b>Kunlik maxfiy qidiruv limitingiz tugadi!</b>",
+            "",
+            `Siz bugun <b>${sq.limit}/${sq.limit}</b> ta qidiruvdan foydalandingiz.`,
+            "Limitni oşiriş uçun <b>⭐ Premium (50/kun)</b> yoki <b>👑 VIP (250/kun)</b> tarifni faollaştiring.",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "👑 Premium / VIP tarifga ötiş", callback_data: "vip_info" }],
+              [{ text: "⬅️ Maxfiy bölim", callback_data: "hidden:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      const cleanCode = textRaw.replace(/^#/, "").trim();
+      if (!isScopedHiddenCode(cleanCode)) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Maxfiy bölimda faqat <code>q1, q2, q3...</code> körinişidagi kodlardan foydalaning.",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const hMovie = getHiddenMovieByCode(cleanCode);
+      if (!hMovie) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ <code>${escapeHtml(cleanCode)}</code> kodli maxfiy kontent topilmadi.`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      userDialogModes.set(mKey, "idle");
+      await sendHiddenItemDetail(token, chatId, hMovie, isStaff);
+      return;
+    }
+
+    if (activeMode === "awaiting_id_lookup") {
+      if (textRaw === "⬅️ Bekor qiliş" || /^\/cancel$/i.test(textRaw)) {
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Asosiy menyuga qaytdingiz.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      const cleanArg = textRaw
+        .replace(/^https?:\/\/(?:t\.me|telegram\.me)\//i, "")
+        .replace(/^t\.me\//i, "")
+        .split(/[?/]/)[0]
+        .trim();
+      if (!cleanArg) {
+        await sendIdLookupPrompt(token, chatId);
+        return;
+      }
+      const dbMatch = findUserByIdOrUsername(cleanArg);
+      if (dbMatch && dbMatch.foundInDb) {
+        const card = formatTelegramUserIdCard({
+          id: dbMatch.id,
+          firstName: dbMatch.name,
+          username: dbMatch.username,
+          sourceLabel: "Topilgan Telegram ID ma’lumoti",
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: card.inline_keyboard },
+        });
+        return;
+      }
+      const chatTarget = /^-?\d+$/.test(cleanArg)
+        ? Number(cleanArg)
+        : `@${cleanArg.replace(/^@/, "")}`;
+      const chatInfo = await callTelegramWithToken<{
+        id: number;
+        first_name?: string;
+        last_name?: string;
+        title?: string;
+        username?: string;
+        type?: string;
+      }>(token, "getChat", { chat_id: chatTarget }).catch(() => null);
+      if (chatInfo?.id) {
+        const card = formatTelegramUserIdCard({
+          id: chatInfo.id,
+          firstName: chatInfo.first_name || chatInfo.title || cleanArg,
+          lastName: chatInfo.last_name,
+          username: chatInfo.username,
+          sourceLabel: "Telegram ID ma’lumoti",
+          typeLabel: chatInfo.type,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: card.inline_keyboard },
+        });
+        return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `⚠️ <code>${escapeHtml(textRaw)}</code> Telegram Bot API orqali topilmadi.`,
+          "<i>Telegram begona şaxsiy profillarni @username orqali oçiq bermaydi. Aniq ID ni oliş uçun pastdagi <b>«👤 Foydalanuvçi tanlaş (ID)»</b> tugmasini bosing yoki o‘sha odamdan xabar forward qiling!</i>",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: buildIdLookupKeyboard(),
+      });
+      return;
+    }
+
+    if (activeMode === "awaiting_admin_message" || activeMode === "awaiting_user_reply") {
+      userDialogModes.set(mKey, "idle");
+      const preferredStaff = pendingUserReplyStaffId.get(userId);
+      pendingUserReplyStaffId.delete(userId);
+      await deliverUserMessageToStaff({
+        token,
+        userId,
+        firstName,
+        username,
+        text: textRaw,
+        preferredStaffId: preferredStaff,
+        isReply: activeMode === "awaiting_user_reply",
+        blueprint,
+      });
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text:
+          activeMode === "awaiting_user_reply"
+            ? "✅ Javobingiz administratorga yuborildi!"
+            : "✅ Xabaringiz administratorga yuborildi. Tez orada javob beriladi!",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (activeMode === "admin_pick_msg_user" && isStaff) {
+      const { targetUser } = parseStaffTargetInput(textRaw, update.message.forward_from);
+      if (!targetUser) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Foydalanuvçi topilmadi. Telegram ID (masalan: <code>642819201</code>) yoki <code>@username</code> yuboring yoxud uning xabarini forward qiling:",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      pendingStaffMessageTarget.set(userId, targetUser.id);
+      userDialogModes.set(mKey, "admin_message_user");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✉️ <b>${escapeHtml(targetUser.name)}</b>${targetUser.username ? ` (${escapeHtml(targetUser.username)})` : ""} (ID: <code>${targetUser.id}</code>) ga yuboriladiğan xabarni yozing (matn, rasm yoki video yuborişingiz mumkin):`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]],
+        },
+      });
+      return;
+    }
+
+    if (activeMode === "admin_message_user" && isStaff) {
+      userDialogModes.set(mKey, "idle");
+      const targetUid = pendingStaffMessageTarget.get(userId);
+      const linkedReqId = pendingStaffRequestId.get(userId);
+      pendingStaffMessageTarget.delete(userId);
+      pendingStaffRequestId.delete(userId);
+      if (!targetUid) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Xabar yuboriladiğan foydalanuvçi topilmadi.",
+        });
+        return;
+      }
+      const res = await deliverStaffMessageToUser({
+        token,
+        staffId: userId,
+        targetUserId: targetUid,
+        text: textRaw,
+      });
+      if (res.delivered && linkedReqId) {
+        updateMovieRequestStatus(linkedReqId, "fulfilled");
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: res.delivered
+          ? `✅ Javobingiz <code>${targetUid}</code> foydalanuvçisiga yetkazildi! U javob qaytarsa sizga xabar keladi.`
+          : `❌ Foydalanuvçiga xabar yuborib bölmadi: ${escapeHtml(res.error || "Bot bloklangan yoki /start bosilmagan")}`,
+        parse_mode: "HTML",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (activeMode === "awaiting_payment_receipt") {
+      userDialogModes.set(mKey, "idle");
+      const planId = pendingPaymentPlanId.get(userId) || "vip-30";
+      pendingPaymentPlanId.delete(userId);
+      const plan = getVipPlans().find((p) => p.id === planId) ?? getVipPlans()[0];
+      const payment = createPayment({
+        userId,
+        userName: username ? `${firstName} (@${username})` : firstName,
+        planId: plan.id,
+        planName: plan.name,
+        amountUzs: plan.priceUzs,
+        paymentMethod: "Karta",
+        receiptNote: textRaw,
+      });
+      await notifyPaymentReviewers(token, payment, undefined, blueprint);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Tölov sörovingiz qabul qilindi (${escapeHtml(payment.id)}) va administratorga tekşiriş uçun yuborildi.\nTarif: <b>${escapeHtml(plan.name)}</b>\nHolat: <b>Kutilmoqda</b>`,
+        parse_mode: "HTML",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (activeMode === "awaiting_bot_payment_receipt") {
+      userDialogModes.set(mKey, "idle");
+      const pendingExt = pendingBotExtPayment.get(userId);
+      pendingBotExtPayment.delete(userId);
+      const bot = pendingExt ? getPersonalBots().find((b) => b.id === pendingExt.botId) : undefined;
+      const plan = BOT_EXTENSION_PLANS.find((p) => p.id === pendingExt?.planId) ?? BOT_EXTENSION_PLANS[0];
+      if (!bot) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Shaxsiy bot topilmadi.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      const payment = createPayment({
+        userId,
+        userName: username ? `${firstName} (@${username})` : firstName,
+        planId: `botext:${bot.id}:${plan.days}`,
+        planName: `🤖 ${bot.botUsername} (${plan.name})`,
+        amountUzs: plan.priceUzs,
+        paymentMethod: "Karta",
+        receiptNote: textRaw,
+      });
+      await notifyPaymentReviewers(token, payment, undefined, blueprint);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Bot muddatini uzaytiriş sörovingiz qabul qilindi (${escapeHtml(payment.id)}) va administratorga tekşiriş uçun yuborildi.\n🤖 Bot: <b>${escapeHtml(bot.botUsername)}</b>\n⏳ Muddat: <b>${escapeHtml(plan.name)}</b>\nHolat: <b>Kutilmoqda</b>`,
+        parse_mode: "HTML",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (activeMode === "admin_add_movie" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const chosenCatId = pendingAdminCategoryId.get(userId) || "auto";
+      const hasPipe = textRaw.includes("|");
+      const qVideos = pendingAdminVideoQueue.get(userId) ?? [];
+
+      if (qVideos.length > 1) {
+        // Admin sent multiple captionless videos and typed a movie/series title -> classify & group 1..N!
+        const visualFileId = pendingAdminPosterFileId.get(userId) || qVideos[0].thumbnailFileId;
+        let imgBase64: string | undefined;
+        let imgMime: string | undefined;
+        if (visualFileId && (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)) {
+          const dl = await downloadTelegramFileAsBase64(token, visualFileId).catch(() => null);
+          if (dl) {
+            imgBase64 = dl.base64;
+            imgMime = dl.mimeType;
+          }
+        }
+        const aiClass = await withTypingIndicator(token, chatId, () =>
+          classifyAndNormalizeUploadedMedia({
+            rawTitleOrCaption: textRaw.trim(),
+            fileName: qVideos[0].fileName,
+            requestedCategoryId: chosenCatId,
+            imageBase64: imgBase64,
+            imageMimeType: imgMime,
+            enableWebSearch: true,
+          })
+        );
+
+        const effectiveCat = chosenCatId === "auto" ? aiClass.categoryId : chosenCatId;
+        const firstRes = smartUpsertMovieOrPart({
+          rawTitleOrCaption: `${aiClass.canonicalTitle} 1-qism`,
+          categoryId: effectiveCat,
+          forceCategoryId: chosenCatId === "auto" ? aiClass.categoryId : undefined,
+          originalTitle: aiClass.originalTitle,
+          genre: aiClass.genre,
+          year: aiClass.year,
+          description: aiClass.description,
+          durationMin: qVideos[0].duration ? Math.round(qVideos[0].duration / 60) || 45 : 45,
+          posterFileId: pendingAdminPosterFileId.get(userId),
+          telegramFileId: qVideos[0].fileId,
+          fileUniqueId: qVideos[0].fileUniqueId,
+          fileName: qVideos[0].fileName,
+          caption: qVideos[0].caption,
+          addedById: userId,
+          actorName: staffMember?.name || "Admin",
+          deferAutoPromoteAbove10: true,
+          aiDetectedSeries: aiClass.isLikelySeries || aiClass.mediaKind === "serial",
+          seriesConfidence: aiClass.confidence,
+        });
+        if (qVideos.length > 1) {
+          for (let i = 1; i < qVideos.length; i++) {
+            const v = qVideos[i];
+            const hint = parseEpisodeHint(v.caption || v.fileName, i + 1, 1);
+            smartUpsertMovieOrPart({
+              rawTitleOrCaption: `${firstRes.movie.title} ${hint.season > 1 ? `${hint.season}-fasl ` : ""}${hint.episodeNumber}-qism`,
+              parentMovieId: firstRes.movie.id,
+              targetSeason: hint.season,
+              targetEpisodeNumber: hint.episodeNumber,
+              categoryId: effectiveCat,
+              durationMin: v.duration ? Math.round(v.duration / 60) || 45 : 45,
+              telegramFileId: v.fileId,
+              fileUniqueId: v.fileUniqueId,
+              fileName: v.fileName,
+              caption: v.caption,
+              addedById: userId,
+              actorName: staffMember?.name || "Admin",
+              deferAutoPromoteAbove10: true,
+              aiDetectedSeries: aiClass.isLikelySeries || aiClass.mediaKind === "serial",
+              seriesConfidence: aiClass.confidence,
+            });
+          }
+        }
+        pendingAdminVideo.delete(userId);
+        pendingAdminVideoQueue.delete(userId);
+        pendingAdminPosterFileId.delete(userId);
+        const latestMovie = getMovies(true).find((m) => m.id === firstRes.movie.id) || firstRes.movie;
+        const epTotal = latestMovie.episodesCount || getEpisodes(latestMovie.id, true).length || qVideos.length;
+        const needsSerialConfirm =
+          latestMovie.categoryId === "kino" &&
+          (epTotal > 10 ||
+            ((aiClass.isLikelySeries || aiClass.mediaKind === "serial") &&
+              !isMovieSerialPromptSuppressed(latestMovie.id)));
+        await sendMovieSaveResultWithSerialGuard({
+          token,
+          chatId,
+          result: {
+            mode: "series_created_with_episode",
+            movie: latestMovie,
+            episode: firstRes.episode,
+            needsSerialConfirm,
+            serialConfirmReason:
+              epTotal > 10 ? "exceeded_10_parts" : needsSerialConfirm ? "ai_detected_series" : undefined,
+          },
+          rawInputTitle: textRaw,
+          aiMeta: aiClass,
+        });
+        return;
+      }
+
+      let rawTitle = textRaw;
+      let catId = chosenCatId || "auto";
+      let genre = "";
+      let year: number | undefined;
+      let accessTier: "free" | "vip" = "free";
+      let desc = "";
+
+      if (hasPipe) {
+        const parts = textRaw.split("|").map((p) => p.trim());
+        rawTitle = parts[0] || textRaw;
+        if (parts[1] && getCategories().some((c) => c.id === parts[1].toLowerCase())) {
+          catId = parts[1].toLowerCase();
+        }
+        if (parts[2]) genre = parts[2];
+        if (parts[3] && Number(parts[3])) year = Number(parts[3]);
+        if (parts[4]?.toLowerCase() === "vip") accessTier = "vip";
+        if (parts[5]) desc = parts[5];
+      }
+
+      if (!rawTitle.trim()) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Film yoki qism nomini yozib yuboring:",
+        });
+        return;
+      }
+
+      const attachedVid = pendingAdminVideo.get(userId);
+      const attachedPoster = pendingAdminPosterFileId.get(userId);
+      const visualFileId = attachedPoster || attachedVid?.thumbnailFileId;
+      let imgBase64: string | undefined;
+      let imgMime: string | undefined;
+      if (visualFileId && (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)) {
+        const dl = await downloadTelegramFileAsBase64(token, visualFileId).catch(() => null);
+        if (dl) {
+          imgBase64 = dl.base64;
+          imgMime = dl.mimeType;
+        }
+      }
+
+      const aiClass = await withTypingIndicator(token, chatId, () =>
+        classifyAndNormalizeUploadedMedia({
+          rawTitleOrCaption: rawTitle,
+          fileName: attachedVid?.fileName,
+          requestedCategoryId: catId,
+          imageBase64: imgBase64,
+          imageMimeType: imgMime,
+          enableWebSearch: true,
+        })
+      );
+
+      const epHintForSave =
+        aiClass.hasExplicitPart && aiClass.episodeNumber
+          ? ` ${aiClass.season && aiClass.season > 1 ? `${aiClass.season}-fasl ` : ""}${aiClass.episodeNumber}-qism`
+          : "";
+
+      const result = smartUpsertMovieOrPart({
+        rawTitleOrCaption: `${aiClass.canonicalTitle}${epHintForSave}`,
+        categoryId: catId === "auto" ? aiClass.categoryId : catId,
+        forceCategoryId: catId === "auto" ? aiClass.categoryId : undefined,
+        originalTitle: aiClass.originalTitle,
+        genre: genre || aiClass.genre || "Drama",
+        year: year || aiClass.year,
+        accessTier,
+        description: desc || aiClass.description || undefined,
+        durationMin: attachedVid?.duration
+          ? Math.round(attachedVid.duration / 60) || 105
+          : 105,
+        posterFileId: attachedPoster,
+        telegramFileId: attachedVid?.fileId,
+        fileUniqueId: attachedVid?.fileUniqueId,
+        fileName: attachedVid?.fileName,
+        caption: attachedVid?.caption,
+        addedById: userId,
+        actorName: staffMember?.name || "Admin",
+        deferAutoPromoteAbove10: true,
+        aiDetectedSeries: aiClass.isLikelySeries || aiClass.mediaKind === "serial",
+        seriesConfidence: aiClass.confidence,
+      });
+
+      pendingAdminVideo.delete(userId);
+      pendingAdminVideoQueue.delete(userId);
+      pendingAdminPosterFileId.delete(userId);
+      await sendMovieSaveResultWithSerialGuard({
+        token,
+        chatId,
+        result,
+        rawInputTitle: rawTitle,
+        aiMeta: aiClass,
+      });
+      return;
+    }
+
+    if (activeMode === "admin_insert_slot_ep" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const slot = pendingSlotTarget.get(userId);
+      const numMatch = textRaw.match(/^(\d{1,2})\s*[-x:]?\s*(\d{1,3})$/) || textRaw.match(/(\d{1,3})/);
+      if (slot && numMatch) {
+        if (numMatch[2]) {
+          slot.season = Math.max(1, Number(numMatch[1]));
+          slot.episodeNumber = Math.max(1, Number(numMatch[2]));
+        } else {
+          slot.episodeNumber = Math.max(1, Number(numMatch[1]));
+        }
+        pendingSlotTarget.set(userId, slot);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `📥 Tayyor: <b>${slot.season}-fasl ${slot.episodeNumber}-qism</b>.\nEndi şu qismning video faylini yuboring (avtomatik tartibdagi öz örniga joylanadi):`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "Qism raqamini yuboring (masalan: <code>3</code> yoki <code>2-fasl 3-qism</code>) yoxud töğridan-töğri video fayl yuboring:",
+        parse_mode: "HTML",
+      });
+      return;
+    }
+
+    if (
+      activeMode === "admin_channel_add" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      userDialogModes.set(mKey, "idle");
+      const parts = textRaw.split("|").map((p) => p.trim());
+      const rawUser = parts[0] || "";
+      const handleMatch = rawUser.match(/(?:https?:\/\/t\.me\/|@)?([A-Za-z0-9_]{4,})/);
+      if (!handleMatch?.[1]) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Kanal username’i topilmadi. Masalan: <code>@cinerova_kanal | Rasmiy Kanal</code>",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const handle = `@${handleMatch[1]}`;
+      const chName = parts[1] || handle;
+      const invite = parts[2] || `https://t.me/${handleMatch[1]}`;
+      const saved = upsertSponsorChannel({
+        name: chName,
+        username: handle,
+        inviteLink: invite,
+        isActive: true,
+        actorName: staffMember.role === "founder" ? "Tizim" : staffMember.name,
+      });
+      if (!isPersonalBot && staffMember.role === "founder") {
+        recordFounderDirective(
+          `channel:${saved.username.toLowerCase()}`,
+          `Kanal ${saved.username} qöşildi`
+        );
+      }
+      await sendAdminChannelsMenu(token, chatId, staffMember.role);
+      return;
+    }
+
+    if (
+      activeMode === "admin_team_add" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      userDialogModes.set(mKey, "idle");
+      const { targetUser, customName } = parseStaffTargetInput(
+        textRaw,
+        update.message.forward_from
+      );
+      if (!targetUser) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Foydalanuvçi topilmadi. Botga /start bosgan şaxsning <code>@username</code> ini yoki Telegram ID sini kiriting yoxud xabarini forward qiling:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:team" }]],
+          },
+        });
+        return;
+      }
+      try {
+        const added =
+          isPersonalBot && blueprint?.id
+            ? addOrUpdateBotTeamMember(blueprint.id, {
+                name: customName || targetUser.name,
+                telegramUserId: targetUser.id,
+                username: targetUser.username,
+                role: "admin",
+                actorName: staffMember.name,
+              })
+            : addOrUpdateTeamMember({
+                name: customName || targetUser.name,
+                telegramUserId: targetUser.id,
+                username: targetUser.username,
+                role: "admin",
+                actorName: staffMember.role === "founder" ? "Tizim" : staffMember.name,
+              });
+        let delivered = false;
+        try {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: added.telegramUserId,
+            text: "🛡 Sizga botning <b>Admin</b> vakolati berildi!\nBoşqaruv panelini oçiş uçun quyidagi <b>«🛡 Boşqaruv paneli»</b> tugmasini bosing yoki /admin yuboring.",
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(true, isPersonalBot, added.telegramUserId),
+          });
+          delivered = true;
+        } catch {
+          delivered = false;
+        }
+        const warnText = buildUnverifiedIdWarning(
+          added.telegramUserId,
+          delivered,
+          targetUser.foundInDb
+        );
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ <b>${escapeHtml(added.name)}</b> (ID: <code>${added.telegramUserId}</code>${added.username ? `, ${escapeHtml(added.username)}` : ""}) ADMIN etib tayinlandi!${warnText}`,
+          parse_mode: "HTML",
+        });
+        await sendAdminMemberDetailMenu(token, chatId, added.id, blueprint);
+      } catch (err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Admin qöşib bölmadi.")}`,
+        });
+      }
+      return;
+    }
+
+    if (
+      activeMode === "admin_team_swap" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      userDialogModes.set(mKey, "idle");
+      const oldUid = pendingSwapTargetAdmin.get(userId);
+      pendingSwapTargetAdmin.delete(userId);
+      if (!oldUid) return;
+      const { targetUser, customName } = parseStaffTargetInput(
+        textRaw,
+        update.message.forward_from
+      );
+      const newName = customName || targetUser?.name || "";
+      if (!targetUser || !newName) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Foydalanuvçi topilmadi. Yangi adminning <code>@username</code> ini yoki Telegram ID sini kiriting yoxud xabarini forward qiling:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:team" }]],
+          },
+        });
+        return;
+      }
+      try {
+        const res =
+          isPersonalBot && blueprint?.id
+            ? replaceBotAdminMember(blueprint.id, {
+                actorName: staffMember.name,
+                oldAdminTelegramUserId: oldUid,
+                newTelegramUserId: targetUser.id,
+                newName,
+                newUsername: targetUser.username,
+              })
+            : replaceAdminMember({
+                actorId: userId,
+                actorRole: staffMember.role,
+                actorName: staffMember.role === "founder" ? "Tizim" : staffMember.name,
+                oldAdminTelegramUserId: oldUid,
+                newTelegramUserId: targetUser.id,
+                newName,
+                newUsername: targetUser.username,
+              });
+        let delivered = false;
+        try {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: res.newAdmin.telegramUserId,
+            text: "🛡 Sizga botning <b>Admin</b> vakolati berildi!\nBoşqaruv panelini oçiş uçun quyidagi <b>«🛡 Boşqaruv paneli»</b> tugmasini bosing yoki /admin yuboring.",
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(true, isPersonalBot, res.newAdmin.telegramUserId),
+          });
+          delivered = true;
+        } catch {
+          delivered = false;
+        }
+        const warnText = buildUnverifiedIdWarning(
+          res.newAdmin.telegramUserId,
+          delivered,
+          targetUser.foundInDb
+        );
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🔄 Admin almaştirildi: <b>${escapeHtml(res.removedAdmin.name)}</b> → <b>${escapeHtml(res.newAdmin.name)}</b> (ID: <code>${res.newAdmin.telegramUserId}</code>).${warnText}`,
+          parse_mode: "HTML",
+        });
+        await sendAdminTeamMenu(token, chatId, staffMember.role, blueprint);
+      } catch (err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Almaştirib bölmadi.")}`,
+        });
+      }
+      return;
+    }
+
+    if (
+      activeMode === "admin_transfer_owner" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      userDialogModes.set(mKey, "idle");
+      const { targetUser, customName } = parseStaffTargetInput(
+        textRaw,
+        update.message.forward_from
+      );
+      const newName = customName || targetUser?.name || "";
+      if (!targetUser || !newName) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Foydalanuvçi topilmadi. Yangi Ownerning <code>@username</code> ini yoki Telegram ID sini kiriting yoxud xabarini forward qiling:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:team" }]],
+          },
+        });
+        return;
+      }
+      try {
+        const res =
+          isPersonalBot && blueprint?.id
+            ? transferBotOwnership(blueprint.id, {
+                actorId: userId,
+                actorName: staffMember.name,
+                targetTelegramUserId: targetUser.id,
+                targetName: newName,
+                targetUsername: targetUser.username,
+              })
+            : transferOwnership({
+                actorId: userId,
+                actorRole: staffMember.role,
+                actorName: staffMember.role === "founder" ? "Tizim" : staffMember.name,
+                targetTelegramUserId: targetUser.id,
+                targetName: newName,
+                targetUsername: targetUser.username,
+                demotePreviousTo: "user",
+              });
+        let delivered = false;
+        try {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: res.newOwner.telegramUserId,
+            text: `👑 Tabriklaymiz! Sizga botning töliq <b>Owner (Ega)</b> vakolati topşirildi.\nBoşqariş uçun quyidagi <b>«🛡 Boşqaruv paneli»</b> tugmasini bosing yoki /admin yuboring.`,
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(true, isPersonalBot, res.newOwner.telegramUserId),
+          });
+          delivered = true;
+        } catch {
+          delivered = false;
+        }
+        const warnText = buildUnverifiedIdWarning(
+          res.newOwner.telegramUserId,
+          delivered,
+          targetUser.foundInDb
+        );
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `👑 Egalik (Owner) muvaffaqiyatli ötkazildi!\nYangi Owner: <b>${escapeHtml(res.newOwner.name)}</b> (ID: <code>${res.newOwner.telegramUserId}</code>${res.newOwner.username ? `, ${escapeHtml(res.newOwner.username)}` : ""})${warnText}`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(
+            Boolean(resolveEffectiveStaff(userId, isPersonalBot, blueprint)),
+            isPersonalBot,
+            userId
+          ),
+        });
+      } catch (err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Egalikni ötkazib bölmadi.")}`,
+        });
+      }
+      return;
+    }
+
+    if (activeMode === "admin_broadcast" && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+      const draft = pendingBroadcastDraft.get(userId) ?? {
+        audience: "all",
+        title: "CINEROVA E’loni",
+        message: "",
+        messageType: "text",
+      };
+      draft.message = textRaw;
+      pendingBroadcastDraft.set(userId, draft);
+      userDialogModes.set(mKey, "idle");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `📝 Xabar tayyor (${
+          draft.scope === "all_platform"
+            ? "🌐 Butun platforma"
+            : draft.scope === "channels"
+              ? "📢 Kanallar"
+              : draft.scope === "bots"
+                ? "🤖 Botlar"
+                : "👤 Foydalanuvçilar"
+        } · ${draft.audience === "vip" ? "👑 VIP" : draft.audience === "free" ? "🆓 Oddiy" : "👥 Barcha"}):\n\n<i>${escapeHtml(textRaw.slice(0, 350))}</i>\n\nPastdagi tugma orqali xabar ostiga inlayn tugma qöşişingiz yoki darhol yuborişingiz mumkin:`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🔗 Inlayn tugma qöşiş", callback_data: "adm:bc_add_btn" }],
+            [{ text: "🚀 Hozir yuboriş", callback_data: "adm:bc_send" }],
+            [{ text: "❌ Bekor qiliş", callback_data: "adm:home" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (activeMode === "admin_broadcast_btn_label" && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+      const draft = pendingBroadcastDraft.get(userId);
+      if (!draft) {
+        userDialogModes.set(mKey, "idle");
+        return;
+      }
+      const btnLabel = textRaw.trim().slice(0, 64);
+      if (!btnLabel) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Tugma nomi böş bölmasin. Iltimos, tugma nomini yozib yuboring (masalan: <i>Kanalga qöşiliş</i>):",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      draft.buttonText = btnLabel;
+      pendingBroadcastDraft.set(userId, draft);
+      userDialogModes.set(mKey, "admin_broadcast_btn_url");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🔗 <b>2-qadam:</b> Endi «<b>${escapeHtml(btnLabel)}</b>» tugmasi uçun havolani (<code>https://t.me/...</code>, <code>@kanal</code>) yoki kino kodini (masalan: <code>1</code>) yuboring:`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]],
+        },
+      });
+      return;
+    }
+
+    if (activeMode === "admin_broadcast_btn_url" && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+      const draft = pendingBroadcastDraft.get(userId);
+      if (!draft) {
+        userDialogModes.set(mKey, "idle");
+        return;
+      }
+      const parsedTarget = normalizeBroadcastButtonUrl(textRaw);
+      if (!parsedTarget) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Töri havola (<code>https://t.me/...</code> yoki <code>@kanal</code>) yoxud raqamli kino kodini (masalan: <code>1</code>) kiriting:",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      if (parsedTarget.kind === "movie") {
+        draft.movieCode = parsedTarget.code;
+        draft.buttonUrl = undefined;
+      } else {
+        draft.buttonUrl = parsedTarget.url;
+        draft.movieCode = undefined;
+      }
+      pendingBroadcastDraft.set(userId, draft);
+      userDialogModes.set(mKey, "idle");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "✅ <b>Inlayn tugma xabarga biriktirildi!</b>",
+          "",
+          `🏷 Tugma nomi: <b>${escapeHtml(draft.buttonText || "🔗 Oçiş")}</b>`,
+          parsedTarget.kind === "movie"
+            ? `🎬 Kino kodi: <code>${escapeHtml(parsedTarget.code)}</code>`
+            : `🔗 Havola: <code>${escapeHtml(parsedTarget.url)}</code>`,
+          "",
+          "Hamma foydalanuvçilarga yuboriş uçun «🚀 Hozir yuboriş» tugmasini bosing:",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🚀 Hozir yuboriş", callback_data: "adm:bc_send" }],
+            [{ text: "✏️ Tugmani özgartiriş", callback_data: "adm:bc_add_btn" }],
+            [{ text: "❌ Bekor qiliş", callback_data: "adm:home" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (activeMode === "admin_broadcast_btn" && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+      const draft = pendingBroadcastDraft.get(userId);
+      if (!draft) {
+        userDialogModes.set(mKey, "idle");
+        return;
+      }
+      if (textRaw.includes("|")) {
+        const [btnLbl, btnUrl] = textRaw.split("|").map((s) => s.trim());
+        const normalized = btnUrl ? normalizeBroadcastButtonUrl(btnUrl) : null;
+        if (btnLbl && normalized) {
+          draft.buttonText = btnLbl;
+          if (normalized.kind === "movie") {
+            draft.movieCode = normalized.code;
+          } else {
+            draft.buttonUrl = normalized.url;
+          }
+        }
+      } else {
+        const normalized = normalizeBroadcastButtonUrl(textRaw);
+        if (normalized?.kind === "url") {
+          draft.buttonText = draft.buttonText || "🔗 Havolani oçiş";
+          draft.buttonUrl = normalized.url;
+        } else if (normalized?.kind === "movie") {
+          draft.movieCode = normalized.code;
+        }
+      }
+      pendingBroadcastDraft.set(userId, draft);
+      userDialogModes.set(mKey, "idle");
+      const result = await broadcastToTelegramUsers({
+        title: draft.title,
+        message: draft.message,
+        messageType: draft.messageType,
+        telegramFileId: draft.fileId,
+        movieCode: draft.movieCode,
+        buttonText: draft.buttonText,
+        buttonUrl: draft.buttonUrl,
+        audience: draft.audience,
+        scope: draft.scope,
+        targetChannelId: draft.targetChannelId,
+        primaryBotId: blueprint?.id,
+      });
+      pendingBroadcastDraft.delete(userId);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `📢 Ommaviy xabar yuborildi:\n✅ Yetkazildi: <b>${result.delivered}</b>\n🚫 Bloklaganlar: <b>${result.blocked}</b>\n⚠️ Xatolar: <b>${result.failed}</b>`,
+        parse_mode: "HTML",
+      });
+      return;
+    }
+
+    if (
+      activeMode === "admin_grant_vip" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      userDialogModes.set(mKey, "idle");
+      const fwd = update.message.forward_from;
+      const found = fwd
+        ? { id: fwd.id, name: fwd.first_name || "Foydalanuvchi", username: fwd.username }
+        : findUserByIdOrUsername(textRaw);
+      if (!found) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Foydalanuvçi topilmadi. Telegram ID (masalan: <code>642819201</code>), <code>@username</code> yuboring yoki xabarini forward qiling:",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      pendingVipTargetUser.set(userId, {
+        userId: found.id,
+        label: found.username ? `${found.name} (${found.username})` : `${found.name} (${found.id})`,
+      });
+      const plans = getVipPlans();
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `👑 Tanlangan foydalanuvçi: <b>${escapeHtml(found.name)}</b> (ID: <code>${found.id}</code>)\n\nQaysi muddatga Premium faollaştirasiz?`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "⚡ 3 kun (Sinov)", callback_data: `adm_vip_dur:${found.id}:custom_3` }, { text: "⚡ 7 kun (Sinov)", callback_data: `adm_vip_dur:${found.id}:custom_7` }],
+            ...plans.map((p) => [
+              {
+                text: `👑 ${p.name} (${p.durationLabel})`,
+                callback_data: `adm_vip_dur:${found.id}:${p.id}`,
+              },
+            ]),
+            [{ text: "❌ Bekor qiliş", callback_data: "adm:vip_hub" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (
+      activeMode === "admin_revoke_vip" &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      userDialogModes.set(mKey, "idle");
+      const fwd = update.message.forward_from;
+      const found = fwd
+        ? { id: fwd.id, name: fwd.first_name || "Foydalanuvchi", username: fwd.username }
+        : findUserByIdOrUsername(textRaw);
+      if (!found) {
+        userDialogModes.set(mKey, "admin_revoke_vip");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Foydalanuvçi topilmadi. Obunani bekor qiliş uçun Telegram ID (masalan: <code>642819201</code>), <code>@username</code> yuboring yoki xabarini forward qiling:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:vip_hub" }]],
+          },
+        });
+        return;
+      }
+      revokePremium(
+        found.id,
+        staffMember.role === "founder" ? "Tizim" : staffMember.name
+      );
+      const idLabel = found.username ? `${found.username.startsWith("@") ? found.username : `@${found.username}`} (${found.id})` : String(found.id);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🚫 <code>${escapeHtml(idLabel)}</code> obunasi bekor qilindi.`,
+        parse_mode: "HTML",
+      });
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: found.id,
+        text: "ℹ️ CINEROVA Premium/VIP obunangiz administrator tomonidan bekor qilindi.",
+        parse_mode: "HTML",
+      }).catch(() => undefined);
+      await sendAdminVipListView(token, chatId);
+      return;
+    }
+
+    // Direct Telegram swipe-reply (reply_to_message) routing for two-way support threads
+    if (
+      activeMode === "idle" &&
+      update.message.reply_to_message?.message_id &&
+      !textRaw.startsWith("/") &&
+      !MENU_CANONICAL_MAP.has(canonicalMenuNorm)
+    ) {
+      const route = findSupportRouteByMessage(chatId, update.message.reply_to_message.message_id);
+      if (route && route.direction === "staff_to_user") {
+        await deliverUserMessageToStaff({
+          token,
+          userId,
+          firstName,
+          username,
+          text: textRaw,
+          preferredStaffId: route.staffUserId,
+          isReply: true,
+          blueprint,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✅ Javobingiz administratorga yuborildi!",
+        });
+        return;
+      }
+      if (route && route.direction === "user_to_staff" && isStaff) {
+        const res = await deliverStaffMessageToUser({
+          token,
+          staffId: userId,
+          targetUserId: route.userId,
+          text: textRaw,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: res.delivered
+            ? `✅ Javobingiz <code>${route.userId}</code> foydalanuvçisiga yuborildi!`
+            : `❌ Yuborib bölmadi: ${escapeHtml(res.error || "Bot bloklangan")}`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const repSummary = `${replyCtx?.text || ""} ${replyCtx?.caption || ""}`;
+      if (!isStaff && replyCtx?.fromBot && /Administrator xabari/i.test(repSummary)) {
+        await deliverUserMessageToStaff({
+          token,
+          userId,
+          firstName,
+          username,
+          text: textRaw,
+          isReply: true,
+          blueprint,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✅ Javobingiz administratorga yuborildi!",
+        });
+        return;
+      }
+    }
+
+    // Menu buttons
+    if (canonicalTextRaw === "🔎 Qidiriş") {
+      userDialogModes.set(mKey, "awaiting_search");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "🔎 Qaysi filmni izlayapsiz? Film kodi (masalan: <code>1</code>) yoki nomini yozib yuboring:",
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "❌ Bekor qiliş", callback_data: "cancel_mode" },
+              { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (canonicalTextRaw === "🎬 Katalog") {
+      clearUserNavStack(mKey);
+      pushUserNavRoute(mKey, { kind: "catalog" });
+      await sendCatalogCategoriesMenu(token, chatId);
+      return;
+    }
+
+    if (canonicalTextRaw === "🆕 Yangilar") {
+      clearUserNavStack(mKey);
+      pushUserNavRoute(mKey, { kind: "recent", page: 1 });
+      await sendRecentMoviesMenu(token, chatId, 1, blueprint?.botUsername);
+      return;
+    }
+
+    if (canonicalTextRaw === "🔥 Eng maşhurlar") {
+      clearUserNavStack(mKey);
+      pushUserNavRoute(mKey, { kind: "popular", page: 1 });
+      await sendMonthlyPopularMoviesMenu(token, chatId, 1);
+      return;
+    }
+
+    if (canonicalTextRaw === "❤️ Sevimlilar") {
+      clearUserNavStack(mKey);
+      pushUserNavRoute(mKey, { kind: "favorites" });
+      const movies = getMovies(false);
+      const favMovies = movies.filter((m) => userRecord.favoriteCodes.includes(m.code));
+      if (favMovies.length === 0) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Sevimli filmlar röyxatingiz böş. Istalgan film ostidagi «❤️ Sevimlilarga saqlaş» tugmasini bosing.",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "🎬 Katalogni oçiş", callback_data: "menu:catalog" }],
+              [
+                { text: "⬅️ Orqaga", callback_data: "nav:back" },
+                { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+              ],
+            ],
+          },
+        });
+        return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `❤️ Siz saqlagan sevimli filmlar (${favMovies.length} ta):`,
+        reply_markup: {
+          inline_keyboard: [
+            ...buildMovieGridRows(favMovies.slice(0, 15), 2),
+            [
+              { text: "⬅️ Orqaga", callback_data: "nav:back" },
+              { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (canonicalTextRaw === "📜 Köriş tarixi") {
+      clearUserNavStack(mKey);
+      pushUserNavRoute(mKey, { kind: "history", page: 1 });
+      await sendWatchHistoryView(token, chatId, userId, 1);
+      return;
+    }
+
+    if (canonicalTextRaw === "👑 Premium") {
+      await sendPremiumMenu(token, chatId, userId, blueprint);
+      return;
+    }
+
+    if (canonicalTextRaw === "🤖 Şaxsiy bot oçiş") {
+      if (isPersonalBot) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Şaxsiy bot yaratish faqat asosiy @CINEROVA_Bot da mavjud.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      await sendPersonalBotsMenu(token, chatId, userId);
+      return;
+    }
+
+    if (canonicalTextRaw === "📝 Kino buyurtma") {
+      userDialogModes.set(mKey, "awaiting_request");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "📝 Qaysi film yoki serialni katalogga qöşişimizni xohlaysiz? Nomini (yoki yilini) yozib yuboring:",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "❌ Bekor qiliş", callback_data: "cancel_mode" },
+              { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (canonicalTextRaw === "👤 Profil va Aloqa" || canonicalTextRaw === "ℹ️ Yordam va Aloqa") {
+      await sendUserProfileHub({
+        token,
+        chatId,
+        userId,
+        userRecord,
+        staffMember: staffMember ?? null,
+        blueprint,
+      });
+      return;
+    }
+
+    if (canonicalTextRaw === "📊 Statistika") {
+      const stats = computePlatformStats();
+      const activeVips = getManagedActiveVipSubscribers().length;
+      const lines = [
+        "📊 <b>CINEROVA Platforma Statistikasi</b>",
+        "",
+        `👥 Jami foydalanuvçilar: <b>${stats.totalUsers}</b>`,
+        `📈 Bugun: <b>+${stats.joinedToday}</b>`,
+        ` Hafta: <b>+${stats.joinedWeek}</b>`,
+        ` Oy: <b>+${stats.joinedMonth}</b>`,
+        `⚡ Faol (7 kun): <b>${stats.activeUsers}</b>`,
+        ` 👑 Faol VIP/Premium: <b>${activeVips}</b>`,
+        `🎬 Kinolar: <b>${stats.totalMovies}</b>`,
+        ` 🎨 Multfilmlar: <b>${stats.totalCartoons}</b>`,
+        `📺 Seriallar: <b>${stats.totalSeries}</b>`,
+        ` 📦 Boşqa: <b>${stats.totalOther}</b>`,
+        `👁 Jami tomoşalar: <b>${stats.totalMovieViews}</b>`,
+      ];
+      if (staffMember) {
+        lines.push(
+          "",
+          "🛡 <b>Vakolatli Boşqaruv Körsatkiçlari:</b>",
+          ...(!isPersonalBot
+            ? [`🤖 Şaxsiy botlar: <b>${stats.activePersonalBotsCount}</b> faol / <b>${stats.expiredPersonalBotsCount}</b> tugagan`]
+            : []),
+          `📢 Reklama: <b>${stats.totalAdImpressions}</b> köriş / <b>${stats.totalAdClicks}</b> bosiş`
+        );
+      } else {
+        const historyCount = getEnrichedWatchHistory(userId, 1, 1).total;
+        lines.push(
+          "",
+          "👤 <b>Şaxsiy körsatkiçlaringiz:</b>",
+          `🔎 Qidiruv sörovlari: <b>${userRecord.requestsCount}</b>`,
+          ` 📜 Tomoşalar: <b>${historyCount}</b>`,
+          `❤️ Sevimlilar: <b>${userRecord.favoriteCodes.length}</b>`,
+          ` 🤝 Taklif qilingan döstlar: <b>${userRecord.referralsCount}</b>`
+        );
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: lines.join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]],
+        },
+      });
+      return;
+    }
+
+    if (canonicalTextRaw === "📜 Buyruqlar jadvali") {
+      await sendPublicCommandsTable(token, chatId, isStaff);
+      return;
+    }
+
+    // Explicit awaiting_search mode handler
+    const cleanCode = textRaw.replace(/^#/, "").trim();
+    const byCode = getMovieByCode(cleanCode, false);
+    const byEp = getEpisodeByCode(cleanCode);
+
+    if (activeMode === "awaiting_search") {
+      userDialogModes.set(mKey, "idle");
+      if (byCode || byEp || /^\d{1,6}$/.test(cleanCode)) {
+        clearUserNavStack(mKey);
+        pushUserNavRoute(mKey, { kind: "movie", code: cleanCode });
+        await deliverMovieOrEpisodeFlow(token, chatId, userRecord, cleanCode, blueprint?.botUsername);
+        return;
+      }
+      const searchHits = searchCatalogMovies(textRaw, false);
+      if (searchHits.length > 0) {
+        clearUserNavStack(mKey);
+        pushUserNavRoute(mKey, { kind: "search", query: textRaw });
+        appendAiSessionTurn(
+          userId,
+          "assistant",
+          `Qidiruv natijalari («${textRaw}»): ${searchHits.slice(0, 6).map((m) => `${m.code} ${m.title}`).join(", ")}`
+        );
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🔎 «${escapeHtml(textRaw)}» böyiça topilgan filmlar (${searchHits.length} ta):`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              ...buildMovieGridRows(searchHits.slice(0, 15), 2),
+              [
+                { text: "⬅️ Orqaga", callback_data: "nav:back" },
+                { text: "🎬 Katalog (Filmlar)", callback_data: "menu:catalog" },
+              ],
+              [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+            ],
+          },
+        });
+        return;
+      }
+      const searchAiRes = await withTypingIndicator(token, chatId, () =>
+        runUnifiedAiTurn({
+          userId,
+          userName: username ? `${firstName} (@${username})` : firstName,
+          message: textRaw,
+          replyTo: replyCtx,
+          currentMenu: describeCurrentNavMenu(botKey, userId, activeMode),
+          isPersonalBot,
+          personalBotId: blueprint?.id,
+        })
+      );
+      await sendAiResponseToTelegram(token, chatId, searchAiRes);
+      return;
+    }
+
+    // Bare movie code delivery (even on reply if user typed an explicit code)
+    if (byCode || byEp || /^\d{1,6}$/.test(cleanCode)) {
+      userDialogModes.set(mKey, "idle");
+      clearUserNavStack(mKey);
+      pushUserNavRoute(mKey, { kind: "movie", code: cleanCode });
+      await deliverMovieOrEpisodeFlow(token, chatId, userRecord, cleanCode, blueprint?.botUsername);
+      return;
+    }
+
+    // When replying to a message, preserve conversational context and route through Unified AI instead of flat title matching
+    const looksLikeManagement =
+      /(ochir|qosh|tayinla|tuz|tekshir|statistika|hisobot|admin|owner|founder|kanal|reklama|tolov|shaxsiy bot|tartibga|birlashtir|royxat|salom|yordam|nimalar|audit|xato|shikoyat|xabar yubor|sozlama|tahrir|ozgartir|korsat|premyera qil|vip qil|sahifa|instagram|tiktok|youtube|menyu|tugma|tarif|yarat|och|yashir|banner|atvet|shuni|buni|uni|osha)/i.test(
+        normTextRaw
+      );
+    const directMatches =
+      replyCtx || looksLikeManagement
+        ? []
+        : searchCatalogMovies(textRaw, false);
+    if (directMatches.length > 0) {
+      userDialogModes.set(mKey, "idle");
+      clearUserNavStack(mKey);
+      pushUserNavRoute(mKey, { kind: "search", query: textRaw });
+      appendAiSessionTurn(
+        userId,
+        "assistant",
+        `Qidiruv natijalari («${textRaw}»): ${directMatches.slice(0, 6).map((m) => `${m.code} ${m.title}`).join(", ")}`
+      );
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🔎 «${escapeHtml(textRaw)}» böyiça topilgan filmlar:`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            ...buildMovieGridRows(directMatches.slice(0, 15), 2),
+            [
+              { text: "⬅️ Orqaga", callback_data: "nav:back" },
+              { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    // All remaining conversational/management/vision/reply messages go through Unified AI Turn (with history + replyTo)
+    const replyImg = await downloadReplyPhotoIfNeeded(token, update.message);
+    const aiRes = await withTypingIndicator(token, chatId, () =>
+      runUnifiedAiTurn({
+        userId,
+        userName: username ? `${firstName} (@${username})` : firstName,
+        message: textRaw,
+        replyTo: replyCtx,
+        currentMenu: describeCurrentNavMenu(botKey, userId, activeMode),
+        imageBase64: replyImg?.base64,
+        imageMimeType: replyImg?.mimeType,
+        isPersonalBot,
+        personalBotId: blueprint?.id,
+      })
+    );
+    if (aiRes.sozlashActive) {
+      userDialogModes.set(mKey, "sozlash_ai");
+    } else {
+      userDialogModes.set(mKey, "idle");
+    }
+    await sendAiResponseToTelegram(token, chatId, aiRes);
+    return;
+  }
+
+  if (update.callback_query) {
+    const cq = update.callback_query;
+    const chatId = cq.message?.chat?.id ?? cq.from.id;
+    const userId = cq.from.id;
+    const data = cq.data ?? "";
+    const staffMember = resolveEffectiveStaff(userId, isPersonalBot, blueprint);
+    const isStaff = Boolean(staffMember);
+    const mKey = modeKey(botKey, userId);
+
+    const userRecord = upsertUser(
+      userId,
+      cq.from.first_name ?? "Foydalanuvchi",
+      cq.from.username
+    );
+    upsertBotSubscriber(
+      blueprint?.id || "bot-cinerova",
+      userId,
+      cq.from.first_name ?? "Foydalanuvchi",
+      cq.from.username
+    );
+
+    await callTelegramWithToken(token, "answerCallbackQuery", {
+      callback_query_id: cq.id,
+    }).catch(() => undefined);
+
+    const shouldDeleteMenuBeforeRender =
+      data === "nav:back" ||
+      data === "cancel_mode" ||
+      data === "contact_admin" ||
+      data === "start_request" ||
+      data === "create_bot" ||
+      data === "vip_info" ||
+      data === "vip_guide" ||
+      data === "vip_web_pay" ||
+      data === "partner_info" ||
+      data === "clear_history" ||
+      data.startsWith("menu:") ||
+      data.startsWith("cat:") ||
+      data.startsWith("cat_page:") ||
+      data.startsWith("cat_sort:") ||
+      data.startsWith("recent_page:") ||
+      data.startsWith("pop_page:") ||
+      data.startsWith("hist_page:") ||
+      data.startsWith("series:") ||
+      data.startsWith("season:") ||
+      data.startsWith("ep_page:") ||
+      data.startsWith("page:") ||
+      data.startsWith("report_movie:") ||
+      data.startsWith("user_reply_staff:") ||
+      data.startsWith("mybot") ||
+      data.startsWith("pbots:") ||
+      data.startsWith("ai:") ||
+      data.startsWith("fnd:") ||
+      data.startsWith("adm:") ||
+      data.startsWith("adm_") ||
+      data.startsWith("hidden:") ||
+      data.startsWith("req_");
+
+    if (shouldDeleteMenuBeforeRender) {
+      await tryDeleteClickedMenu(token, cq, true);
+    }
+
+    if (data === "nav:back") {
+      userDialogModes.set(mKey, "idle");
+      const targetRoute = popUserNavRoute(mKey);
+      await replayUserNavRoute({
+        token,
+        chatId,
+        userId,
+        userRecord,
+        isStaff,
+        isPersonalBot,
+        blueprint,
+        route: targetRoute,
+      });
+      return;
+    }
+
+    if (data === "cancel_mode") {
+      const prevMode = userDialogModes.get(mKey) ?? "idle";
+      userDialogModes.set(mKey, "idle");
+      setSozlashSessionActive(userId, false);
+      pendingAdminCategoryId.delete(userId);
+      pendingAdminVideo.delete(userId);
+      pendingAdminVideoQueue.delete(userId);
+      pendingAdminPosterFileId.delete(userId);
+      pendingPaymentPlanId.delete(userId);
+      pendingBotExtPayment.delete(userId);
+      pendingSlotTarget.delete(userId);
+      pendingBroadcastDraft.delete(userId);
+      pendingVipTargetUser.delete(userId);
+      pendingSwapTargetAdmin.delete(userId);
+      pendingPlanEditId.delete(userId);
+      pendingPlanCreateTier.delete(userId);
+      pendingStaffMessageTarget.delete(userId);
+      pendingStaffRequestId.delete(userId);
+      pendingUserReplyStaffId.delete(userId);
+
+      if (
+        staffMember &&
+        (prevMode === "admin_team_add" || prevMode === "admin_transfer_owner" || prevMode === "admin_team_swap")
+      ) {
+        await sendAdminTeamMenu(token, chatId, staffMember.role, blueprint);
+        return;
+      }
+      if (staffMember && prevMode === "admin_channel_add") {
+        await sendAdminChannelsMenu(token, chatId, staffMember.role);
+        return;
+      }
+      if (staffMember && (prevMode === "admin_edit_plan" || prevMode === "admin_add_plan")) {
+        await sendAdminPlansEditMenu(token, chatId);
+        return;
+      }
+      if (staffMember && (prevMode === "admin_grant_vip" || prevMode === "admin_revoke_vip" || prevMode === "admin_edit_card" || prevMode === "admin_edit_bank")) {
+        await sendAdminVipHub(token, chatId);
+        return;
+      }
+      if (staffMember && prevMode === "admin_batch_episodes") {
+        await sendAdminCatalogToolsMenu(token, chatId);
+        return;
+      }
+      if (staffMember && (prevMode.startsWith("admin_") || prevMode === "founder_add_target" || prevMode === "founder_allow_add")) {
+        await sendAdminHome(token, chatId, userId, isPersonalBot, blueprint);
+        return;
+      }
+      if (prevMode === "ai_chat") {
+        await sendAiHubMenu(token, chatId, userId, isStaff);
+        return;
+      }
+      if (prevMode === "awaiting_request" || prevMode === "awaiting_admin_message" || prevMode === "awaiting_bot_token") {
+        await sendUserProfileHub({ token, chatId, userId, userRecord, staffMember: staffMember ?? null, blueprint });
+        return;
+      }
+      if (prevMode === "awaiting_payment_receipt" || prevMode === "awaiting_bot_payment_receipt") {
+        await sendPremiumMenu(token, chatId, userId, blueprint);
+        return;
+      }
+
+      const behaviors = getBotBehaviors();
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text:
+          behaviors.mainMenuHeader ||
+          "❌ Jarayon bekor qilindi. <b>CINEROVA Asosiy Menyusi</b>dasiz:",
+        parse_mode: "HTML",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (data === "ai:chat") {
+      userDialogModes.set(mKey, "ai_chat");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "💬 <b>AI Erkin Savol-Javob (ChatGPT) rejimi faol!</b>",
+          "",
+          "Istalgan mavzuda savol bering — fan, dasturlaş, tarix, biznes, matn yoziş, maslahat yoki kino tavsiyalari böyiça darhol javob beraman:",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: "⏸ AI rejimini vaqtinça faolsizlantiriş",
+                callback_data: "ai:exit_temp",
+              },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data === "ai:image") {
+      userDialogModes.set(mKey, "idle");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "Kechirasiz, men rasm yarata olmayman. Lekin kinolar qidiriş, maslahat oliş yoki istalgan savolingizga javob berişda yordam bera olaman.",
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "💬 AI Savol-javob", callback_data: "ai:chat" }],
+            [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data === "ai:exit_temp") {
+      userDialogModes.set(mKey, "idle");
+      setSozlashSessionActive(userId, false);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "⏸ <b>AI rejimi vaqtinça faolsizlantirildi.</b>\n\nEndi odatiy katalog va tugmalardan foydalanişingiz mumkin. Qayta yoqiş uçun «🤖 AI Yordamçi» tugmasini bosing.",
+        parse_mode: "HTML",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (data.startsWith("fnd:")) {
+      if (isPersonalBot || (!isTrueFounder(userId) && !isAuthorizedFounderId(userId))) {
+        return;
+      }
+      if (data === "fnd:home") {
+        setFounderElevation(userId, true);
+        await sendFounderStealthHub(token, chatId, userId, 10 * 60_000);
+        return;
+      }
+      if (data === "fnd:activate") {
+        setFounderElevation(userId, true);
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚡ <b>Founder yaşirin qobilyati faollaştirildi!</b>\n\nEndi barcha maxfiy nazorat va boşqaruv imkoniyatlari yoqilgan.",
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(true, isPersonalBot, userId),
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      if (
+        data === "fnd:self_owner" ||
+        data === "fnd:self_admin" ||
+        data === "fnd:self_vip" ||
+        data === "fnd:self_user"
+      ) {
+        const targetStealth =
+          data === "fnd:self_owner"
+            ? "owner"
+            : data === "fnd:self_admin"
+              ? "admin"
+              : data === "fnd:self_vip"
+                ? "vip"
+                : "user";
+        setFounderStealthRole({ founderId: userId, role: targetStealth });
+        setFounderElevation(userId, false);
+        const nowStaff = Boolean(resolveEffectiveStaff(userId, isPersonalBot, blueprint));
+        const label =
+          targetStealth === "owner"
+            ? "👑 Owner"
+            : targetStealth === "admin"
+              ? "🛡 Admin"
+              : targetStealth === "vip"
+                ? "💎 VIP"
+                : "👤 Oddiy foydalanuvçi";
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Yaşirin rol muvaffaqiyatli belgilandi: <b>${label}</b>.\nMaxfiy nazoratni qayta oçiş uçun istalgan vaqt <code>/founder</code> yuboring.`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(nowStaff, isPersonalBot, userId),
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        if (nowStaff) {
+          await sendAdminHome(token, chatId, userId, isPersonalBot, blueprint);
+        }
+        return;
+      }
+      if (data === "fnd:allow_add") {
+        userDialogModes.set(mKey, "founder_allow_add");
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔑 <b>Founder ruxsatlar röyxatiga yangi ID qöşiş</b>\n\nFounder vakolatini çakira olişi mumkin bölgan şaxsning Telegram ID raqamini yuboring (masalan: <code>8744954482</code>):",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "fnd:home" }]],
+          },
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      if (data.startsWith("fnd:allow_del:")) {
+        const remId = Number(data.slice("fnd:allow_del:".length));
+        try {
+          removeAuthorizedFounderId(userId, remId);
+          const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+            chat_id: chatId,
+            text: `🗑 <code>${remId}</code> Founder ruxsatlar röyxatidan olib taşlandi.`,
+            parse_mode: "HTML",
+          });
+          scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        } catch (err) {
+          const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+            chat_id: chatId,
+            text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Olib taşlab bölmadi.")}`,
+          });
+          scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        }
+        await sendFounderStealthHub(token, chatId, userId, 10 * 60_000);
+        return;
+      }
+      if (data === "fnd:add_prompt") {
+        userDialogModes.set(mKey, "founder_add_target");
+        const candidateRows = buildTeamCandidateRows("fnd:add_pick", [userId]);
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "🔄 <b>Yangi Founder tayinlaş (/founderadd)</b>",
+            "",
+            "Yangi Founder qilinadigan şaxsni quyidan tanlang YOKI uning <code>@username</code> ini / Telegram ID sini yuboring (yoxud xabarini forward qiling):",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              ...candidateRows,
+              [{ text: "❌ Bekor qiliş", callback_data: "fnd:home" }],
+            ],
+          },
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      if (data.startsWith("fnd:add_pick:")) {
+        const targetUid = Number(data.slice("fnd:add_pick:".length));
+        userDialogModes.set(mKey, "idle");
+        const picked = findUserByIdOrUsername(String(targetUid));
+        if (!picked) {
+          const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+            chat_id: chatId,
+            text: "⚠️ Foydalanuvçi topilmadi.",
+          });
+          scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+          return;
+        }
+        try {
+          const res = transferTrueFounder({
+            actorId: userId,
+            targetTelegramUserId: picked.id,
+            targetName: picked.name,
+            targetUsername: picked.username,
+          });
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: res.newFounder.telegramUserId,
+            text: "🛡 Sizga tizimning maxfiy <b>FOUNDER</b> vakolati ötkazildi! Faollaştiriş uçun <code>/founder</code> buyruğini yuboring.",
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(true, false, res.newFounder.telegramUserId),
+          }).catch(() => undefined);
+          const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+            chat_id: chatId,
+            text: `✅ Founder vakolati <b>${escapeHtml(res.newFounder.name)}</b> (ID: <code>${res.newFounder.telegramUserId}</code>) ga ötkazildi!`,
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(
+              Boolean(resolveEffectiveStaff(userId, isPersonalBot, blueprint)),
+              isPersonalBot,
+              userId
+            ),
+          });
+          scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        } catch (err) {
+          const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+            chat_id: chatId,
+            text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Founderni ötkazib bölmadi.")}`,
+          });
+          scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        }
+        return;
+      }
+    }
+
+    if (data === "menu:commands") {
+      await sendPublicCommandsTable(token, chatId, isStaff);
+      return;
+    }
+
+    if (data.startsWith("grp:verify:")) {
+      const parts = data.split(":");
+      const targetGroupId = Number(parts[2]);
+      const targetUserId = Number(parts[3]);
+      if (targetUserId && userId !== targetUserId && !isStaff) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Bu tugma faqat xabar yozgan foydalanuvçi uçun!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      const gate = getGroupGate(targetGroupId);
+      const activeChannels = getChannels().filter((c) => c.isActive);
+      if (activeChannels.length > 0) {
+        const missing = await checkUserSubscriptions(token, userId, activeChannels);
+        if (missing.length > 0) {
+          await callTelegramWithToken(token, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text: `Avval kanalga a’zo böling: ${missing.map((m) => m.name).join(", ")}`,
+            show_alert: true,
+          }).catch(() => undefined);
+          return;
+        }
+      }
+      const started = hasUserStartedBot(userId) || isGroupMemberVerified(targetGroupId, userId);
+      if (!started) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Avval kanalga a’zo böling va «🤖 Botni faollaştiriş» tugmasi orqali /start bosing!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      markGroupMemberVerified(targetGroupId, userId);
+      await unmuteUserInGroup(token, targetGroupId, userId, gate?.chatType || "supergroup");
+      await callTelegramWithToken(token, "answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: "✅ Tasdiqlandi! Endi guruhda bemalol yoza olasiz.",
+        show_alert: true,
+      }).catch(() => undefined);
+      if (cq.message?.message_id) {
+        void callTelegramWithToken(token, "deleteMessage", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+        }).catch(() => undefined);
+      }
+      return;
+    }
+
+    if (data === "menu:main") {
+      userDialogModes.set(mKey, "idle");
+      clearUserNavStack(mKey);
+      setSozlashSessionActive(userId, false);
+      const behaviors = getBotBehaviors();
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: behaviors.mainMenuHeader || "🎬 <b>CINEROVA Asosiy Menyusi</b>\nFilm kodi (masalan: <code>1</code>) yoki nomini yozing yoxud pastdagi bölimlardan birini tanlang:",
+        parse_mode: "HTML",
+        reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+      });
+      return;
+    }
+
+    if (data === "menu:catalog") {
+      pushUserNavRoute(mKey, { kind: "catalog" });
+      await sendCatalogCategoriesMenu(token, chatId);
+      return;
+    }
+
+    if (data === "menu:premieres") {
+      pushUserNavRoute(mKey, { kind: "recent", page: 1 });
+      await sendRecentMoviesMenu(token, chatId, 1, blueprint?.botUsername);
+      return;
+    }
+
+    if (data === "menu:profile_refresh") {
+      await sendUserProfileHub({
+        token,
+        chatId,
+        userId,
+        userRecord,
+        staffMember: staffMember ?? null,
+        blueprint,
+        editMessageId: cq.message?.message_id,
+      });
+      return;
+    }
+
+    if (data === "menu:personal_bots") {
+      if (isPersonalBot) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Şaxsiy bot yaratiş faqat asosiy @CINEROVA_Bot da mavjud.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      await sendPersonalBotsMenu(token, chatId, userId);
+      return;
+    }
+
+    if (data === "pbots:referral") {
+      if (isPersonalBot) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Referal dasturi faqat asosiy @CINEROVA_Bot da mavjud.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      await sendPersonalBotReferralView(token, chatId, userId);
+      return;
+    }
+
+    if (data === "pbots:all_list") {
+      if (isPersonalBot) return;
+      await sendAllCreatedBotsListView(token, chatId, userId);
+      return;
+    }
+
+    if (data === "pbots:my_list") {
+      if (isPersonalBot) return;
+      await sendMyCreatedBotsProjectView(token, chatId, userId);
+      return;
+    }
+
+    if (data.startsWith("imp_ch_ok:") || data.startsWith("imp_ch_no:")) {
+      if (isPersonalBot) return;
+      if (!isImportApprovalAuthorized(userId)) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⛔ Bu amalni faqat bot egasi tasdiqlay oladi.",
+        });
+        return;
+      }
+      const approve = data.startsWith("imp_ch_ok:");
+      const targetKey = data.slice(approve ? "imp_ch_ok:".length : "imp_ch_no:".length);
+      const updated = setImportChannelApproval(targetKey, approve ? "approved" : "rejected");
+      if (!updated) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Kanal topilmadi yoki öçirilgan.",
+        });
+        return;
+      }
+      const statusText = approve
+        ? `✅ «<b>${escapeHtml(updated.name)}</b>» (${escapeHtml(updated.username)}) kanalidan kinolar importi <b>tasdiqlandi</b>!\nAvtomatik yuklaş boşlandi (faqat aniq filmlar qabul qilinadi, reklama va treylerlar filtrlanadi).`
+        : `❌ «<b>${escapeHtml(updated.name)}</b>» (${escapeHtml(updated.username)}) kanalidan kinolar importi <b>bekor qilindi</b>. Heç qanday video yuklanmaydi.`;
+      if (cq.message?.message_id) {
+        await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: statusText,
+          parse_mode: "HTML",
+        }).catch(() => undefined);
+      } else {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: statusText,
+          parse_mode: "HTML",
+        });
+      }
+      if (approve) {
+        const numericChatId = Number(updated.chatId || targetKey);
+        if (Number.isFinite(numericChatId) && numericChatId !== 0) {
+          void startAutoChannelImportScan({
+            token,
+            channelChatId: numericChatId,
+            channelTitle: updated.name,
+            channelUsername: updated.username,
+          }).catch((err) => {
+            logToFile(
+              "WARN",
+              `Approved channel import scan error: ${err instanceof Error ? err.message : String(err)}`
+            );
+          });
+        }
+      }
+      return;
+    }
+
+    if (data === "contact_admin") {
+      userDialogModes.set(mKey, "awaiting_admin_message");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "💬 Administratorga xabaringizni yoki savolingizni yozib yuboring:",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "❌ Bekor qiliş", callback_data: "cancel_mode" },
+              { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("page:")) {
+      const slug = data.slice("page:".length);
+      const pg = getBotPageBySlugOrCommand(slug);
+      if (pg) {
+        await sendBotPage(token, chatId, pg);
+      } else {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Sahifa topilmadi yoki vaqtinça o‘chirilgan.",
+        });
+      }
+      return;
+    }
+
+    if (data.startsWith("cat:")) {
+      const catId = data.slice("cat:".length);
+      if (catId === "recent_3d") {
+        pushUserNavRoute(mKey, { kind: "recent", page: 1 });
+        await sendRecentMoviesMenu(token, chatId, 1, blueprint?.botUsername);
+        return;
+      }
+      if (catId === "popular_month") {
+        pushUserNavRoute(mKey, { kind: "popular", page: 1 });
+        await sendMonthlyPopularMoviesMenu(token, chatId, 1);
+        return;
+      }
+      pushUserNavRoute(mKey, { kind: "category", categoryId: catId, sortBy: "new", page: 1 });
+      await sendCategoryList(token, chatId, catId, "new", 1);
+      return;
+    }
+
+    // Organic Growth & Contest callbacks (main bot only for contest)
+    if (data === "konkurs:open" || data.startsWith("konkurs:")) {
+      if (isPersonalBot) return;
+      const activeChannels = getChannels().filter((c) => c.isActive);
+      if (data === "konkurs:join_confirm") {
+        if (activeChannels.length > 0) {
+          const missing = await checkUserSubscriptions(token, userId, activeChannels);
+          if (missing.length > 0) {
+            await sendSubscriptionGate(token, chatId, missing, "konkurs");
+            return;
+          }
+          await maybePromotePendingContestReferral(
+            token,
+            userId,
+            cq.from.first_name ?? "Foydalanuvçi",
+            cq.from.username
+          );
+        }
+        const activeC = getActiveContest();
+        if (activeC) {
+          enrollUserInContest(activeC.id, userId);
+        }
+        await sendContestUserView(token, chatId, userId, blueprint, "hub");
+        return;
+      }
+      const secMap: Record<string, "hub" | "rules" | "leaderboard" | "top" | "chance" | "ref"> = {
+        "konkurs:open": "hub",
+        "konkurs:rules": "rules",
+        "konkurs:leaderboard": "leaderboard",
+        "konkurs:top": "top",
+        "konkurs:chance": "chance",
+        "konkurs:ref": "ref",
+      };
+      const sec = secMap[data] || "hub";
+      await sendContestUserView(token, chatId, userId, blueprint, sec);
+      return;
+    }
+
+    if (data === "growth:share") {
+      const botHandle = (blueprint?.botUsername || getPrimaryBotUsernameClean() || "CINEROVA_Bot").replace(/^@/, "");
+      const refLink = `https://t.me/${botHandle}?start=ref_${userId}`;
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent("🎬 Sifatli özekça filmlar va seriallarni şu botda toping!")}`;
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "📤 <b>Döstlaringizni taklif qiling</b>",
+          "",
+          "Quyidagi şaxsiy havolangizni döstlaringiz, guruh yoki kanallaringizda ulaşıng:",
+          `<code>${escapeHtml(refLink)}</code>`,
+          "",
+          `👥 Siz taklif qilgan jonli foydalanuvçilar: <b>${userRecord.referralsCount}</b>`,
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "📤 Telegram orqali ulaşiş", url: shareUrl }],
+            [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    // /maxfiy hidden section callbacks — MAIN BOT ONLY
+    if (data.startsWith("hidden:")) {
+      if (isPersonalBot) return;
+      const hasUnlimited = Boolean(isStaff || isUserPremium(userId));
+      if (data === "hidden:confirm_enter") {
+        const res = consumeHiddenSectionUse(userId, hasUnlimited);
+        if (!res.allowed) {
+          await sendHiddenSectionGate(token, chatId, userId, false);
+          return;
+        }
+        openHiddenSession(mKey);
+        await sendHiddenSectionHome(token, chatId, userId, hasUnlimited, isStaff, mKey);
+        return;
+      }
+      if (!isHiddenSessionActive(mKey) && !hasUnlimited) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⏱ Maxfiy bölim 25 daqiqa ötgani uçun avtomatik yopildi yoki hali oçilmagan.",
+          reply_markup: {
+            inline_keyboard: [[{ text: "🔐 Qaytadan kiriş", callback_data: "hidden:confirm_enter" }], [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]],
+          },
+        });
+        return;
+      }
+      if (data === "hidden:home") {
+        if (hasUnlimited && !hiddenSectionUnlocked.has(mKey)) openHiddenSession(mKey);
+        await sendHiddenSectionHome(token, chatId, userId, hasUnlimited, isStaff, mKey);
+        return;
+      }
+      if (data.startsWith("hidden:poster:") && isStaff) {
+        const targetMovieId = data.slice("hidden:poster:".length);
+        pendingHiddenPosterMovieId.set(userId, targetMovieId);
+        userDialogModes.set(mKey, "admin_hidden_poster");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🖼 Uşbu maxfiy kontent uçun tiniq poster (rasm) yuboring:",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: `hidden:item:${targetMovieId}` }]],
+          },
+        });
+        return;
+      }
+      if (data === "hidden:search") {
+        userDialogModes.set(mKey, "awaiting_hidden_code");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔎 Maxfiy bölim kodini yozing (masalan: <code>q1</code>):",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "⬅️ Orqaga", callback_data: "hidden:home" }]],
+          },
+        });
+        return;
+      }
+      if (data === "hidden:upload_done") {
+        pendingHiddenUploadTarget.delete(userId);
+        userDialogModes.set(mKey, "idle");
+        await sendHiddenSectionHome(token, chatId, userId, hasUnlimited, isStaff);
+        return;
+      }
+      if (data === "hidden:upload_pick" && isStaff) {
+        const hCats = getHiddenCategories();
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "➕ Video yuklaş uçun yaşirin bölimni tanlang:",
+          reply_markup: {
+            inline_keyboard: [
+              ...hCats.map((c) => [
+                { text: `📁 ${c.name}`, callback_data: `hidden:upload:${c.id}` },
+              ]),
+              [{ text: "⬅️ Maxfiy bölim", callback_data: "hidden:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("hidden:upload:") && isStaff) {
+        const parts = data.slice("hidden:upload:".length).split(":");
+        const targetCatId = parts[0];
+        const parentMovieId = parts[1] || undefined;
+        pendingHiddenUploadTarget.set(userId, { categoryId: targetCatId, parentMovieId });
+        userDialogModes.set(mKey, "admin_hidden_upload");
+        const cat = findCategoryByIdOrName(targetCatId);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `📤 <b>Maxfiy bölimda video yuklaş rejimi</b>\nBölim: <b>${escapeHtml(cat?.name || targetCatId)}</b>\n\nEndi video fayllarni yuboring (nomi va izoh bilan). Barcha yuklangan videolar faqat <code>q*</code> kodlari bilan şu maxfiy bölimda saqlanadi.`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "✅ Yakunlaş", callback_data: "hidden:upload_done" }]],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("hidden:cat:")) {
+        const parts = data.slice("hidden:cat:".length).split(":");
+        const targetCatId = parts[0];
+        const pageNum = Math.max(1, Number(parts[1] || 1));
+        await sendHiddenCategoryList(token, chatId, targetCatId, pageNum, isStaff);
+        return;
+      }
+      if (data.startsWith("hidden:item:")) {
+        const movieId = data.slice("hidden:item:".length);
+        const hMovie = getHiddenSectionMovies().find((m) => m.id === movieId);
+        if (!hMovie) {
+          await callTelegramWithToken(token, "sendMessage", { chat_id: chatId, text: "Kontent topilmadi." });
+          return;
+        }
+        await sendHiddenItemDetail(token, chatId, hMovie, isStaff);
+        return;
+      }
+      if (data.startsWith("hidden:sea:")) {
+        const parts = data.slice("hidden:sea:".length).split(":");
+        const movieId = parts[0];
+        const seasonNum = Math.max(1, Number(parts[1] || 1));
+        const pageNum = Math.max(1, Number(parts[2] || 1));
+        const hMovie = getHiddenSectionMovies().find((m) => m.id === movieId);
+        if (!hMovie) return;
+        await sendHiddenItemDetail(token, chatId, hMovie, isStaff, seasonNum, pageNum);
+        return;
+      }
+      if (data.startsWith("hidden:ep:")) {
+        const epId = data.slice("hidden:ep:".length);
+        const hiddenMovies = getHiddenSectionMovies();
+        for (const hm of hiddenMovies) {
+          const ep = getEpisodes(hm.id, true).find((e) => e.id === epId);
+          if (ep) {
+            await sendHiddenVideoOrFallback(token, chatId, hm, ep);
+            return;
+          }
+        }
+        await callTelegramWithToken(token, "sendMessage", { chat_id: chatId, text: "Qism topilmadi." });
+        return;
+      }
+      return;
+    }
+
+    if (data.startsWith("recent_page:")) {
+      const pageNum = Number(data.slice("recent_page:".length)) || 1;
+      replaceCurrentNavRoute(mKey, { kind: "recent", page: pageNum });
+      await sendRecentMoviesMenu(token, chatId, pageNum, blueprint?.botUsername);
+      return;
+    }
+
+    if (data.startsWith("pop_page:")) {
+      const pageNum = Number(data.slice("pop_page:".length)) || 1;
+      replaceCurrentNavRoute(mKey, { kind: "popular", page: pageNum });
+      await sendMonthlyPopularMoviesMenu(token, chatId, pageNum);
+      return;
+    }
+
+    if (data.startsWith("cat_sort:")) {
+      const [, catId, sortMode] = data.split(":");
+      if (sortMode === "views") {
+        pushUserNavRoute(mKey, { kind: "popular", page: 1 });
+        await sendMonthlyPopularMoviesMenu(token, chatId, 1);
+      } else {
+        pushUserNavRoute(mKey, { kind: "recent", page: 1 });
+        await sendRecentMoviesMenu(token, chatId, 1, blueprint?.botUsername);
+      }
+      return;
+    }
+
+    if (data.startsWith("cat_page:")) {
+      const [, catId, sortMode, pageStr] = data.split(":");
+      const resolvedSort = sortMode === "views" ? "views" : "new";
+      const pageNum = Number(pageStr) || 1;
+      replaceCurrentNavRoute(mKey, { kind: "category", categoryId: catId, sortBy: resolvedSort, page: pageNum });
+      await sendCategoryList(token, chatId, catId, resolvedSort, pageNum);
+      return;
+    }
+
+    if (data.startsWith("hist_page:")) {
+      const pageNum = Number(data.slice("hist_page:".length)) || 1;
+      replaceCurrentNavRoute(mKey, { kind: "history", page: pageNum });
+      await sendWatchHistoryView(token, chatId, userId, pageNum);
+      return;
+    }
+
+    if (data.startsWith("report_movie:")) {
+      const code = data.slice("report_movie:".length).replace(/^#/, "");
+      pendingReportCode.set(userId, code);
+      userDialogModes.set(mKey, "awaiting_report_reason");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `⚠️ ${escapeHtml(code)} kodli film bo‘yicha qanday muammo bor? (masalan: video ochilmayapti, ovoz yo‘q, noto‘g‘ri qism). Matn yozing:`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "cancel_mode" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("ai_conf:") || data.startsWith("ai_canc:")) {
+      if (!staffMember || (staffMember.role !== "founder" && staffMember.role !== "owner")) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 AI amallarini tasdiqlash faqat Owner uchun ruxsat etilgan.",
+        });
+        return;
+      }
+      const modId = data.split(":")[1];
+      const decision = data.startsWith("ai_conf:") ? "approved" : "rejected";
+      try {
+        const res = resolveModerationItem(
+          modId,
+          decision,
+          staffMember.role === "founder" ? "Tizim" : staffMember.name
+        );
+        const safeRes = redactFounderMetadataForViewer(
+          staffMember.role,
+          res.executionResult
+        );
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text:
+            decision === "approved"
+              ? `✅ Tasdiqlandi va bajarildi:\n${escapeHtml(safeRes)}`
+              : `❌ So‘rov rad etildi: ${escapeHtml(res.item.title)}`,
+          parse_mode: "HTML",
+        });
+      } catch (err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Tasdiqlashda xatolik.")}`,
+          parse_mode: "HTML",
+        });
+      }
+      return;
+    }
+
+    if (data.startsWith("series:")) {
+      const movieId = data.slice("series:".length);
+      const movie = getMovies(false).find((m) => m.id === movieId);
+      if (!movie) return;
+      const eps = getEpisodes(movie.id, false);
+      const uniqueSeasons = Array.from(new Set(eps.map((e) => e.season))).sort((a, b) => a - b);
+      if (uniqueSeasons.length > 1) {
+        pushUserNavRoute(mKey, { kind: "series", movieId: movie.id });
+      } else {
+        pushUserNavRoute(mKey, { kind: "season", movieId: movie.id, season: uniqueSeasons[0] || 1, page: 1 });
+      }
+      await sendSeriesSeasonsMenu(token, chatId, movie, blueprint?.botUsername);
+      return;
+    }
+
+    if (data.startsWith("season:")) {
+      const [, movieId, seasonStr, pageStr] = data.split(":");
+      const seasonNum = Number(seasonStr) || 1;
+      const pageNum = Number(pageStr) || 1;
+      const movie = getMovies(false).find((m) => m.id === movieId);
+      if (!movie) return;
+      pushUserNavRoute(mKey, { kind: "season", movieId, season: seasonNum, page: pageNum });
+      await sendPaginatedEpisodesMenu(token, chatId, movie, seasonNum, pageNum, false, blueprint?.botUsername);
+      return;
+    }
+
+    if (data.startsWith("ep_page:")) {
+      const [, movieId, seasonStr, pageStr] = data.split(":");
+      const seasonNum = Number(seasonStr) || 1;
+      const pageNum = Number(pageStr) || 1;
+      const movie = getMovies(false).find((m) => m.id === movieId);
+      if (!movie) return;
+      replaceCurrentNavRoute(mKey, { kind: "season", movieId, season: seasonNum, page: pageNum });
+      await sendPaginatedEpisodesMenu(token, chatId, movie, seasonNum, pageNum, false, blueprint?.botUsername);
+      return;
+    }
+
+    if (data.startsWith("watch:")) {
+      const code = data.slice("watch:".length).replace(/^#/, "");
+      await playMovieOrEpisodeVideo(token, chatId, userRecord, code, blueprint?.botUsername);
+      return;
+    }
+
+    if (data.startsWith("ep:") || data.startsWith("movie:")) {
+      const code = (data.includes(":") ? data.split(":")[1] : data).replace(/^#/, "");
+      pushUserNavRoute(mKey, { kind: "movie", code });
+      await deliverMovieOrEpisodeFlow(token, chatId, userRecord, code, blueprint?.botUsername);
+      return;
+    }
+
+    if (data === "clear_history") {
+      clearWatchHistory(userId);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "🗑 Ko‘rish tarixingiz tozalandi.",
+      });
+      return;
+    }
+
+    if (data.startsWith("ad_click:")) {
+      const adId = data.slice("ad_click:".length);
+      const ad = trackAdClick(adId);
+      if (ad) {
+        const target =
+          ad.adType === "channel_ad" && ad.targetChannel
+            ? `https://t.me/${ad.targetChannel.replace(/^@/, "")}`
+            : sanitizeHttpUrl(ad.linkUrl);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `📢 <b>${escapeHtml(ad.title)}</b>\n\n${escapeHtml(ad.text)}${target ? `\n\n🔗 ${escapeHtml(target)}` : ""}`,
+          parse_mode: "HTML",
+        });
+      }
+      return;
+    }
+
+    if (data.startsWith("cbtn:")) {
+      const btnId = data.slice("cbtn:".length);
+      const btn = getCustomButtons().find((b) => b.id === btnId);
+      if (btn) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: btn.actionValue,
+        });
+      }
+      return;
+    }
+
+    if (data.startsWith("check_sub:")) {
+      const code = data.slice("check_sub:".length);
+      const activeChannels = getChannels().filter((c) => c.isActive);
+      const missing = await checkUserSubscriptions(token, userId, activeChannels);
+      if (missing.length > 0) {
+        await sendSubscriptionGate(token, chatId, missing, code || undefined);
+        return;
+      }
+      if (!isPersonalBot) {
+        await maybePromotePendingContestReferral(
+          token,
+          userId,
+          cq.from.first_name ?? "Foydalanuvçi",
+          cq.from.username
+        );
+      }
+      if (code === "konkurs") {
+        if (!isPersonalBot) {
+          await sendContestUserView(token, chatId, userId, blueprint);
+        }
+      } else if (code) {
+        await deliverMovieOrEpisodeFlow(token, chatId, userRecord, code, blueprint?.botUsername);
+      } else {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✅ Obunangiz tasdiqlandi! Endi film kodini yuborishingiz mumkin.",
+        });
+      }
+      return;
+    }
+
+    if (data.startsWith("fav:")) {
+      const code = data.slice("fav:".length).replace(/^#/, "");
+      const res = toggleFavorite(userId, code);
+      if (res.limitReached) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `⚠️ Sevimlilar limiti to‘ldi (${res.limit} ta). Cheksiz saqlash uchun 👑 VIP yoki kengaytirilgan Premium tarifini faollashtiring.`,
+        });
+        return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: res.saved
+          ? `❤️ ${code} kodli film sevimlilaringizga saqlandi.`
+          : `💔 ${code} kodli film sevimlilardan olib tashlandi.`,
+      });
+      return;
+    }
+
+    if (data.startsWith("req_movie:")) {
+      const codeOrText = data.slice("req_movie:".length).replace(/^#/, "");
+      const senderLabel = cq.from.username
+        ? `${cq.from.first_name ?? "Foydalanuvçi"} (@${cq.from.username})`
+        : cq.from.first_name ?? "Foydalanuvçi";
+      const reqItem = addMovieRequest(
+        userId,
+        cq.from.username ? `@${cq.from.username}` : cq.from.first_name ?? "Foydalanuvchi",
+        `Kod sörovi: ${codeOrText}`
+      );
+      await notifyMovieRequestToStaff(token, reqItem, senderLabel, blueprint);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "✅ Buyurtmangiz darhol administratorga yuborildi!",
+      });
+      return;
+    }
+
+    if (data === "id_lookup") {
+      userDialogModes.set(mKey, "awaiting_id_lookup");
+      await sendIdLookupPrompt(token, chatId);
+      return;
+    }
+
+    if (data === "start_request") {
+      userDialogModes.set(mKey, "awaiting_request");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "📝 Qaysi filmni qo‘shishimizni xohlaysiz? Film nomini yozib yuboring:",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "cancel_mode" }]],
+        },
+      });
+      return;
+    }
+
+    if (data === "create_bot") {
+      if (isPersonalBot) {
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Şaxsiy bot yaratiş faqat asosiy @CINEROVA_Bot da mavjud.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        return;
+      }
+      userDialogModes.set(mKey, "awaiting_bot_token");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "🚀 <b>Yangi şaxsiy kino bot ulaş</b>",
+          "",
+          "@BotFather dan olgan bot tokeningizni şu yerga yuboring:",
+          "<i>Namuna:</i> <code>1234567890:AAH...</code>",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "menu:personal_bots" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("user_reply_staff:")) {
+      const routeTok = data.slice("user_reply_staff:".length);
+      const route = getSupportRouteByToken(routeTok);
+      if (route) {
+        pendingUserReplyStaffId.set(userId, route.staffUserId);
+      } else {
+        pendingUserReplyStaffId.delete(userId);
+      }
+      userDialogModes.set(mKey, "awaiting_user_reply");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "↩️ Administratorga javobingizni yozing (matn, rasm yoki video yuborişingiz mumkin):",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "menu:main" }]],
+        },
+      });
+      return;
+    }
+
+    // Personal bot owner interactive panel
+    if (data.startsWith("mybot:")) {
+      const botId = data.slice("mybot:".length);
+      const bot = getPersonalBots().find((b) => b.id === botId);
+      if (!bot) return;
+      if (bot.ownerUserId !== userId && !isStaff) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Siz faqat o‘z shaxsiy botingizni boshqarishingiz mumkin.",
+        });
+        return;
+      }
+      await sendPersonalBotManageCard(token, chatId, userId, bot);
+      return;
+    }
+
+    if (data.startsWith("mybot_ext_pay:")) {
+      const botId = data.slice("mybot_ext_pay:".length);
+      const bot = getPersonalBots().find((b) => b.id === botId);
+      if (!bot) return;
+      if (bot.ownerUserId !== userId && !isStaff) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Ruxsat rad etildi.",
+        });
+        return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `💳 <b>${escapeHtml(bot.botUsername)} muddatini tölov orqali uzaytiriş</b>`,
+          `📅 Joriy tugash sanasi: <b>${new Date(bot.expiresAt).toLocaleDateString("uz-UZ")}</b>`,
+          "",
+          "Qaysi muddatga uzaytirmoqchisiz? Paketni tanlang:",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            ...BOT_EXTENSION_PLANS.map((p) => [
+              {
+                text: `⏳ ${p.name} — ${p.priceUzs.toLocaleString("ru-RU")} söm`,
+                callback_data: `mybot_pay_plan:${bot.id}:${p.id}`,
+              },
+            ]),
+            [{ text: "⬅️ Orqaga", callback_data: `mybot:${bot.id}` }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("mybot_pay_plan:")) {
+      const [, botId, planId] = data.split(":");
+      const bot = getPersonalBots().find((b) => b.id === botId);
+      const plan = BOT_EXTENSION_PLANS.find((p) => p.id === planId);
+      if (!bot || !plan) return;
+      if (bot.ownerUserId !== userId && !isStaff) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Ruxsat rad etildi.",
+        });
+        return;
+      }
+      pendingBotExtPayment.set(userId, { botId: bot.id, planId: plan.id });
+      userDialogModes.set(mKey, "awaiting_bot_payment_receipt");
+      const rawCard = (getBotSettings().paymentCardInfo || bot.paymentCardInfo || "").trim();
+      const hasRealCard = Boolean(rawCard && rawCard !== "8600 0000 1234 5678");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `💳 <b>${escapeHtml(bot.botUsername)} — ${escapeHtml(plan.name)}</b>`,
+          `💰 Summa: <b>${plan.priceUzs.toLocaleString("ru-RU")} söm</b>`,
+          "",
+          hasRealCard
+            ? `Uşbu kartaga tölov qiling: <code>${escapeHtml(rawCard)}</code>`
+            : "Tölov kartasi malumotini oliş uçun «💬 Administratorga yoziş» tugmasini bosing.",
+          "",
+          "Tölov qilgandan söng <b>tölov çeki skrinşotini</b> yoki <b>çek raqamini</b> şu yerga yuboring:",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            ...(hasRealCard ? [] : [[buildAdminContactButton(bot.supportUsername)]]),
+            [{ text: "❌ Bekor qiliş", callback_data: `mybot:${bot.id}` }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("mybot_ext_ref:")) {
+      const botId = data.slice("mybot_ext_ref:".length);
+      const bot = getPersonalBots().find((b) => b.id === botId);
+      if (!bot) return;
+      if (bot.ownerUserId !== userId && !isStaff) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Ruxsat rad etildi.",
+        });
+        return;
+      }
+      await sendPersonalBotReferralExtensionMenu(token, chatId, userId, bot);
+      return;
+    }
+
+    if (data.startsWith("mybot_ref_redeem:")) {
+      const [, botId, tierId] = data.split(":");
+      const bot = getPersonalBots().find((b) => b.id === botId);
+      if (!bot) return;
+      if (bot.ownerUserId !== userId && !isStaff) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Faqat bot egasi referal ballarini sarflay oladi.",
+        });
+        return;
+      }
+      const res = redeemReferralsForBotExtension({
+        userId: bot.ownerUserId,
+        botId: bot.id,
+        tierId,
+      });
+      if (!res.ok || !res.bot || !res.tier) {
+        const botHandle = getPrimaryBotUsernameClean();
+        const refLink = `https://t.me/${botHandle}?start=${userId}`;
+        const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent("CINEROVA kino platformasiga qo‘shiling!")}`;
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `⚠️ ${escapeHtml(res.reason || "Referal yetarli emas.")}\n\n🔗 Taklif havolangiz: <code>${escapeHtml(refLink)}</code>`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "📤 Döstlarga ulaşısh", url: shareUrl }],
+              [{ text: "⬅️ Orqaga", callback_data: `mybot_ext_ref:${bot.id}` }],
+            ],
+          },
+        });
+        return;
+      }
+      const rawTok = getPersonalBotTokenById(res.bot.id);
+      if (rawTok) {
+        void startPersonalBotWorker(res.bot, rawTok);
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `🎉 <b>Tabriklaymiz!</b>`,
+          `🤖 <b>${escapeHtml(res.bot.botUsername)}</b> muddati referal orqali <b>+${res.tier.days} kun</b> ga uzaytirildi!`,
+          `📅 Yangi tugash sanasi: <b>${new Date(res.bot.expiresAt).toLocaleDateString("uz-UZ")}</b>`,
+          `🤝 Qolgan referal balansingiz: <b>${res.remainingReferrals} ta</b>`,
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "⚙️ Bot boşqaruvi", callback_data: `mybot:${res.bot.id}` }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("mybot_del_confirm:")) {
+      const botId = data.slice("mybot_del_confirm:".length);
+      const bot = getPersonalBots().find((b) => b.id === botId);
+      if (!bot) return;
+      if (bot.ownerUserId !== userId && !isStaff) return;
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `⚠️ Rostdan ham <b>${escapeHtml(bot.botUsername)}</b> botini öçirmoqçimisiz?`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "🗑 Ha, öçiriş", callback_data: `mybot_del_yes:${bot.id}` },
+              { text: "❌ Bekor qiliş", callback_data: `mybot:${bot.id}` },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("mybot_del_yes:")) {
+      const botId = data.slice("mybot_del_yes:".length);
+      const bot = getPersonalBots().find((b) => b.id === botId);
+      if (!bot) return;
+      if (bot.ownerUserId !== userId && !isStaff) return;
+      stopPersonalBotWorker(bot.id);
+      deletePersonalBotRecord(bot.id, userId, isStaff);
+      resolveBotErrorsByBotId(
+        bot.id,
+        cq.from.username ? `@${cq.from.username}` : cq.from.first_name || `ID ${userId}`,
+        bot.botUsername
+      );
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🗑 <b>${escapeHtml(bot.botUsername)}</b> muvaffaqiyatli öçirildi.`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "🤖 Şaxsiy botlarim", callback_data: "menu:personal_bots" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("mybot_toggle:")) {
+      const botId = data.slice("mybot_toggle:".length);
+      const bot = getPersonalBots().find((b) => b.id === botId);
+      if (!bot) return;
+      if (bot.ownerUserId !== userId && !isStaff) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Ruxsat rad etildi.",
+        });
+        return;
+      }
+      if (!bot.isActive && bot.expiresAt <= Date.now()) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `⚠️ <b>${escapeHtml(bot.botUsername)}</b> muddati tugagan. Işga tuşiriş uçun tölov yoki referal orqali muddatini uzaytiring:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "💳 Tölov orqali uzaytiriş", callback_data: `mybot_ext_pay:${bot.id}` },
+                { text: "🤝 Referal orqali uzaytiriş", callback_data: `mybot_ext_ref:${bot.id}` },
+              ],
+            ],
+          },
+        });
+        return;
+      }
+      const next = !bot.isActive;
+      const updated = setPersonalBotActive(bot.id, userId, isStaff, next);
+      if (updated) {
+        if (next) {
+          const raw = getPersonalBotTokenById(updated.id);
+          if (raw) void startPersonalBotWorker(updated, raw);
+        } else {
+          stopPersonalBotWorker(updated.id);
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `${escapeHtml(updated.botUsername)} holati yangilandi: <b>${next ? "Faol" : "To‘xtatilgan"}</b>`,
+          parse_mode: "HTML",
+        });
+      }
+      return;
+    }
+
+    if (data === "vip_info") {
+      await sendPremiumMenu(token, chatId, userId, blueprint);
+      return;
+    }
+
+    if (data === "prem_back") {
+      await sendPremiumMenu(token, chatId, userId, blueprint, {
+        messageId: cq.message?.message_id,
+      });
+      return;
+    }
+
+    if (data.startsWith("prem_tier:")) {
+      const t = data.slice("prem_tier:".length);
+      const nextTier: "free" | "premium" | "vip" =
+        t === "free" ? "free" : t === "premium" ? "premium" : "vip";
+      await sendPremiumMenu(token, chatId, userId, blueprint, {
+        messageId: cq.message?.message_id,
+        selectedTier: nextTier,
+      });
+      return;
+    }
+
+    if (data.startsWith("prem_plan:")) {
+      const planId = data.slice("prem_plan:".length);
+      const plan = getVipPlans().find((p) => p.id === planId);
+      await sendPremiumMenu(token, chatId, userId, blueprint, {
+        messageId: cq.message?.message_id,
+        selectedTier: plan?.tier === "vip" ? "vip" : "premium",
+        selectedPlanId: planId,
+      });
+      return;
+    }
+
+    if (data === "vip_guide") {
+      await sendVipPremiumGuide(token, chatId, userId);
+      return;
+    }
+
+    if (data === "vip_web_pay") {
+      const selPlan = pendingPremiumSelection.get(userId)?.planId || "vip-30";
+      await sendPremiumCheckoutCardStep({
+        token,
+        chatId,
+        userId,
+        planId: selPlan,
+        blueprint,
+        messageId: cq.message?.message_id,
+      });
+      return;
+    }
+
+    if (data.startsWith("prem_checkout:") || data.startsWith("buy_prem:")) {
+      const planId = data.startsWith("prem_checkout:")
+        ? data.slice("prem_checkout:".length)
+        : data.slice("buy_prem:".length);
+      pendingPaymentPlanId.set(userId, planId);
+      await sendPremiumCheckoutCardStep({
+        token,
+        chatId,
+        userId,
+        planId,
+        blueprint,
+        messageId: cq.message?.message_id,
+      });
+      return;
+    }
+
+    if (data.startsWith("pay_send_proof:")) {
+      const planId = data.slice("pay_send_proof:".length);
+      const plan = getVipPlans().find((p) => p.id === planId) ?? getVipPlans()[0];
+      pendingPaymentPlanId.set(userId, plan?.id || planId);
+      userDialogModes.set(mKey, "awaiting_payment_receipt");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `📩 <b>Tölov skrenşoti va xabar yuboriş</b>`,
+          "",
+          `📦 Tarif: <b>${escapeHtml(plan?.name || "VIP")}</b> — <b>${(plan?.priceUzs || 49000).toLocaleString("ru-RU")} söm</b>`,
+          "",
+          "📸 Endi shu yerga tölov çekining <b>rasmini (skrenşotini)</b> yuboring (xohlasangiz rasm ostiga qisqa xabar yoki çek raqamini ham yozishingiz mumkin).",
+          "<i>Tekşirilgandan söng obunangiz avtomatik faollaşadi.</i>",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "vip_info" }]],
+        },
+      });
+      return;
+    }
+
+    if (data === "partner_info") {
+      const settings = getBotSettings();
+      const pubHandle = getPublicAdminSupportHandle(blueprint?.supportUsername);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `💼 <b>Reklama va hamkorlik</b>\n\n${escapeHtml(settings.adContactMessage)}${pubHandle ? `\n\nAloqa: ${escapeHtml(pubHandle)}` : ""}`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [buildAdminContactButton(blueprint?.supportUsername)],
+            [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    // Staff Panel Callbacks (Role & Permission guarded — include adm_contest:, adm_grp_tog:, adm_ch_pick:)
+    if (
+      (data.startsWith("adm:") ||
+        data.startsWith("adm_contest:") ||
+        data.startsWith("adm_grp_tog:") ||
+        data.startsWith("adm_ch_pick:")) &&
+      isStaff
+    ) {
+      if (data === "adm:home") {
+        userDialogModes.set(mKey, "idle");
+        pendingStaffMessageTarget.delete(userId);
+        pendingStaffRequestId.delete(userId);
+        await sendAdminHome(token, chatId, userId, isPersonalBot, blueprint);
+        return;
+      }
+      if (data === "adm:platform_bot" && isStaff) {
+        await sendInBotPlatformHub(token, chatId, userId, isPersonalBot, blueprint);
+        return;
+      }
+      if (
+        data === "adm:groups" &&
+        !isPersonalBot &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        await sendAdminGroupsTable(token, chatId);
+        return;
+      }
+      if (
+        data.startsWith("adm_grp_tog:") &&
+        !isPersonalBot &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        const gId = data.slice("adm_grp_tog:".length);
+        toggleGroupGate(gId);
+        await sendAdminGroupsTable(token, chatId);
+        return;
+      }
+      if (data === "adm:catalog_tools" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        await sendAdminCatalogToolsMenu(token, chatId);
+        return;
+      }
+      if (
+        data === "adm:vip_hub" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        await sendAdminVipHub(token, chatId);
+        return;
+      }
+      if (
+        data === "adm:bank_cards" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        await sendAdminBankMethodsMenu(token, chatId);
+        return;
+      }
+      if (
+        data === "adm:edit_plans" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        await sendAdminPlansEditMenu(token, chatId);
+        return;
+      }
+      if (
+        data === "adm:edit_card" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        userDialogModes.set(mKey, "admin_edit_card");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `💳 <b>Tölov kartasini özgartiriş</b>\n\nJoriy karta: <code>${escapeHtml(getBotSettings().paymentCardInfo || "Yo‘q")}</code>\n\nYangi karta raqami va egasining ismini yuboring (masalan: <code>8600 1234 5678 9012 (Ali V.)</code>):`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:vip_hub" }]],
+          },
+        });
+        return;
+      }
+      if (data === "adm:set_my_link") {
+        userDialogModes.set(mKey, "admin_set_username");
+        const qBtns: Array<Array<Record<string, string>>> = [];
+        if (cq.from.username) {
+          qBtns.push([
+            { text: `✅ @${cq.from.username} ni qöyiş`, callback_data: "adm:use_my_uname" },
+          ]);
+        }
+        qBtns.push([{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "🔗 <b>Admin aloqa linki (/add)</b>",
+            "",
+            "Botdagi «💬 Administratorga yoziş» tugmasi sizga ulanişi uçun faqat Telegram <b>@username</b> ingizni yuboring (masalan: <code>@alisher_uz</code> yoki <code>alisher_uz</code>).",
+            "",
+            "<i>Boshqa heç narsa kerak emas — şuning özi yetarli!</i>",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: qBtns },
+        });
+        return;
+      }
+      if (data === "adm:use_my_uname") {
+        if (!cq.from.username) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "⚠️ Telegram akkauntingizda @username sozlanmagan. Iltimos, avval Telegram sozlamalaridan username örnating yoki qölda yozing:",
+          });
+          return;
+        }
+        const res = updateStaffUsername(
+          userId,
+          cq.from.username,
+          isPersonalBot ? blueprint?.id : undefined
+        );
+        userDialogModes.set(mKey, "idle");
+        const linkTarget = (res.supportHandle || res.member.username || cq.from.username).replace(/^@/, "");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Havolangiz saqlandi: <b>${escapeHtml(res.member.username || "")}</b>\n🔗 Botdagi faol admin linki: https://t.me/${escapeHtml(linkTarget)}`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      if (data === "adm:jadval" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        await sendMovieCodesTable(token, chatId, staffMember?.role || "admin");
+        return;
+      }
+      if (data === "adm:add_movie" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        userDialogModes.set(mKey, "admin_add_movie");
+        pendingAdminCategoryId.set(userId, "auto");
+        pendingAdminVideoQueue.delete(userId);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "➕ <b>Kino / Qism qöşiş (AI Aqlli Saralaş)</b>",
+            "",
+            "Istalgan miqdorda (1 ta, 10 ta, 50 ta, 200+ ta) video, rasm/plakat yoki matn yuboring!",
+            "Bot va AI har bir faylni rasm, janr, nom va qismiga qarab avtomatik filtrlab töğri bölim (Kino, Multfilm, Serial) va tartibga joylaydi.",
+            "",
+            "Xohlasangiz pastdan aniq bölimni belgilashingiz ham mumkin:",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: buildAdminCategoryPickerMarkup(),
+        });
+        return;
+      }
+      if (data === "adm:bulk_movies" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        userDialogModes.set(mKey, "admin_add_movie");
+        pendingAdminCategoryId.set(userId, "auto");
+        pendingAdminVideoQueue.delete(userId);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "➕ <b>Aqlli yuklaş faol!</b>\n\nEndi istalgança (1, 10, 50, 200+ ta) videolarni ketma-ket yuboring yoki forward qiling — bot hammasini avtomatik filtrlab saqlaydi:",
+          parse_mode: "HTML",
+          reply_markup: buildAdminCategoryPickerMarkup(),
+        });
+        return;
+      }
+      if (
+        (data === "adm:q_as_smart" || data === "adm:q_as_movies" || data === "adm:q_as_series") &&
+        hasScopedStaffPermission(userId, "can_movies", blueprint)
+      ) {
+        const queue = pendingAdminVideoQueue.get(userId) ?? [];
+        if (queue.length === 0) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "Saqlaş uçun video navbati böş.",
+          });
+          return;
+        }
+        const catId = pendingAdminCategoryId.get(userId) || "auto";
+        const actorName = staffMember?.name || "Admin";
+        pendingAdminVideoQueue.delete(userId);
+        pendingAdminVideo.delete(userId);
+        pendingAdminPosterFileId.delete(userId);
+        userDialogModes.set(mKey, "admin_add_movie");
+
+        if (data === "adm:q_as_series") {
+          const firstMeta = queue[0].caption
+            ? parseStructuredMovieCaption(queue[0].caption)
+            : undefined;
+          const baseName =
+            firstMeta?.title ||
+            queue[0].fileName?.replace(/\.[^.]+$/, "") ||
+            `Köpqismli Kontent ${Date.now().toString().slice(-4)}`;
+          const aiClass = await withTypingIndicator(token, chatId, () =>
+            classifyAndNormalizeUploadedMedia({
+              rawTitleOrCaption: baseName,
+              fileName: queue[0].fileName,
+              requestedCategoryId: catId,
+              enableWebSearch: true,
+            })
+          );
+          const effectiveCat = catId === "auto" ? aiClass.categoryId : catId;
+          const firstRes = smartUpsertMovieOrPart({
+            rawTitleOrCaption: `${aiClass.canonicalTitle} 1-qism`,
+            categoryId: effectiveCat,
+            forceCategoryId: catId === "auto" ? aiClass.categoryId : undefined,
+            originalTitle: aiClass.originalTitle,
+            genre: firstMeta?.genre || aiClass.genre,
+            year: firstMeta?.year || aiClass.year,
+            language: firstMeta?.language,
+            description: firstMeta?.description || aiClass.description,
+            durationMin: queue[0].duration ? Math.round(queue[0].duration / 60) || 45 : 45,
+            telegramFileId: queue[0].fileId,
+            fileUniqueId: queue[0].fileUniqueId,
+            fileName: queue[0].fileName,
+            caption: queue[0].caption,
+            addedById: userId,
+            actorName,
+            deferAutoPromoteAbove10: true,
+            aiDetectedSeries: aiClass.isLikelySeries || aiClass.mediaKind === "serial",
+            seriesConfidence: aiClass.confidence,
+          });
+          for (let idx = 1; idx < queue.length; idx++) {
+            const v = queue[idx];
+            const hint = parseEpisodeHint(v.caption || v.fileName, idx + 1, 1);
+            smartUpsertMovieOrPart({
+              rawTitleOrCaption: `${firstRes.movie.title} ${hint.season > 1 ? `${hint.season}-fasl ` : ""}${hint.episodeNumber}-qism`,
+              parentMovieId: firstRes.movie.id,
+              targetSeason: hint.season,
+              targetEpisodeNumber: hint.episodeNumber,
+              categoryId: effectiveCat,
+              durationMin: v.duration ? Math.round(v.duration / 60) || 45 : 45,
+              telegramFileId: v.fileId,
+              fileUniqueId: v.fileUniqueId,
+              fileName: v.fileName,
+              caption: v.caption,
+              addedById: userId,
+              actorName,
+              deferAutoPromoteAbove10: true,
+              aiDetectedSeries: aiClass.isLikelySeries || aiClass.mediaKind === "serial",
+              seriesConfidence: aiClass.confidence,
+            });
+          }
+          const latestMovie = getMovies(true).find((m) => m.id === firstRes.movie.id) || firstRes.movie;
+          const finalEps = latestMovie.episodesCount || getEpisodes(latestMovie.id, true).length;
+          const needsSerialConfirm =
+            latestMovie.categoryId === "kino" &&
+            (finalEps > 10 ||
+              ((aiClass.isLikelySeries || aiClass.mediaKind === "serial") &&
+                !isMovieSerialPromptSuppressed(latestMovie.id)));
+          await sendMovieSaveResultWithSerialGuard({
+            token,
+            chatId,
+            result: {
+              mode: "series_created_with_episode",
+              movie: latestMovie,
+              episode: firstRes.episode,
+              needsSerialConfirm,
+              serialConfirmReason:
+                finalEps > 10 ? "exceeded_10_parts" : needsSerialConfirm ? "ai_detected_series" : undefined,
+            },
+            rawInputTitle: baseName,
+            aiMeta: aiClass,
+          });
+          return;
+        }
+
+        const savedList: MovieItem[] = [];
+        const serialWarnings: MovieItem[] = [];
+        for (let i = 0; i < queue.length; i++) {
+          const item = queue[i];
+          const rawLabel =
+            item.caption ||
+            item.fileName?.replace(/\.[^.]+$/, "") ||
+            `Film ${Date.now().toString().slice(-4)}-${i + 1}`;
+          const aiClass =
+            data === "adm:q_as_smart"
+              ? await classifyAndNormalizeUploadedMedia({
+                  rawTitleOrCaption: rawLabel,
+                  fileName: item.fileName,
+                  requestedCategoryId: catId,
+                  enableWebSearch: queue.length <= 15,
+                })
+              : undefined;
+          const res = smartUpsertMovieOrPart({
+            rawTitleOrCaption: aiClass
+              ? `${aiClass.canonicalTitle}${aiClass.hasExplicitPart && aiClass.episodeNumber ? ` ${aiClass.episodeNumber}-qism` : ""}`
+              : rawLabel,
+            categoryId: catId === "auto" ? aiClass?.categoryId || "kino" : catId,
+            forceCategoryId: catId === "auto" && aiClass ? aiClass.categoryId : undefined,
+            originalTitle: aiClass?.originalTitle,
+            genre: aiClass?.genre,
+            year: aiClass?.year,
+            description: aiClass?.description,
+            durationMin: item.duration ? Math.round(item.duration / 60) || 90 : 90,
+            telegramFileId: item.fileId,
+            fileUniqueId: item.fileUniqueId,
+            fileName: item.fileName,
+            caption: item.caption,
+            addedById: userId,
+            actorName,
+            deferAutoPromoteAbove10: true,
+            aiDetectedSeries: aiClass ? aiClass.isLikelySeries || aiClass.mediaKind === "serial" : false,
+            seriesConfidence: aiClass?.confidence,
+          });
+          if (!savedList.some((m) => m.id === res.movie.id)) {
+            savedList.push(res.movie);
+          }
+          if (res.needsSerialConfirm && !serialWarnings.some((m) => m.id === res.movie.id)) {
+            serialWarnings.push(res.movie);
+          }
+        }
+        const previewLines = savedList
+          .slice(0, 15)
+          .map((m) => `• <b>${escapeHtml(m.code)}</b> — ${escapeHtml(m.title)} (${escapeHtml(categoryNameUz(m.categoryId))})`)
+          .join("\n");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ <b>${savedList.length} ta kontent</b> aqlli filtr bilan saqlandi:\n\n${previewLines}${savedList.length > 15 ? `\n<i>...va yana ${savedList.length - 15} ta</i>` : ""}`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "📂 Bölimni almaştiriş", callback_data: "adm:add_movie" },
+                { text: "✅ Yakunlaş", callback_data: "adm:add_done" },
+              ],
+            ],
+          },
+        });
+        if (serialWarnings.length > 0) {
+          const warnButtons = serialWarnings.slice(0, 6).map((warnM) => [
+            { text: `✅ ${warnM.title} → Serial`, callback_data: `adm_mv_toseries:${warnM.id}` },
+            { text: `❌ Qoldiriş`, callback_data: `adm_mv_keep:${warnM.id}` },
+          ]);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text:
+              serialWarnings.length === 1
+                ? `⚠️ <b>«${escapeHtml(serialWarnings[0].title)}»</b> (Kod: ${escapeHtml(serialWarnings[0].code)}) aslida <b>Serial</b>ga öxşayapti. Uni <b>Seriallar</b> bölimiga ötkazaymi?`
+                : `⚠️ Quyidagi <b>${serialWarnings.length} ta</b> kontent aslida <b>Serial</b>ga öxşayapti. Qaysilarini <b>Seriallar</b> bölimiga ötkazay?`,
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: warnButtons },
+          });
+        }
+        return;
+      }
+      if (data === "adm:q_clear") {
+        pendingAdminVideoQueue.delete(userId);
+        pendingAdminVideo.delete(userId);
+        pendingQueueBatchMsg.delete(chatId);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🗑 Video navbati tozalandi.",
+        });
+        return;
+      }
+
+      if (data === "adm:cat_btns" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        await sendAdminCategoryButtonsMenu(token, chatId, isPersonalBot);
+        return;
+      }
+      if (data === "adm:cat_wiz_skip_desc" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        const prev = pendingCatWizard.get(userId) || {};
+        pendingCatWizard.set(userId, { ...prev, description: `${prev.name || "Yangi bölim"} uçun kontentlar.` });
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `3/3-qadam: <b>«${escapeHtml(prev.name || "Yangi tugma")}»</b> köriniş holatini tanlang:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "👁 Barçaga körinsin", callback_data: "adm_cat_wiz_fin:public" }],
+              ...(!isPersonalBot
+                ? [[{ text: "🙈 Yaşirin holatda (/maxfiy)", callback_data: "adm_cat_wiz_fin:hidden" }]]
+                : []),
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:cat_hide_list" && hasScopedStaffPermission(userId, "can_movies", blueprint) && !isPersonalBot) {
+        const visibleCats = getCategories().filter((c) => !c.isHidden);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🙈 Yaşiriş uçun tugmani tanlang:",
+          reply_markup: {
+            inline_keyboard: [
+              ...visibleCats.map((c) => [
+                { text: `🙈 ${c.name}${c.parentId ? ` (${c.parentId})` : ""}`, callback_data: `adm_cat_hide:${c.id}` },
+              ]),
+              [{ text: "⬅️ Orqaga", callback_data: "adm:cat_btns" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:cat_rename_list" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        const allCats = isPersonalBot ? getCategories().filter((c) => !c.isHidden) : getCategories();
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✏️ Nomini özgartiriş uçun tugmani tanlang:",
+          reply_markup: {
+            inline_keyboard: [
+              ...allCats.map((c) => [
+                { text: `✏️ ${c.name}${c.isHidden ? " (yaşirin)" : ""}`, callback_data: `adm_cat_ren:${c.id}` },
+              ]),
+              [{ text: "⬅️ Orqaga", callback_data: "adm:cat_btns" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:cat_hidden_list" && hasScopedStaffPermission(userId, "can_movies", blueprint) && !isPersonalBot) {
+        const hiddenCats = getHiddenCategories();
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text:
+            hiddenCats.length > 0
+              ? "🔓 Qayta körinişga çiqariş uçun yaşirilgan tugmani bosing:"
+              : "Hozirça yaşirilgan tugma yöq.",
+          reply_markup: {
+            inline_keyboard: [
+              ...hiddenCats.map((c) => [
+                { text: `👁 ${c.name} (Tiklaş)`, callback_data: `adm_cat_show:${c.id}` },
+              ]),
+              [{ text: "⬅️ Orqaga", callback_data: "adm:cat_btns" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:add_done" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        userDialogModes.set(mKey, "idle");
+        pendingAdminCategoryId.delete(userId);
+        pendingAdminVideo.delete(userId);
+        pendingAdminVideoQueue.delete(userId);
+        pendingAdminPosterFileId.delete(userId);
+        activeUploadBatchMsg.delete(chatId);
+        pendingQueueBatchMsg.delete(chatId);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✅ Kino qöşiş jarayoni yakunlandi.",
+        });
+        await sendAdminHome(token, chatId, userId, isPersonalBot, blueprint);
+        return;
+      }
+      if (data === "adm:edit_list" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        const list = getMovies(true).slice(0, 12);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: list.length === 0 ? "Katalog hozirça böş." : "✏️ Tahrirlaş, qism qöşiş yoki öçiriş uçun filmni tanlang:",
+          reply_markup: {
+            inline_keyboard: [
+              ...list.map((m) => [
+                {
+                  text: `${m.code} · ${m.title}${(m.episodesCount || 0) > 0 ? ` (${m.episodesCount} qism)` : ""} (${m.isPublished === false ? "Nofaol" : "Faol"})`,
+                  callback_data: `adm_edit:${m.id}`,
+                },
+              ]),
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:broadcast" && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+        if (isPersonalBot) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "📢 <b>Habar yuboriş</b>\n\nKimlarga yuborişni tanlang:",
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "👥 Barcha obunaçilarga", callback_data: "adm:bc_aud:main_bot:all" }],
+                [
+                  { text: "👑 Faqat Premium (VIP)", callback_data: "adm:bc_aud:main_bot:vip" },
+                  { text: "🆓 Faqat Oddiy", callback_data: "adm:bc_aud:main_bot:free" },
+                ],
+                [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+              ],
+            },
+          });
+          return;
+        }
+        const chCount = listBotAdminChannels().length;
+        const botCount = getAllRunnablePersonalBots().length;
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "📢 <b>Habar yuboriş bölimi</b>",
+            "",
+            "Qayerga xabar yuborişni tanlang:",
+            "• <b>Foydalanuvçilarga</b> — asosiy bot azolariga",
+            `• <b>Kanallarga</b> — bot admin bölgan kanallarga (${chCount} ta)`,
+            `• <b>Botlarga</b> — yaratilgan şaxsiy botlarga (${botCount} ta)`,
+            "• <b>Platformaga</b> — hamma azolar, adminlar, botlar va kanallarga!",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "👤 Foydalanuvçilarga", callback_data: "adm:bc_scope:main_bot" },
+                { text: `📢 Kanallarga (${chCount})`, callback_data: "adm:bc_scope:channels" },
+              ],
+              [
+                { text: `🤖 Botlarga (${botCount})`, callback_data: "adm:bc_scope:bots" },
+                { text: "🌐 Platformaga", callback_data: "adm:bc_scope:all_platform" },
+              ],
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("adm:bc_scope:") && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+        const rawScope = data.slice("adm:bc_scope:".length);
+        const scope: BroadcastScope =
+          isPersonalBot
+            ? "main_bot"
+            : rawScope === "channels" || rawScope === "bots" || rawScope === "all_platform"
+              ? rawScope
+              : "main_bot";
+
+        if (scope === "channels") {
+          const chs = listBotAdminChannels();
+          if (chs.length === 0) {
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: "⚠️ Bot hozirça heç qaysi kanalda admin emas. Avval botni kanalga admin qiling.",
+              reply_markup: { inline_keyboard: [[{ text: "⬅️ Orqaga", callback_data: "adm:broadcast" }]] },
+            });
+            return;
+          }
+          const chRows = chs.slice(0, 15).map((c) => [
+            { text: `📢 ${c.name} (${c.username})`, callback_data: `adm:bc_ch_pick:${c.key}` },
+          ]);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "📢 <b>Kanallarga xabar yuboriş</b>\n\nBarcha kanallarga yoki bitta kanalni tanlang:",
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: `📣 Barcha admin kanallarga (${chs.length})`, callback_data: "adm:bc_ch_pick:ALL" }],
+                ...chRows,
+                [{ text: "⬅️ Orqaga", callback_data: "adm:broadcast" }],
+              ],
+            },
+          });
+          return;
+        }
+
+        if (scope === "bots") {
+          pendingBroadcastDraft.set(userId, {
+            audience: "all",
+            scope: "bots",
+            title: "CINEROVA E’loni",
+            message: "",
+            messageType: "text",
+          });
+          userDialogModes.set(mKey, "admin_broadcast");
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "🤖 <b>Botlarga xabar yuboriş</b>\n\nBarcha şaxsiy botlar egalari va obunaçilariga yuboriladigan matn, rasm yoki videoni yuboring:",
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]] },
+          });
+          return;
+        }
+
+        const scopeTitle =
+          scope === "all_platform" ? "🌐 Butun platformaga yuboriş" : "👤 Foydalanuvçilarga yuboriş";
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `<b>${scopeTitle}</b>\n\nAuditoriyani tanlang:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "👥 Barcha foydalanuvçilarga", callback_data: `adm:bc_aud:${scope}:all` }],
+              [
+                { text: "👑 Faqat Premium (VIP)", callback_data: `adm:bc_aud:${scope}:vip` },
+                { text: "🆓 Faqat Oddiy", callback_data: `adm:bc_aud:${scope}:free` },
+              ],
+              [{ text: "⬅️ Orqaga", callback_data: "adm:broadcast" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("adm:bc_ch_pick:") && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+        const key = data.slice("adm:bc_ch_pick:".length);
+        const isAll = key === "ALL";
+        const ch = isAll
+          ? undefined
+          : listBotAdminChannels().find((c) => c.key === key || c.id === key || c.chatId === key);
+        pendingBroadcastDraft.set(userId, {
+          audience: "all",
+          scope: "channels",
+          targetChannelId: isAll ? undefined : ch?.chatId || ch?.username || key,
+          title: "CINEROVA E’loni",
+          message: "",
+          messageType: "text",
+        });
+        userDialogModes.set(mKey, "admin_broadcast");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `📢 Kanal maqsadi: <b>${isAll ? "Barcha admin kanallar" : escapeHtml(ch?.name || key)}</b>\n\nEndi kanalga yuboriladigan matn, rasm (izohi bilan) yoki videoni yuboring:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("adm:bc_aud:") && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+        const parts = data.slice("adm:bc_aud:".length).split(":");
+        const rawScope = parts.length >= 2 ? parts[0] : "main_bot";
+        const scope: BroadcastScope =
+          !isPersonalBot && (rawScope === "all_platform" || rawScope === "channels" || rawScope === "bots")
+            ? rawScope
+            : "main_bot";
+        const aud = (parts.length >= 2 ? parts[1] : parts[0]) as "all" | "free" | "vip";
+        pendingBroadcastDraft.set(userId, {
+          audience: aud,
+          scope,
+          title: "CINEROVA E’loni",
+          message: "",
+          messageType: "text",
+        });
+        userDialogModes.set(mKey, "admin_broadcast");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `📢 Kölami: <b>${scope === "all_platform" ? "🌐 Butun platforma (azolar, adminlar, botlar, kanallar)" : "👤 Foydalanuvçilar"}</b> · Auditoriya: <b>${aud === "vip" ? "👑 VIP" : aud === "free" ? "🆓 Oddiy" : "👥 Barcha"}</b>\n\nEndi xabar matnini, rasmni (izohi bilan) yoki videoni (izohi bilan) yuboring:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]],
+          },
+        });
+        return;
+      }
+      if (data === "adm:bc_add_btn" && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+        const draft = pendingBroadcastDraft.get(userId);
+        if (!draft || !draft.message) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "Avval yuboriladigan xabar matni yoki mediasini kiriting.",
+          });
+          return;
+        }
+        userDialogModes.set(mKey, "admin_broadcast_btn_label");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🏷 <b>1-qadam:</b> Inlayn tugma uçun nom yuboring (masalan: <i>Kanalga qöşiliş</i> yoki <i>Tomosha qiliş</i>):",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]],
+          },
+        });
+        return;
+      }
+      if (data === "adm:bc_send" && hasScopedStaffPermission(userId, "can_broadcast", blueprint)) {
+        const draft = pendingBroadcastDraft.get(userId);
+        pendingBroadcastDraft.delete(userId);
+        userDialogModes.set(mKey, "idle");
+        if (!draft || !draft.message) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "Yuboriş uçun xabar topilmadi.",
+          });
+          return;
+        }
+        const result = await broadcastToTelegramUsers({
+          title: draft.title,
+          message: draft.message,
+          messageType: draft.messageType,
+          telegramFileId: draft.fileId,
+          movieCode: draft.movieCode,
+          buttonText: draft.buttonText,
+          buttonUrl: draft.buttonUrl,
+          audience: draft.audience,
+          scope: draft.scope,
+          targetChannelId: draft.targetChannelId,
+          primaryBotId: blueprint?.id,
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `📢 Xabar yuborildi:\n✅ Yetkazildi: <b>${result.delivered}</b>${result.channelsDelivered ? `\n📡 Kanallarga: <b>${result.channelsDelivered}</b>` : ""}${result.botsDelivered ? `\n🤖 Botlarga: <b>${result.botsDelivered}</b>` : ""}\n🚫 Bloklaganlar: <b>${result.blocked}</b>\n⚠️ Xatolar: <b>${result.failed}</b>`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      if (
+        data === "adm:grant_vip" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        userDialogModes.set(mKey, "admin_grant_vip");
+        const founderId = getTrueFounderUserId();
+        const recentUsers = getAllUsers()
+          .filter((u) => u.role !== "founder" && u.id !== founderId)
+          .slice(0, 6);
+        const uButtons = recentUsers.map((u) => [
+          {
+            text: `👤 ${u.firstName}${u.username ? ` (${u.username})` : ""} · ${u.id}`,
+            callback_data: `adm_vip_pick:${u.id}`,
+          },
+        ]);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "👑 <b>Premium beriş</b>\n\nFoydalanuvçining Telegram ID raqamini (masalan <code>642819201</code>) yoki <code>@username</code> ini yuboring, xabarini forward qiling yoxud pastdan tanlang:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              ...uButtons,
+              [{ text: "👑 Faol VIP a’zolar röyxati", callback_data: "adm:vip_list" }],
+              [
+                { text: "❌ Bekor qiliş", callback_data: "adm:vip_hub" },
+                { text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" },
+              ],
+            ],
+          },
+        });
+        return;
+      }
+      if (
+        data === "adm:revoke_vip" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        userDialogModes.set(mKey, "admin_revoke_vip");
+        const activeSubs = getManagedActiveVipSubscribers();
+        const sButtons = activeSubs.slice(0, 8).map((s) => [
+          {
+            text: `🚫 ${s.username ? (s.username.startsWith("@") ? s.username : `@${s.username}`) : "—"} · ${s.userId} (${s.tier === "vip" ? "VIP" : "Premium"})`,
+            callback_data: `adm_vip_rev:${s.userId}`,
+          },
+        ]);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🚫 <b>Obunani bekor qiliş</b>\n\nObunasi bekor qilinadigan foydalanuvçining Telegram ID raqamini yoki <code>@username</code> ini yuboring, xabarini forward qiling yoxud pastdan tanlang:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              ...sButtons,
+              [{ text: "📋 Faol obunaçilar jadvali", callback_data: "adm:vip_list" }],
+              [
+                { text: "❌ Bekor qiliş", callback_data: "adm:vip_hub" },
+                { text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" },
+              ],
+            ],
+          },
+        });
+        return;
+      }
+      if (
+        data === "adm:vip_list" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        await sendAdminVipListView(token, chatId);
+        return;
+      }
+      if (
+        (data === "adm:contest" || data.startsWith("adm_contest:")) &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        if (isPersonalBot) return;
+        if (data === "adm:contest") {
+          await sendAdminContestView(token, chatId);
+          return;
+        }
+        if (data === "adm_contest:start") {
+          const nowParts = getTashkentDateParts();
+          const created = startMonthlyContest({
+            monthKey: nowParts.monthKey,
+            title: `Oylik Konkurs (${nowParts.monthKey})`,
+            minReferrals: 5,
+            drawDay: 15,
+            prizeDays: 30,
+          });
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `🚀 <b>${escapeHtml(created.title)}</b> boşlandi!\n\n📅 Avto-tanlov: har oyning <b>${created.drawDay}-sanasi</b>\n🎯 Minimum şart: <b>${created.minReferrals} ta</b> jonli döst\n🎁 Sovğa: <b>1 oylik (${created.prizeDays} kun) bepul ⭐ Premium</b>`,
+            parse_mode: "HTML",
+          });
+          await sendAdminContestView(token, chatId);
+          return;
+        }
+        if (data === "adm_contest:stop") {
+          const stopped = stopMonthlyContest(
+            staffMember.role === "founder" ? "Founder" : staffMember.name
+          );
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: stopped
+              ? `⛔️ <b>${escapeHtml(stopped.title)}</b> töxtatildi.`
+              : "⚠️ Hozirda faol konkurs mavjud emas.",
+            parse_mode: "HTML",
+          });
+          await sendAdminContestView(token, chatId);
+          return;
+        }
+        if (data === "adm_contest:finish") {
+          const outcome = finishContestAndAwardWinner({
+            autoDrawn: false,
+            grantedBy: staffMember.role === "founder" ? "Konkurs (Admin)" : staffMember.name,
+          });
+          if (!outcome.contest) {
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: "⚠️ Hozirda faol konkurs mavjud emas.",
+            });
+          } else if (outcome.winner) {
+            const bc = await announceContestWinner(
+              outcome.contest,
+              outcome.winner,
+              outcome.expiresAt
+            );
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: [
+                `🎯 <b>${escapeHtml(outcome.contest.title)} yakunlandi!</b>`,
+                `🏅 Ğolib: ${formatContestWinnerLabel(outcome.winner)} (ID: <code>${outcome.winner.userId}</code>)`,
+                `🤝 Takliflar: <b>${outcome.winner.referralsCount} ta</b>`,
+                `🎁 <b>1 oylik bepul Premium</b> avtomatik berildi va ğolibga xabar yuborildi.`,
+                bc ? `📢 E’lon yuborildi: <b>${bc.delivered}</b> ta foydalanuvçiga.` : "",
+              ]
+                .filter(Boolean)
+                .join("\n"),
+              parse_mode: "HTML",
+            });
+          } else {
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: `⚪ <b>${escapeHtml(outcome.contest.title)}</b> yakunlandi, biroq kamida <b>${outcome.contest.minReferrals} ta</b> referal qilgan ishtirokçi topilmadi.`,
+              parse_mode: "HTML",
+            });
+          }
+          await sendAdminContestView(token, chatId);
+          return;
+        }
+        if (data === "adm_contest:announce_latest") {
+          const latest = getLatestContest();
+          if (latest?.winnerUserId) {
+            const bc = await announceContestWinner(latest, {
+              userId: latest.winnerUserId,
+              firstName: latest.winnerName || `Foydalanuvçi ${latest.winnerUserId}`,
+              username: latest.winnerUsername,
+              referralsCount: getUserContestCount(latest.id, latest.winnerUserId),
+              isEligible: true,
+            });
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: bc
+                ? `📢 Ğolib haqidagi e’lon <b>${bc.delivered}</b> ta foydalanuvçiga yetkazildi!`
+                : "⚠️ E’lon yuborişda xatolik.",
+              parse_mode: "HTML",
+            });
+          }
+          await sendAdminContestView(token, chatId);
+          return;
+        }
+      }
+      if (
+        data === "adm:admin_channels" &&
+        !isPersonalBot &&
+        isImportApprovalAuthorized(userId)
+      ) {
+        await sendAdminChannelsTable(token, chatId);
+        return;
+      }
+      if (
+        data.startsWith("adm_ch_pick:") &&
+        !isPersonalBot &&
+        isImportApprovalAuthorized(userId)
+      ) {
+        const key = data.slice("adm_ch_pick:".length);
+        const ch = listBotAdminChannels().find(
+          (c) => c.key === key || c.id === key || c.chatId === key
+        );
+        if (!ch) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "⚠️ Kanal topilmadi.",
+          });
+          return;
+        }
+        const targetKey = ch.chatId || ch.id;
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            `📡 <b>${escapeHtml(ch.name)}</b> (${escapeHtml(ch.username)})`,
+            `Holati: <b>${ch.importStatus === "approved" ? "✅ Tasdiqlangan" : ch.importStatus === "rejected" ? "❌ Rad etilgan" : "⏳ Kutilmoqda"}</b>`,
+            `Yuklangan filmlar: <b>${ch.totalImported} ta</b>`,
+            "",
+            "Uşbu kanaldan filmlar yuklansinmi?",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "✅ Tasdiqlaş va yuklaş", callback_data: `imp_ch_ok:${targetKey}` },
+                { text: "❌ Bekor qiliş", callback_data: `imp_ch_no:${targetKey}` },
+              ],
+              ...(hasScopedStaffPermission(userId, "can_broadcast", blueprint)
+                ? [[{ text: "📢 Shu kanalga xabar yuboriş", callback_data: `adm:bc_ch_pick:${ch.key}` }]]
+                : []),
+              [{ text: "⬅️ Kanallar jadvali", callback_data: "adm:admin_channels" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (
+        data === "adm:channels" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        await sendAdminChannelsMenu(token, chatId, staffMember.role, isPersonalBot);
+        return;
+      }
+      if (
+        data === "adm:ch_toggle_global" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        if (
+          !isPersonalBot &&
+          staffMember.role !== "founder" &&
+          isLockedByFounder("settings:requireSubscription")
+        ) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "🛡 Majburiy obuna sozlamasi tizim qoidasi bilan himoyalangan.",
+          });
+          return;
+        }
+        const cur = getBotSettings();
+        updateBotSettings({ requireSubscription: !cur.requireSubscription });
+        await sendAdminChannelsMenu(token, chatId, staffMember.role, isPersonalBot);
+        return;
+      }
+      if (
+        data === "adm:ch_add" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        userDialogModes.set(mKey, "admin_channel_add");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "➕ <b>Majburiy obuna kanali qöşiş</b>\n\nKanalni şu formatda yuboring:\n<code>@kanal_username | Kanal nomi</code>\n<i>(Botni öşa kanalga admin qilişni unutmang!)</i>",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:channels" }]],
+          },
+        });
+        return;
+      }
+      if (
+        data === "adm:sozlash" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        const aiRes = await withTypingIndicator(token, chatId, () =>
+          runUnifiedAiTurn({
+            userId,
+            userName: cq.from.username ? `${cq.from.first_name || "Staff"} (@${cq.from.username})` : cq.from.first_name || "Staff",
+            message: "/sozlash",
+            forceSozlashMode: true,
+            isPersonalBot,
+            personalBotId: blueprint?.id,
+          })
+        );
+        userDialogModes.set(mKey, aiRes.sozlashActive ? "sozlash_ai" : "idle");
+        await sendAiResponseToTelegram(token, chatId, aiRes);
+        return;
+      }
+      if (
+        data === "adm:payments" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        const pendingPayments = getPayments()
+          .filter((p) => p.status === "pending")
+          .slice(0, 10);
+        if (pendingPayments.length === 0) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "✅ Hozirça kutilayotgan tölovlar yöq.",
+            reply_markup: {
+              inline_keyboard: [[{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]],
+            },
+          });
+          return;
+        }
+        const summaryLines = pendingPayments.map(
+          (p) =>
+            `• <code>${escapeHtml(p.id)}</code> — ${escapeHtml(p.userName)} (ID: <code>${p.userId}</code>) · ${escapeHtml(p.planName)} · <b>${p.amountUzs.toLocaleString("ru-RU")} söm</b>\n  İzoh: ${escapeHtml(p.receiptNote || "—")}`
+        );
+        const payRows: Array<Array<Record<string, string>>> = [];
+        for (const p of pendingPayments) {
+          payRows.push([
+            {
+              text: `✅ Tasdiqlaş: ${p.userName.slice(0, 18)} (${p.amountUzs.toLocaleString("ru-RU")})`,
+              callback_data: `adm_pay_ok:${p.id}`,
+            },
+            {
+              text: "❌ Rad etiş",
+              callback_data: `adm_pay_no:${p.id}`,
+            },
+          ]);
+        }
+        payRows.push([{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `💳 <b>Kutilayotgan tölovlar (${pendingPayments.length}):</b>\n\n${summaryLines.join("\n")}`,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: payRows },
+        });
+        return;
+      }
+      if (
+        data === "adm:team" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        await sendAdminTeamMenu(token, chatId, staffMember.role, blueprint);
+        return;
+      }
+      if (
+        data === "adm:team_add" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        userDialogModes.set(mKey, "admin_team_add");
+        const existingStaffIds = (
+          isPersonalBot && blueprint?.id ? getBotTeamMembers(blueprint.id) : getTeamMembers()
+        ).map((m) => m.telegramUserId);
+        const candidateRows = buildTeamCandidateRows("adm_pick_admin", existingStaffIds);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "➕ <b>Yangi Admin tayinlaş</b>",
+            "",
+            candidateRows.length > 0
+              ? "Quyidagi foydalanuvçilardan birini tanlang YOKI uning faqat <code>@username</code> ini yo Telegram ID sini yozing (yoxud xabarini forward qiling):"
+              : "Admin qilinadigan şaxsning <code>@username</code> ini yoki Telegram ID sini yozing (yoxud xabarini forward qiling):",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              ...candidateRows,
+              [
+                { text: "❌ Bekor qiliş", callback_data: "adm:team" },
+                { text: "⬅️ Jamoa röyxati", callback_data: "adm:team" },
+              ],
+            ],
+          },
+        });
+        return;
+      }
+      if (
+        data === "adm:transfer_owner" &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        userDialogModes.set(mKey, "admin_transfer_owner");
+        const currentOwnerIds = (
+          isPersonalBot && blueprint?.id ? getBotTeamMembers(blueprint.id) : getTeamMembers()
+        )
+          .filter((m) => m.role === "owner")
+          .map((m) => m.telegramUserId);
+        const candidateRows = buildTeamCandidateRows("adm_pick_owner", currentOwnerIds);
+        const selfOwnerRow =
+          !isPersonalBot && isTrueFounder(userId)
+            ? [[{ text: "👑 Özimni Owner qiliş", callback_data: "fnd:self_owner" }]]
+            : [];
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "👑 <b>Egalikni (Owner) ötkaziş / almaştiriş</b>",
+            "",
+            candidateRows.length > 0
+              ? "Quyidan yangi Ownerni tanlang YOKI uning faqat <code>@username</code> ini yo Telegram ID sini yozing (yoxud xabarini forward qiling):"
+              : "Yangi Eganing <code>@username</code> ini yoki Telegram ID sini yozing (yoxud xabarini forward qiling):",
+            "<i>(Qölda yozganda bitta @username yoki ID kiritiş kifoya; ID biliş uçun foydalanuvçi botga /myid yuborişi mumkin.)</i>",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              ...selfOwnerRow,
+              ...candidateRows,
+              [
+                { text: "❌ Bekor qiliş", callback_data: "adm:team" },
+                { text: "⬅️ Jamoa röyxati", callback_data: "adm:team" },
+              ],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:ai_clean_titles" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✨ <b>Katalog nomlari AI orqali tozalanmoqda va tartiblanmoqda...</b>\nBiroz kuting.",
+          parse_mode: "HTML",
+        });
+        const res = await runFullCatalogAiCleanup();
+        const s = res.cleanupStats;
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "✅ <b>Katalog töliq tartibga solindi!</b>",
+            "",
+            `🧹 Tozalangan nomlar: <b>${s.cleanedTitles} ta</b>`,
+            `🤖 AI töğrilagan nomlar: <b>${res.aiUpdatedCount} ta</b>`,
+            `📦 Birlaştirilgan kino/serial guruhlari: <b>${s.mergedGroups} ta</b> (${s.mergedMoviesRemoved} ta ortiqça qator olib taşlandi)`,
+            `📂 Mavsum/qism böyiça tartiblangan qismlar: <b>${s.repositionedEpisodes} ta</b>`,
+            s.dedupedEpisodes > 0 ? `♻️ Olib taşlangan dublikatlar: <b>${s.dedupedEpisodes} ta</b>` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "⬅️ Katalog vositalari", callback_data: "adm:catalog_tools" }]],
+          },
+        });
+        return;
+      }
+      if (
+        (data === "adm:backup_hub" ||
+          data === "adm:backup_set_channel" ||
+          data === "adm:backup_toggle_auto" ||
+          data === "adm:backup_start" ||
+          data === "adm:backup_stop" ||
+          data === "adm:backup_reset") &&
+        !isPersonalBot &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        if (data === "adm:backup_hub") {
+          await sendAdminBackupHub(token, chatId);
+          return;
+        }
+        if (data === "adm:backup_set_channel") {
+          userDialogModes.set(mKey, "admin_backup_channel");
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "🔗 <b>Zaxira kanal havolasini yuboring:</b>\n\nMasalan: <code>@zaxira_kanal</code>, <code>https://t.me/zaxira_kanal</code> yoki <code>-1001234567890</code>\n<i>(Avval botni uşbu kanalga admin qilib qöying!)</i>",
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:backup_hub" }]],
+            },
+          });
+          return;
+        }
+        if (data === "adm:backup_toggle_auto") {
+          const cur = getBackupExportConfig();
+          setBackupExportConfig({ autoEnabled: !cur.autoEnabled });
+          await sendAdminBackupHub(token, chatId);
+          return;
+        }
+        if (data === "adm:backup_reset") {
+          const cur = getBackupExportConfig();
+          clearBackupExportHistory(cur.channelRef || undefined);
+          await sendAdminBackupHub(token, chatId);
+          return;
+        }
+        if (data === "adm:backup_stop") {
+          const active = activeBackupExports.get("main");
+          if (active) active.stopRequested = true;
+          await sendAdminBackupHub(token, chatId);
+          return;
+        }
+        if (data === "adm:backup_start") {
+          void runBackupChannelExport(token, chatId).catch(() => undefined);
+          return;
+        }
+      }
+      if (data === "adm:gaps" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        const multiPart = getMovies(true).filter(
+          (m) => m.categoryId === "serial" || (m.episodesCount || 0) > 0 || getEpisodes(m.id, true).length > 0
+        );
+        if (multiPart.length === 0) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "Katalogda hali köp qismli kinolar/seriallar mavjud emas.",
+            reply_markup: {
+              inline_keyboard: [[{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]],
+            },
+          });
+          return;
+        }
+        const reportLines = multiPart.slice(0, 10).map((s) => {
+          const rep = analyzeSeriesGaps(s.id);
+          const seas = rep.seasons
+            .map(
+              (se) =>
+                `  • ${se.title}: [${se.presentRanges}]${se.missingNumbers.length > 0 ? ` ❌ yetişmayotgan: ${se.missingNumbers.join(", ")}` : " ✅ töliq"}`
+            )
+            .join("\n");
+          return `📺 <b>${escapeHtml(s.code)} · ${escapeHtml(s.title)}</b> (${rep.totalEpisodes} qism)\n${seas}`;
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🔍 <b>Qismlar tartibi va böşliq tahlili:</b>\n\n${reportLines.join("\n\n")}`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              ...multiPart
+                .filter((s) => analyzeSeriesGaps(s.id).allMissingCount > 0)
+                .slice(0, 5)
+                .map((s) => [
+                  {
+                    text: `📥 ${s.code} · ${s.title} ga qism qöşiş`,
+                    callback_data: `adm_add_slot:${s.id}`,
+                  },
+                ]),
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:batch_ep" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        const allM = getMovies(true);
+        if (allM.length === 0) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "Avval kamida bitta kino yoki serial qöşing.",
+            reply_markup: {
+              inline_keyboard: [[{ text: "➕ Yangi kino qöşiş", callback_data: "adm:add_movie" }], [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]],
+            },
+          });
+          return;
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "📺 Qismlarni içiga joylaş uçun filmni tanlang:",
+          reply_markup: {
+            inline_keyboard: [
+              ...allM.slice(0, 12).map((s) => [
+                {
+                  text: `📺 ${s.code} · ${s.title}${(s.episodesCount || 0) > 0 ? ` (${s.episodesCount} qism)` : ""}`,
+                  callback_data: `adm_batch_sel:${s.id}`,
+                },
+              ]),
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:batch_commit" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        const seriesId = pendingBatchSeriesId.get(userId);
+        const items = pendingBatchEpisodeItems.get(userId) ?? [];
+        pendingBatchSeriesId.delete(userId);
+        pendingBatchEpisodeItems.delete(userId);
+        userDialogModes.set(mKey, "idle");
+        if (!seriesId || items.length === 0) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "Saqlash uchun video navbati bo‘sh.",
+          });
+          return;
+        }
+        const batchRes = batchAddEpisodes({
+          movieId: seriesId,
+          items,
+          replaceExisting: false,
+          actorName: staffMember?.name || "Admin",
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Ketma-ket yuklash yakunlandi!\n• Qo‘shildi: <b>${batchRes.added.length}</b> ta qism\n• Takror tufayli o‘tkazib yuborildi: <b>${batchRes.conflicts.length}</b> ta`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "📺 Qismlarni köriş", callback_data: `series:${seriesId}` }],
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:batch_cancel") {
+        pendingBatchSeriesId.delete(userId);
+        pendingBatchEpisodeItems.delete(userId);
+        userDialogModes.set(mKey, "idle");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "❌ Ketma-ket yuklash bekor qilindi.",
+        });
+        await sendAdminCatalogToolsMenu(token, chatId);
+        return;
+      }
+      if (
+        (data === "adm:stats" || data === "adm:daily_report") &&
+        (staffMember?.role === "founder" || staffMember?.role === "owner")
+      ) {
+        await sendConciseStatsView(token, chatId, staffMember.role, isPersonalBot);
+        return;
+      }
+      if (data === "adm:msg_user") {
+        userDialogModes.set(mKey, "admin_pick_msg_user");
+        const candidateRows = buildTeamCandidateRows("adm_msg_user", []);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✉️ <b>Foydalanuvçiga xabar yuboriş</b>\n\nQuyidan tanlang yoki Telegram ID / <code>@username</code> yuboring (yoxud xabarini forward qiling):",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              ...candidateRows,
+              [{ text: "❌ Bekor qiliş", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "adm:errors" && !isPersonalBot && staffMember?.role === "founder") {
+        await sendSystemErrorsView(token, chatId);
+        return;
+      }
+      if (data === "adm:requests") {
+        const pending = getMovieRequests()
+          .filter((r) => r.status === "pending")
+          .slice(0, 8);
+        if (pending.length === 0) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "✅ Hozirça kutilayotgan kino buyurtmalari yöq.",
+            reply_markup: {
+              inline_keyboard: [[{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]],
+            },
+          });
+          return;
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "📝 Kutilayotgan buyurtmalar:",
+          reply_markup: {
+            inline_keyboard: [
+              ...pending.map((r) => [
+                {
+                  text: `✅ ${r.queryText} (${r.userName})`,
+                  callback_data: `adm_done:${r.id}`,
+                },
+              ]),
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+      }
+      return;
+    }
+
+    // Channel callbacks
+    if (
+      (data.startsWith("adm_ch_tog:") ||
+        data.startsWith("adm_ch_del:") ||
+        data.startsWith("adm_ch_locked:")) &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      const chId = data.split(":")[1];
+      const ch = getChannels().find((c) => c.id === chId);
+      if (!ch) return;
+      const locked =
+        !isPersonalBot &&
+        staffMember.role !== "founder" &&
+        (isLockedByFounder(`channel:${ch.id}`) ||
+          isLockedByFounder(`channel:${ch.username.toLowerCase()}`));
+      if (locked || data.startsWith("adm_ch_locked:")) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🛡 Ushbu kanal tizim qoidasi bilan himoyalangan.",
+        });
+        return;
+      }
+      if (data.startsWith("adm_ch_tog:")) {
+        upsertSponsorChannel({
+          ...ch,
+          isActive: !ch.isActive,
+          actorName: staffMember.role === "founder" ? "Tizim" : staffMember.name,
+        });
+      } else if (data.startsWith("adm_ch_del:")) {
+        deleteSponsorChannel(
+          ch.id,
+          staffMember.role === "founder" ? "Tizim" : staffMember.name
+        );
+      }
+      await sendAdminChannelsMenu(token, chatId, staffMember.role, isPersonalBot);
+      return;
+    }
+
+    // Team detail / permissions / swap / remove callbacks
+    if (
+      (data.startsWith("adm_tm:") ||
+        data.startsWith("adm_tm_p:") ||
+        data.startsWith("adm_tm_del_ask:") ||
+        data.startsWith("adm_tm_del:") ||
+        data.startsWith("adm_tm_swap:")) &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      const parts = data.split(":");
+      const memberId = parts[1];
+      const teamPool =
+        isPersonalBot && blueprint?.id ? getBotTeamMembers(blueprint.id) : getTeamMembers();
+      const target = teamPool.find((m) => m.id === memberId);
+      if (!target || target.role === "founder") {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Xodim topilmadi.",
+        });
+        return;
+      }
+      if (
+        !isPersonalBot &&
+        staffMember.role !== "founder" &&
+        isLockedByFounder(`team:${target.telegramUserId}`)
+      ) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🛡 Ushbu xodim tizim qoidasi bilan himoyalangan.",
+        });
+        return;
+      }
+      if (data.startsWith("adm_tm:")) {
+        await sendAdminMemberDetailMenu(token, chatId, target.id, blueprint);
+        return;
+      }
+      if (data.startsWith("adm_tm_p:")) {
+        const permKey = parts[2] as "can_movies" | "can_import" | "can_broadcast" | "can_ads";
+        const nextPerms = {
+          ...target.permissions,
+          [permKey]: !target.permissions[permKey],
+        };
+        if (isPersonalBot && blueprint?.id) {
+          updateBotMemberPermissions(blueprint.id, target.id, nextPerms);
+        } else {
+          updateMemberPermissions(
+            target.id,
+            nextPerms,
+            staffMember.role === "founder" ? "Tizim" : staffMember.name
+          );
+        }
+        await sendAdminMemberDetailMenu(token, chatId, target.id, blueprint);
+        return;
+      }
+      if (data.startsWith("adm_tm_del_ask:")) {
+        const isOwnerTarget = target.role === "owner";
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: isOwnerTarget
+            ? `⚠️ <b>${escapeHtml(target.name)}</b> (ID: <code>${target.telegramUserId}</code>) ni <b>Bot Egasi (Owner)</b> lavozimidan olib taşlaşni (udalit) tasdiqlaysizmi?`
+            : `⚠️ <b>${escapeHtml(target.name)}</b> (ID: <code>${target.telegramUserId}</code>) ni admin lavozimidan olib taşlaşni tasdiqlaysizmi?`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "✅ Ha, udalit qiliş", callback_data: `adm_tm_del:${target.id}` },
+                { text: "❌ Bekor qiliş", callback_data: "adm:team" },
+              ],
+            ],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("adm_tm_del:")) {
+        const wasOwner = target.role === "owner";
+        if (isPersonalBot && blueprint?.id) {
+          removeBotTeamMemberById(blueprint.id, target.id);
+        } else {
+          removeTeamMemberById(
+            target.id,
+            staffMember.role === "founder" ? "Tizim" : staffMember.name
+          );
+        }
+        const botBrand =
+          isPersonalBot && blueprint?.botUsername ? blueprint.botUsername : "CINEROVA";
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: target.telegramUserId,
+          text: wasOwner
+            ? `⚠️ Sizning <b>${escapeHtml(botBrand)}</b> botidagi <b>Owner</b> vakolatingiz olib taşlandi.`
+            : `⚠️ Sizning <b>${escapeHtml(botBrand)}</b> botidagi <b>Admin</b> vakolatingiz olib taşlandi.`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(false, isPersonalBot, target.telegramUserId),
+        }).catch(() => undefined);
+
+        const stillStaff = resolveEffectiveStaff(userId, isPersonalBot, blueprint);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: wasOwner
+            ? `🗑 <b>${escapeHtml(target.name)}</b> (ID: <code>${target.telegramUserId}</code>) Bot Egasi (Owner) lavozimidan öçirildi!`
+            : `🗑 <b>${escapeHtml(target.name)}</b> admin lavozimidan olib taşlandi.`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(Boolean(stillStaff), isPersonalBot, userId),
+        });
+        if (stillStaff && (stillStaff.role === "founder" || stillStaff.role === "owner")) {
+          await sendAdminTeamMenu(token, chatId, stillStaff.role, blueprint);
+        }
+        return;
+      }
+      if (data.startsWith("adm_tm_swap:")) {
+        pendingSwapTargetAdmin.set(userId, target.telegramUserId);
+        userDialogModes.set(mKey, "admin_team_swap");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🔄 <b>${escapeHtml(target.name)}</b> (${target.telegramUserId}) örniga tayinlanadigan yangi adminning faqat <code>@username</code> ini yoki Telegram ID sini yozing (yoxud xabarini forward qiling):`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:team" }]],
+          },
+        });
+        return;
+      }
+    }
+
+    if (
+      (data.startsWith("adm_pick_admin:") || data.startsWith("adm_pick_owner:")) &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      const targetUid = Number(data.split(":")[1]);
+      userDialogModes.set(mKey, "idle");
+      const picked = findUserByIdOrUsername(String(targetUid));
+      if (!picked || !Number.isInteger(picked.id) || picked.id <= 0) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Tanlangan foydalanuvçi topilmadi.",
+        });
+        return;
+      }
+      const botBrand =
+        isPersonalBot && blueprint?.botUsername ? blueprint.botUsername : "CINEROVA";
+      if (data.startsWith("adm_pick_admin:")) {
+        try {
+          const added =
+            isPersonalBot && blueprint?.id
+              ? addOrUpdateBotTeamMember(blueprint.id, {
+                  name: picked.name,
+                  telegramUserId: picked.id,
+                  username: picked.username,
+                  role: "admin",
+                  actorName: staffMember.name,
+                })
+              : addOrUpdateTeamMember({
+                  name: picked.name,
+                  telegramUserId: picked.id,
+                  username: picked.username,
+                  role: "admin",
+                  actorName: staffMember.role === "founder" ? "Tizim" : staffMember.name,
+                });
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: added.telegramUserId,
+            text: `🛡 Sizga <b>${escapeHtml(botBrand)}</b> botining <b>Admin</b> vakolati berildi!\nBoşqaruv panelini oçiş uçun quyidagi <b>«🛡 Boşqaruv paneli»</b> tugmasini bosing yoki /admin yuboring.`,
+            parse_mode: "HTML",
+            reply_markup: buildMainReplyKeyboard(true, isPersonalBot, added.telegramUserId),
+          }).catch(() => undefined);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `✅ <b>${escapeHtml(added.name)}</b> (ID: <code>${added.telegramUserId}</code>${added.username ? `, ${escapeHtml(added.username)}` : ""}) ADMIN etib tayinlandi!`,
+            parse_mode: "HTML",
+          });
+          await sendAdminMemberDetailMenu(token, chatId, added.id, blueprint);
+        } catch (err) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Admin tayinlab bölmadi.")}`,
+          });
+        }
+        return;
+      }
+      try {
+        const res =
+          isPersonalBot && blueprint?.id
+            ? transferBotOwnership(blueprint.id, {
+                actorId: userId,
+                actorName: staffMember.name,
+                targetTelegramUserId: picked.id,
+                targetName: picked.name,
+                targetUsername: picked.username,
+              })
+            : transferOwnership({
+                actorId: userId,
+                actorRole: staffMember.role,
+                actorName: staffMember.role === "founder" ? "Tizim" : staffMember.name,
+                targetTelegramUserId: picked.id,
+                targetName: picked.name,
+                targetUsername: picked.username,
+                demotePreviousTo: "user",
+              });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: res.newOwner.telegramUserId,
+          text: `👑 Tabriklaymiz! Sizga <b>${escapeHtml(botBrand)}</b> botining töliq Owner (Ega) vakolati topşirildi.\nBoşqariş uçun quyidagi <b>«🛡 Boşqaruv paneli»</b> tugmasini bosing yoki /admin yuboring.`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(true, isPersonalBot, res.newOwner.telegramUserId),
+        }).catch(() => undefined);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `👑 Egalik (Owner) muvaffaqiyatli ötkazildi!\nYangi Owner: <b>${escapeHtml(res.newOwner.name)}</b> (ID: <code>${res.newOwner.telegramUserId}</code>${res.newOwner.username ? `, ${escapeHtml(res.newOwner.username)}` : ""})`,
+          parse_mode: "HTML",
+          reply_markup: buildMainReplyKeyboard(
+            Boolean(resolveEffectiveStaff(userId, isPersonalBot, blueprint)),
+            isPersonalBot,
+            userId
+          ),
+        });
+      } catch (err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ ${escapeHtml(err instanceof Error ? err.message : "Egalikni ötkazib bölmadi.")}`,
+        });
+      }
+      return;
+    }
+
+    // VIP grant callbacks
+    if (
+      (data.startsWith("adm_vip_pick:") ||
+        data.startsWith("adm_vip_dur:") ||
+        data.startsWith("adm_vip_ext:") ||
+        data.startsWith("adm_vip_rev:")) &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      if (data.startsWith("adm_vip_rev:")) {
+        const targetUid = Number(data.slice("adm_vip_rev:".length));
+        revokePremium(
+          targetUid,
+          staffMember.role === "founder" ? "Tizim" : staffMember.name
+        );
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `❌ <code>${targetUid}</code> foydalanuvçining Premium obunasi bekor qilindi.`,
+          parse_mode: "HTML",
+        });
+        await sendAdminVipListView(token, chatId);
+        return;
+      }
+      if (data.startsWith("adm_vip_ext:")) {
+        const targetUid = Number(data.slice("adm_vip_ext:".length));
+        const exp = grantPremium(
+          targetUid,
+          "vip-30",
+          staffMember.role === "founder" ? "Tizim" : staffMember.name,
+          false,
+          "Admin +30 kun uzaytirdi"
+        );
+        const expDate = new Date(exp).toLocaleDateString("uz-UZ");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ <code>${targetUid}</code> VIP obunasi <b>+30 kun</b>ga uzaytirildi (${expDate} gaça)!`,
+          parse_mode: "HTML",
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: targetUid,
+          text: `🎉 CINEROVA 👑 Premium obunangiz +30 kunga uzaytirildi (${expDate} gaça).`,
+          parse_mode: "HTML",
+        }).catch(() => undefined);
+        await sendAdminVipListView(token, chatId);
+        return;
+      }
+      if (data.startsWith("adm_vip_pick:")) {
+        const targetUid = Number(data.slice("adm_vip_pick:".length));
+        userDialogModes.set(mKey, "idle");
+        const u = findUserByIdOrUsername(String(targetUid));
+        const plans = getVipPlans();
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `👑 Foydalanuvçi: <b>${escapeHtml(u?.name || String(targetUid))}</b> (ID: <code>${targetUid}</code>)\n\nTarifni tanlang:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "⚡ 3 kun (Sinov)", callback_data: `adm_vip_dur:${targetUid}:custom_3` },
+                { text: "⚡ 7 kun (Sinov)", callback_data: `adm_vip_dur:${targetUid}:custom_7` },
+              ],
+              ...plans.map((p) => [
+                {
+                  text: `👑 ${p.name} (${p.durationLabel})`,
+                  callback_data: `adm_vip_dur:${targetUid}:${p.id}`,
+                },
+              ]),
+              [{ text: "❌ Bekor qiliş", callback_data: "adm:vip_hub" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("adm_vip_dur:")) {
+        const [, uidStr, planKey] = data.split(":");
+        const targetUid = Number(uidStr);
+        userDialogModes.set(mKey, "idle");
+        pendingVipTargetUser.delete(userId);
+        let exp: number;
+        let label = "30 kun";
+        if (planKey === "custom_3" || planKey === "custom_7") {
+          const days = planKey === "custom_3" ? 3 : 7;
+          grantPremium(
+            targetUid,
+            "vip-30",
+            staffMember.role === "founder" ? "Tizim" : staffMember.name,
+            false,
+            `${days} kunlik sinov VIP`
+          );
+          const db = (await import("./database.ts")).getDb();
+          exp = Date.now() + days * 86400_000;
+          db.prepare("UPDATE premium SET expires_at = ? WHERE user_id = ?").run(exp, targetUid);
+          label = `${days} kun (Sinov)`;
+        } else {
+          const plan = getVipPlans().find((p) => p.id === planKey);
+          exp = grantPremium(
+            targetUid,
+            planKey,
+            staffMember.role === "founder" ? "Tizim" : staffMember.name,
+            true,
+            "Admin tomonidan berilgan"
+          );
+          label = plan ? `${plan.name} (${plan.durationLabel})` : planKey;
+        }
+        const expDate = new Date(exp).toLocaleDateString("uz-UZ");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `👑 <code>${targetUid}</code> foydalanuvçiga <b>${escapeHtml(label)}</b> Premium faollaştirildi (${expDate} gaça)!`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "👑 VIP a’zolar röyxati", callback_data: "adm:vip_list" }],
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: targetUid,
+          text: `🎉 Tabriklaymiz! Sizga <b>${escapeHtml(label)}</b> CINEROVA 👑 Premium obunasi taqdim etildi (${expDate} gaça).`,
+          parse_mode: "HTML",
+        }).catch(() => undefined);
+        return;
+      }
+    }
+
+    // Bank cards and plans callbacks for Founder/Owner
+    if (
+      (data.startsWith("adm_bank_mode:") ||
+        data.startsWith("adm_bank_tog:") ||
+        data.startsWith("adm_bank_edit:") ||
+        data.startsWith("adm_plan_edit:") ||
+        data.startsWith("adm_plan_open:") ||
+        data.startsWith("adm_plan_tier:") ||
+        data.startsWith("adm_plan_days:") ||
+        data.startsWith("adm_plan_del:") ||
+        data.startsWith("adm_plan_add:")) &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      if (data.startsWith("adm_bank_mode:")) {
+        const mode = data.slice("adm_bank_mode:".length);
+        const settings = getBotSettings();
+        const methods = (
+          settings.bankMethods && settings.bankMethods.length > 0
+            ? settings.bankMethods
+            : DEFAULT_UZBEK_BANK_METHODS
+        ).map((b) => ({
+          ...b,
+          isActive:
+            mode === "both"
+              ? true
+              : mode === "national"
+                ? b.id === "national"
+                : b.id === "visa",
+        }));
+        const firstActive = methods.find((b) => b.isActive);
+        updateBotSettings({
+          bankMethods: methods,
+          ...(firstActive
+            ? { paymentCardInfo: `${firstActive.cardNumber} (${firstActive.label})` }
+            : {}),
+        });
+        await sendAdminBankMethodsMenu(token, chatId);
+        return;
+      }
+      if (data.startsWith("adm_bank_tog:")) {
+        const bankId = data.slice("adm_bank_tog:".length);
+        const settings = getBotSettings();
+        const methods = (
+          settings.bankMethods && settings.bankMethods.length > 0
+            ? settings.bankMethods
+            : DEFAULT_UZBEK_BANK_METHODS
+        ).map((b) => (b.id === bankId ? { ...b, isActive: !b.isActive } : { ...b }));
+        const firstActive = methods.find((b) => b.isActive);
+        updateBotSettings({
+          bankMethods: methods,
+          ...(firstActive
+            ? { paymentCardInfo: `${firstActive.cardNumber} (${firstActive.label})` }
+            : {}),
+        });
+        await sendAdminBankMethodsMenu(token, chatId);
+        return;
+      }
+      if (data.startsWith("adm_bank_edit:")) {
+        const bankId = data.slice("adm_bank_edit:".length);
+        const settings = getBotSettings();
+        const methods =
+          settings.bankMethods && settings.bankMethods.length > 0
+            ? settings.bankMethods
+            : DEFAULT_UZBEK_BANK_METHODS;
+        const targetBank = methods.find((b) => b.id === bankId);
+        if (!targetBank) return;
+        pendingBankEditId.set(userId, bankId);
+        userDialogModes.set(mKey, "admin_edit_bank");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            `✏️ <b>${escapeHtml(targetBank.label)} kartasini tahrirlaş</b>`,
+            `Joriy karta: <code>${escapeHtml(targetBank.cardNumber || "Yo‘q")}</code> (${escapeHtml(targetBank.holderName || "CINEROVA")})`,
+            "",
+            "Yangi malumotni şu formatda yuboring:",
+            "<code>8600 1234 5678 9012 | Karta Egasi</code>",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:bank_cards" }]],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("adm_plan_open:")) {
+        const planId = data.slice("adm_plan_open:".length);
+        await sendAdminPlanDetailMenu(token, chatId, planId);
+        return;
+      }
+      if (data.startsWith("adm_plan_tier:")) {
+        const planId = data.slice("adm_plan_tier:".length);
+        const plan = getVipPlans().find((p) => p.id === planId);
+        if (!plan) return;
+        const nextTier: "vip" | "premium" = plan.tier === "vip" ? "premium" : "vip";
+        updateVipPlanDetails(plan.id, { tier: nextTier });
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🔄 <b>${escapeHtml(plan.name)}</b> toifasi <b>${nextTier === "vip" ? "👑 VIP" : "⭐ Premium"}</b> ga almaştirildi!`,
+          parse_mode: "HTML",
+        });
+        if ((cq.message?.text || "").includes("Tarif Sozlamalari")) {
+          await sendAdminPlanDetailMenu(token, chatId, plan.id);
+        } else {
+          await sendAdminPlansEditMenu(token, chatId);
+        }
+        return;
+      }
+      if (data.startsWith("adm_plan_days:")) {
+        const [, planId, daysStr] = data.split(":");
+        const days = Math.max(1, Number(daysStr) || 30);
+        const updated = updateVipPlanDetails(planId, {
+          durationDays: days,
+          durationLabel: `${days} kun`,
+        });
+        if (updated) {
+          await sendAdminPlanDetailMenu(token, chatId, updated.id);
+        } else {
+          await sendAdminPlansEditMenu(token, chatId);
+        }
+        return;
+      }
+      if (data.startsWith("adm_plan_del:")) {
+        const planId = data.slice("adm_plan_del:".length);
+        const allPlans = getVipPlans();
+        if (allPlans.length <= 1) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: "⚠️ Kamida bitta faol tarif qolişi kerak.",
+          });
+          return;
+        }
+        const targetPlan = allPlans.find((p) => p.id === planId);
+        deleteVipPlan(planId);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `🗑 Tarif öçirildi: <b>${escapeHtml(targetPlan?.name || planId)}</b>`,
+          parse_mode: "HTML",
+        });
+        await sendAdminPlansEditMenu(token, chatId);
+        return;
+      }
+      if (data.startsWith("adm_plan_add:")) {
+        const rawTier = data.slice("adm_plan_add:".length);
+        const targetTier: "vip" | "premium" = rawTier === "vip" ? "vip" : "premium";
+        pendingPlanCreateTier.set(userId, targetTier);
+        userDialogModes.set(mKey, "admin_add_plan");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            `➕ <b>Yangi ${targetTier === "vip" ? "👑 VIP" : "⭐ Premium"} tarif qöşiş</b>`,
+            "",
+            "Quyidagi formatda yuboring:",
+            "<code>Tarif nomi | Narx | Kunlar</code>",
+            "<i>Masalan:</i> <code>VIP 30 kun | 49000 | 30</code>",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:edit_plans" }]],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("adm_plan_edit:")) {
+        const planId = data.slice("adm_plan_edit:".length);
+        const plan = getVipPlans().find((p) => p.id === planId);
+        if (!plan) return;
+        pendingPlanEditId.set(userId, planId);
+        userDialogModes.set(mKey, "admin_edit_plan");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            `📝 <b>${escapeHtml(plan.name)}</b> tarifini tahrirlaş`,
+            `🏷 Toifa: <b>${plan.tier === "vip" ? "👑 VIP" : "⭐ Premium"}</b>`,
+            `💰 Joriy narx: <b>${plan.priceUzs.toLocaleString("ru-RU")} söm</b> · Muddat: <b>${plan.durationDays} kun</b>`,
+            "",
+            "Yangi narxni (yoki narx | kunlar | nom) yuboring:",
+            "<i>Masalan: <code>45000</code> yoki <code>45000 | 30 | VIP 1 oy</code></i>",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: `adm_plan_open:${plan.id}` }]],
+          },
+        });
+        return;
+      }
+    }
+
+    // Missing episode slot helper callback
+    if (data.startsWith("adm_add_slot:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_add_slot:".length);
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      const gaps = analyzeSeriesGaps(movieId);
+      const missingInfo = gaps.seasons
+        .filter((s) => s.missingNumbers.length > 0)
+        .map((s) => `${s.seasonNumber}-fasl yetişmayotgan: ${s.missingNumbers.join(", ")}`)
+        .join("\n");
+      const firstMissingSeason = gaps.seasons.find((s) => s.missingNumbers.length > 0);
+      pendingSlotTarget.set(userId, {
+        movieId,
+        season: firstMissingSeason?.seasonNumber || 1,
+        episodeNumber: firstMissingSeason?.missingNumbers[0],
+      });
+      userDialogModes.set(mKey, "admin_insert_slot_ep");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `📥 <b>${escapeHtml(m.title)}</b> (Kod: ${escapeHtml(m.code)}) — qism qöşiş`,
+          missingInfo ? `\n🔍 ${escapeHtml(missingInfo)}` : "",
+          firstMissingSeason?.missingNumbers[0]
+            ? `\nHozir video yuborsangiz avtomatik <b>${firstMissingSeason.seasonNumber}-fasl ${firstMissingSeason.missingNumbers[0]}-qism</b> sifatida tartibdagi öz örniga joylanadi (yoki qism raqamini yozing, masalan: <code>3</code>):`
+            : "\nQism raqamini yozing (masalan: <code>3</code>) yoki video yuboring:",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_msg_user:") && isStaff) {
+      const targetUid = Number(data.slice("adm_msg_user:".length));
+      if (!Number.isFinite(targetUid) || targetUid <= 0) return;
+      const targetInfo = findUserByIdOrUsername(String(targetUid));
+      pendingStaffMessageTarget.set(userId, targetUid);
+      pendingStaffRequestId.delete(userId);
+      userDialogModes.set(mKey, "admin_message_user");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✉️ <b>${escapeHtml(targetInfo?.name || String(targetUid))}</b>${targetInfo?.username ? ` (${escapeHtml(targetInfo.username)})` : ""} (ID: <code>${targetUid}</code>) ga yuboriladiğan xabarni yozing (matn, rasm yoki video yuborişingiz mumkin):`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_err_fix:") && !isPersonalBot && staffMember?.role === "founder") {
+      const errId = data.slice("adm_err_fix:".length);
+      const err = getBotErrors(50).find((e) => e.id === errId);
+      if (!err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Xato topilmadi yoki allaqaçon yopilgan.",
+        });
+        return;
+      }
+      const { bot } = findPersonalBotForError(err);
+      if (bot) {
+        const rawTok = getPersonalBotTokenById(bot.id);
+        if (rawTok) {
+          try {
+            await verifyTelegramBotToken(rawTok);
+            if (bot.expiresAt <= Date.now()) {
+              updatePersonalBotRuntimeStatus(bot.id, "expired", "Muddati tugagan");
+              await callTelegramWithToken(token, "sendMessage", {
+                chat_id: chatId,
+                text: `⚠️ <b>${escapeHtml(bot.botUsername)}</b> tokeni işlayapti, lekin bot muddati tugagan (${new Date(bot.expiresAt).toLocaleDateString("uz-UZ")}).\nEgasiga xabar berişingiz yoki öçirişingiz mumkin:`,
+                parse_mode: "HTML",
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      { text: "✉️ Egasiga yoziş", callback_data: `adm_msg_user:${bot.ownerUserId}` },
+                      { text: "🗑 Botni öçiriş", callback_data: `adm_err_delbot:${err.id}` },
+                    ],
+                  ],
+                },
+              });
+              return;
+            }
+            const revived = setPersonalBotActive(bot.id, null, true, true);
+            if (revived) {
+              touchPersonalBotStarted(revived.id);
+              void startPersonalBotWorker(revived, rawTok);
+            }
+            resolveBotErrorsByBotId(bot.id, "Tizim", bot.botUsername);
+            resolveBotError(err.id, "Tizim");
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: `✅ <b>${escapeHtml(bot.botUsername)}</b> tokeni qayta tekşirildi — yaroqli! Bot qayta işga tuşirildi va xato yopildi.`,
+              parse_mode: "HTML",
+              reply_markup: {
+                inline_keyboard: [[{ text: "🩺 Xatolar röyxati", callback_data: "adm:errors" }]],
+              },
+            });
+            return;
+          } catch {
+            updatePersonalBotRuntimeStatus(bot.id, "invalid_token", "Token bekor qilingan yoki yaroqsiz");
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: [
+                `❌ <b>${escapeHtml(bot.botUsername)}</b> tokeni Telegram tarafdan hali ham yaroqsiz (bekor qilingan).`,
+                `👤 Egasi: <b>${escapeHtml(bot.ownerName)}</b> (ID: <code>${bot.ownerUserId}</code>)`,
+                "",
+                "Botni öçirişingiz (Udalet) yoki egasiga yangi token söraş uçun yozişingiz mumkin:",
+              ].join("\n"),
+              parse_mode: "HTML",
+              reply_markup: {
+                inline_keyboard: [
+                  [
+                    { text: "✉️ Egasiga yoziş", callback_data: `adm_msg_user:${bot.ownerUserId}` },
+                    { text: "🗑 Botni öçiriş (Udalet)", callback_data: `adm_err_delbot:${err.id}` },
+                  ],
+                  [{ text: "✅ Xatoni yopiş", callback_data: `adm_err_res:${err.id}` }],
+                ],
+              },
+            });
+            return;
+          }
+        }
+      }
+      resolveBotError(err.id, "Tizim");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Xato hal etildi deb belgilandi: <code>${escapeHtml(err.id)}</code>`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "🩺 Xatolar röyxati", callback_data: "adm:errors" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_err_delbot:") && !isPersonalBot && staffMember?.role === "founder") {
+      const errId = data.slice("adm_err_delbot:".length);
+      const err = getBotErrors(50).find((e) => e.id === errId);
+      if (!err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Xato topilmadi.",
+        });
+        return;
+      }
+      const { bot, ownerUser } = findPersonalBotForError(err);
+      if (!bot) {
+        resolveBotError(err.id, "Tizim");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "✅ Mos şaxsiy bot bazadan allaqaçon öçirilgan ekan. Xato yopildi.",
+        });
+        return;
+      }
+      stopPersonalBotWorker(bot.id);
+      deletePersonalBotRecord(bot.id, null, true);
+      resolveBotErrorsByBotId(bot.id, "Tizim", bot.botUsername);
+      resolveBotError(err.id, "Tizim");
+      const ownerLabel = ownerUser
+        ? `${ownerUser.firstName}${ownerUser.username ? ` (${ownerUser.username})` : ""}`
+        : bot.ownerName;
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🗑 Yaroqsiz şaxsiy bot <b>${escapeHtml(bot.botUsername)}</b> öçirildi va barcha tegişli xatolar yopildi.\n👤 Egasi: <b>${escapeHtml(ownerLabel)}</b> (ID: <code>${bot.ownerUserId}</code>)`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "✉️ Egasiga sababini yoziş", callback_data: `adm_msg_user:${bot.ownerUserId}` }],
+            [{ text: "🩺 Qolgan xatolar", callback_data: "adm:errors" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_err_res:") && !isPersonalBot && staffMember?.role === "founder") {
+      const errId = data.slice("adm_err_res:".length);
+      resolveBotError(errId, "Tizim");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "✅ Xato yopildi.",
+        reply_markup: {
+          inline_keyboard: [[{ text: "🩺 Qolgan xatolar", callback_data: "adm:errors" }]],
+        },
+      });
+      return;
+    }
+
+    if (
+      (data.startsWith("adm_pay_ok:") || data.startsWith("adm_pay_no:")) &&
+      (staffMember?.role === "founder" || staffMember?.role === "owner")
+    ) {
+      const payId = data.split(":")[1];
+      const nextStatus = data.startsWith("adm_pay_ok:") ? "approved" : "rejected";
+      const updated = updatePaymentStatus(
+        payId,
+        nextStatus,
+        staffMember.role === "founder" ? "Tizim" : staffMember.name
+      );
+      if (!updated) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `⚠️ ${escapeHtml(payId)} tölovi topilmadi.`,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const isBotExt = updated.planId.startsWith("botext:");
+      let extendedBot: BotBlueprint | undefined;
+      if (isBotExt && nextStatus === "approved") {
+        const [, extBotId] = updated.planId.split(":");
+        extendedBot = getPersonalBots().find((b) => b.id === extBotId);
+        if (extendedBot) {
+          const rawTok = getPersonalBotTokenById(extendedBot.id);
+          if (rawTok) void startPersonalBotWorker(extendedBot, rawTok);
+        }
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text:
+          nextStatus === "approved"
+            ? isBotExt
+              ? `✅ Bot uzaytiriş tölovi tasdiqlandi: <b>${escapeHtml(updated.userName)}</b> (${escapeHtml(updated.planName)})${extendedBot ? ` — ${new Date(extendedBot.expiresAt).toLocaleDateString("uz-UZ")} gaça faollaşdi!` : ""}`
+              : `✅ Tölov tasdiqlandi: <b>${escapeHtml(updated.userName)}</b> (${escapeHtml(updated.planName)}) — Obuna faollaşdi!`
+            : `❌ Tölov rad etildi: <b>${escapeHtml(updated.userName)}</b> (${escapeHtml(updated.id)}).`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "⬅️ Tölovlar röyxati", callback_data: "adm:payments" }]],
+        },
+      });
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: updated.userId,
+        text:
+          nextStatus === "approved"
+            ? isBotExt
+              ? `🎉 Tabriklaymiz! Tölovingiz tasdiqlandi va <b>${escapeHtml(updated.planName)}</b> muddati${extendedBot ? ` <b>${new Date(extendedBot.expiresAt).toLocaleDateString("uz-UZ")}</b> gaça` : ""} uzaytirildi!`
+              : `🎉 Tabriklaymiz! Tölovingiz tasdiqlandi va <b>${escapeHtml(updated.planName)}</b> obunangiz faollaştirildi.`
+            : `⚠️ Uzr, ${escapeHtml(updated.id)} tölov sörovingiz tasdiqlanmadi. Tafsilotlar uçun administratorga murojaat qiling.`,
+        parse_mode: "HTML",
+        ...(isBotExt && extendedBot && nextStatus === "approved"
+          ? {
+              reply_markup: {
+                inline_keyboard: [
+                  [{ text: "⚙️ Bot boşqaruvi", callback_data: `mybot:${extendedBot.id}` }],
+                ],
+              },
+            }
+          : {}),
+      }).catch(() => undefined);
+      return;
+    }
+
+    if (data.startsWith("adm_cat_wiz:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const target = data.slice("adm_cat_wiz:".length);
+      pendingCatWizard.set(userId, { parentId: target === "root" ? null : target });
+      userDialogModes.set(mKey, "admin_cat_wiz_name");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `1/3-qadam: Yangi tugma nomini va stikerini yuboring${target === "boshqa" ? " («Boşqa» içiga)" : ""}:\nMasalan: <code>🎭 Drama</code> yoki <code>🎌 Anime</code>`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:cat_btns" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_cat_wiz_fin:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const vis = data.slice("adm_cat_wiz_fin:".length);
+      const draft = pendingCatWizard.get(userId);
+      pendingCatWizard.delete(userId);
+      userDialogModes.set(mKey, "idle");
+      if (!draft?.name) {
+        await sendAdminCategoryButtonsMenu(token, chatId, isPersonalBot);
+        return;
+      }
+      const makeHidden = !isPersonalBot && vis === "hidden";
+      const created = addCategory({
+        name: draft.name,
+        description: draft.description,
+        parentId: draft.parentId ?? null,
+        isHidden: makeHidden,
+      });
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Yangi tugma yaratildi: <b>${escapeHtml(created.name)}</b>\nJoylaşuvi: <b>${created.parentId ? `«${escapeHtml(created.parentId)}» içida` : "Asosiy katalog"}</b>\nHolati: <b>${created.isHidden ? "🙈 Yaşirin (/maxfiy)" : "👁 Barçaga körinadi"}</b>`,
+        parse_mode: "HTML",
+      });
+      await sendAdminCategoryButtonsMenu(token, chatId, isPersonalBot);
+      return;
+    }
+
+    if (data.startsWith("adm_cat_hide:") && hasScopedStaffPermission(userId, "can_movies", blueprint) && !isPersonalBot) {
+      const catId = data.slice("adm_cat_hide:".length);
+      const updated = setCategoryHidden(catId, true);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: updated
+          ? `🙈 <b>${escapeHtml(updated.name)}</b> tugmasi yaşirildi va /maxfiy bölimiga ötkazildi.`
+          : "Tugma topilmadi.",
+        parse_mode: "HTML",
+      });
+      await sendAdminCategoryButtonsMenu(token, chatId, isPersonalBot);
+      return;
+    }
+
+    if (data.startsWith("adm_cat_show:") && hasScopedStaffPermission(userId, "can_movies", blueprint) && !isPersonalBot) {
+      const catId = data.slice("adm_cat_show:".length);
+      const updated = setCategoryHidden(catId, false);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: updated
+          ? `👁 <b>${escapeHtml(updated.name)}</b> tugmasi yana barçaga körinadigan qilib tiklandi.`
+          : "Tugma topilmadi.",
+        parse_mode: "HTML",
+      });
+      await sendAdminCategoryButtonsMenu(token, chatId, isPersonalBot);
+      return;
+    }
+
+    if (data.startsWith("adm_cat_ren:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const catId = data.slice("adm_cat_ren:".length);
+      const cat = findCategoryByIdOrName(catId);
+      pendingCatRenameId.set(userId, catId);
+      userDialogModes.set(mKey, "admin_cat_rename");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✏️ <b>${escapeHtml(cat?.name || catId)}</b> tugmasi uçun yangi nom yuboring:`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:cat_btns" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_mv_toseries:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_mv_toseries:".length);
+      activeUploadBatchMsg.delete(chatId);
+      const updated = setMovieCategoryDirect(
+        movieId,
+        "serial",
+        staffMember?.name || "Admin"
+      );
+      if (updated) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ Tasdiqlandi! <b>«${escapeHtml(updated.title)}»</b> (Kod: ${escapeHtml(updated.code)}) endi <b>Seriallar</b> bölimiga ötkazildi!`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "📺 Qismlarni köriş", callback_data: `series:${updated.id}` }],
+              [
+                { text: "📂 Bölimni almaştiriş", callback_data: "adm:add_movie" },
+                { text: "✅ Yakunlaş", callback_data: "adm:add_done" },
+              ],
+            ],
+          },
+        });
+      }
+      return;
+    }
+
+    if (data.startsWith("adm_mv_keep:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_mv_keep:".length);
+      activeUploadBatchMsg.delete(chatId);
+      setMovieSerialPromptDecision(movieId, "keep_kino");
+      const existing = getMovies(true).find((m) => m.id === movieId);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `👌 Tushunarli! <b>«${escapeHtml(existing?.title || "Film")}»</b> özgartirilmadi va <b>Kinolar</b> bölimida qoldirildi.`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "📂 Bölimni almaştiriş", callback_data: "adm:add_movie" },
+              { text: "✅ Yakunlaş", callback_data: "adm:add_done" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_add_cat:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const catId = data.slice("adm_add_cat:".length);
+      const isAuto = catId === "auto";
+      const cat = isAuto ? null : getCategories().find((c) => c.id === catId);
+      if (!isAuto && !cat) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "Tanlangan bo‘lim topilmadi.",
+        });
+        return;
+      }
+      if (!isAuto && cat?.isHidden) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🔒 Yaşirin bölimlarga faqat /maxfiy içidan kino qöşiş mumkin.",
+        });
+        return;
+      }
+      pendingAdminCategoryId.set(userId, isAuto ? "auto" : cat!.id);
+      userDialogModes.set(mKey, "admin_add_movie");
+
+      const pendingVid = pendingAdminVideo.get(userId);
+      if (pendingVid?.caption) {
+        const aiClass = await withTypingIndicator(token, chatId, () =>
+          classifyAndNormalizeUploadedMedia({
+            rawTitleOrCaption: pendingVid.caption!,
+            fileName: pendingVid.fileName,
+            requestedCategoryId: isAuto ? "auto" : cat!.id,
+            enableWebSearch: true,
+          })
+        );
+        const epHintForSave =
+          aiClass.hasExplicitPart && aiClass.episodeNumber
+            ? ` ${aiClass.season && aiClass.season > 1 ? `${aiClass.season}-fasl ` : ""}${aiClass.episodeNumber}-qism`
+            : "";
+        const result = smartUpsertMovieOrPart({
+          rawTitleOrCaption: `${aiClass.canonicalTitle}${epHintForSave}`,
+          categoryId: isAuto ? aiClass.categoryId : cat!.id,
+          forceCategoryId: isAuto ? aiClass.categoryId : undefined,
+          originalTitle: aiClass.originalTitle,
+          genre: aiClass.genre,
+          year: aiClass.year,
+          description: aiClass.description,
+          durationMin: pendingVid.duration ? Math.round(pendingVid.duration / 60) || 100 : 100,
+          posterFileId: pendingAdminPosterFileId.get(userId),
+          telegramFileId: pendingVid.fileId,
+          fileUniqueId: pendingVid.fileUniqueId,
+          fileName: pendingVid.fileName,
+          caption: pendingVid.caption,
+          addedById: userId,
+          actorName: staffMember?.name || "Admin",
+          deferAutoPromoteAbove10: true,
+          aiDetectedSeries: aiClass.isLikelySeries || aiClass.mediaKind === "serial",
+          seriesConfidence: aiClass.confidence,
+        });
+        pendingAdminVideo.delete(userId);
+        pendingAdminVideoQueue.delete(userId);
+        pendingAdminPosterFileId.delete(userId);
+        await sendMovieSaveResultWithSerialGuard({
+          token,
+          chatId,
+          result,
+          rawInputTitle: pendingVid.caption,
+          aiMeta: aiClass,
+        });
+        return;
+      }
+
+      const modeTitle = isAuto ? "🤖 Avtomatik AI saralaş" : cat!.name;
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          `📂 Tanlangan rejim: <b>${escapeHtml(modeTitle)}</b>`,
+          "",
+          pendingVid
+            ? "🎥 Video tayyor! Endi film yoki qism nomini yozib yuboring:"
+            : "Endi istalgan miqdorda (1 ta, 10 ta, 50 ta, 200+ ta) videolarni ketma-ket yuboring yoki forward qiling.",
+          "",
+          "<i>AI xato nomlarni töğirlaydi (masalan: Qasoskırlor → Qasoskorlar) va qismlarni bitta kontent içiga xatosiz tartiblaydi.</i>",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "📂 Bo‘limni almashtirish", callback_data: "adm:add_movie" },
+              { text: "✅ Yakunlash", callback_data: "adm:add_done" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_batch_sel:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const seriesId = data.slice("adm_batch_sel:".length);
+      pendingBatchSeriesId.set(userId, seriesId);
+      pendingBatchEpisodeItems.set(userId, []);
+      userDialogModes.set(mKey, "admin_batch_episodes");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "📥 Endi ushbu film/serial qismlarining video fayllarini ketma-ket yuboring (1, 10, 100+ ta; captionda masalan <code>1-fasl 5-qism</code> yoki <code>S01E05</code> bo‘lsa avtomatik aniqlanadi):",
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:batch_cancel" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_edit:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_edit:".length);
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      const epsCount = getEpisodes(m.id, true).length;
+      const catObj = getCategories().find((c) => c.id === m.categoryId);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✏️ <b>${escapeHtml(m.title)}</b> (Kod: ${escapeHtml(m.code)})\nKategoriya: <b>${escapeHtml(catObj?.name || m.categoryId)}</b> · Holat: ${m.isPublished === false ? "Nofaol" : "Faol"} · Tarif: ${m.accessTier === "vip" ? "Premium" : "Bepul"} · 👁 Körişlar: ${m.views}${epsCount > 0 ? ` · Qismlar: ${epsCount} ta` : ""}`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: m.isPublished === false ? "👁 Faollashtirish" : "⏸ Nofaol qilish",
+                callback_data: `adm_tog_pub:${m.id}`,
+              },
+              {
+                text: m.accessTier === "vip" ? "🆓 Bepul qilish" : "👑 Premium qilish",
+                callback_data: `adm_tog_tier:${m.id}`,
+              },
+            ],
+            [
+              {
+                text: "✏️ Nomini özgartiriş",
+                callback_data: `adm_mv_ren:${m.id}`,
+              },
+              {
+                text: "🤖 AI bilan nomlash",
+                callback_data: `adm_mv_airen:${m.id}`,
+              },
+            ],
+            [
+              {
+                text: "📂 Kategoriya / menyu",
+                callback_data: `adm_mv_cat:${m.id}`,
+              },
+              {
+                text: "🔄 Videoni almaştiriş",
+                callback_data: `adm_mv_rep:${m.id}`,
+              },
+            ],
+            [
+              {
+                text: "🖼 Rasm qöyiş",
+                callback_data: `adm_mv_poster:${m.id}`,
+              },
+              {
+                text: "📥 Yetişmayotgan qism",
+                callback_data: `adm_add_slot:${m.id}`,
+              },
+            ],
+            [
+              {
+                text: "📺 Köp qism yuklaş",
+                callback_data: `adm_batch_sel:${m.id}`,
+              },
+              {
+                text: "🗑 Öçiriş",
+                callback_data: `adm_del_ask:${m.id}`,
+              },
+            ],
+            [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_mv_cat:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_mv_cat:".length);
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      const cats = getCategories();
+      const kb: Array<Array<Record<string, unknown>>> = [];
+      for (let i = 0; i < cats.length; i += 2) {
+        kb.push(
+          cats.slice(i, i + 2).map((c) => ({
+            text: `${c.id === m.categoryId ? "✅ " : ""}${c.isHidden ? "🔐 " : ""}${c.name}`,
+            callback_data: `adm_mv_setcat:${m.id}:${c.id}`,
+          }))
+        );
+      }
+      kb.push([{ text: "❌ Bekor qiliş", callback_data: `adm_edit:${m.id}` }]);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `📂 <b>${escapeHtml(m.title)}</b> uçun yangi kategoriya / menyuni tanlang:`,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: kb },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_mv_setcat:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const parts = data.split(":");
+      const movieId = parts[1];
+      const catId = parts.slice(2).join(":");
+      const updated = setMovieCategoryDirect(movieId, catId, staffMember?.name || "Admin");
+      if (updated) {
+        const catObj = getCategories().find((c) => c.id === catId);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ <b>${escapeHtml(updated.title)}</b> — «<b>${escapeHtml(catObj?.name || catId)}</b>» bölimiga köçirildi!`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [[{ text: "✏️ Filmga qaytiş", callback_data: `adm_edit:${updated.id}` }]],
+          },
+        });
+      }
+      return;
+    }
+
+    if (data.startsWith("adm_mv_rep:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_mv_rep:".length);
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      pendingMovieReplaceTarget.set(userId, m.id);
+      userDialogModes.set(mKey, "admin_movie_replace_video");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🔄 <b>${escapeHtml(m.title)}</b> (Kod: ${escapeHtml(m.code)}) uçun yangi video faylini yuboring:\n<i>(Film kodi saqlanib qoladi.)</i>`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: `adm_edit:${m.id}` }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_mv_poster:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_mv_poster:".length);
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      pendingMoviePosterTarget.set(userId, m.id);
+      userDialogModes.set(mKey, "admin_movie_poster");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🖼 <b>${escapeHtml(m.title)}</b> uçun yangi poster (rasm) yuboring:`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: `adm_edit:${m.id}` }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_mv_ren:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_mv_ren:".length);
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      pendingMovieRenameTarget.set(userId, { movieId: m.id });
+      userDialogModes.set(mKey, "admin_movie_rename");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✏️ <b>${escapeHtml(m.title)}</b> (Kod: ${escapeHtml(m.code)}) uçun yangi nomni yozing:\n\n<i>Masalan: Qasoskorlar: Altronga qarşi</i>`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "🤖 AI bilan nomlash", callback_data: `adm_mv_airen:${m.id}` },
+              { text: "❌ Bekor qiliş", callback_data: `adm_edit:${m.id}` },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_mv_airen:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_mv_airen:".length);
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      const oldTitle = m.title;
+      const aiMeta = await withTypingIndicator(token, chatId, () =>
+        classifyAndNormalizeUploadedMedia({
+          rawTitleOrCaption: `${m.title} ${m.caption || ""} ${m.fileName || ""}`.trim(),
+          fileName: m.fileName,
+          requestedCategoryId: m.categoryId,
+          enableWebSearch: true,
+        })
+      );
+      const suggested =
+        aiMeta?.canonicalTitle?.trim() ||
+        suggestNormalizedMovieTitle(m.title)?.suggestedTitle?.trim() ||
+        m.title;
+      const cleanNew = suggested.replace(/\s+/g, " ").trim();
+      const updated = renameMovieOrEpisode({
+        movieId: m.id,
+        newTitle: cleanNew,
+        actorName: staffMember?.name || "AI",
+      }).movie;
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "🤖 <b>AI nomini tekşirib yangiladi:</b>",
+          `Eski: <s>${escapeHtml(oldTitle)}</s>`,
+          `Yangi: <b>${escapeHtml(updated?.title || cleanNew)}</b> (Kod: ${escapeHtml(m.code)})`,
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "✏️ Qölda özgartiriş", callback_data: `adm_mv_ren:${m.id}` },
+              { text: "👁 Kartani ochiş", callback_data: `movie:${m.code}` },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (
+      (data.startsWith("adm_tog_pub:") ||
+        data.startsWith("adm_tog_tier:") ||
+        data.startsWith("adm_tog_prem:")) &&
+      hasScopedStaffPermission(userId, "can_movies", blueprint)
+    ) {
+      const [action, movieId] = data.split(":");
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      if (!isPersonalBot && staffMember?.role !== "founder" && isLockedByFounder(`movie:${movieId}`)) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🛡 Ushbu film tizimning himoyalangan direktivasi bilan qulflangan — o‘zgartirib bo‘lmaydi.",
+        });
+        return;
+      }
+      const updated = upsertMovie(
+        {
+          ...m,
+          isPublished: action === "adm_tog_pub" ? m.isPublished === false : m.isPublished,
+          accessTier:
+            action === "adm_tog_tier"
+              ? m.accessTier === "vip"
+                ? "free"
+                : "vip"
+              : m.accessTier,
+          isPremiere: action === "adm_tog_prem" ? !m.isPremiere : m.isPremiere,
+        },
+        staffMember?.role === "founder" ? "Tizim" : staffMember?.name || "Admin"
+      );
+      if (!isPersonalBot && staffMember?.role === "founder") {
+        recordFounderDirective(
+          `movie:${updated.id}`,
+          `${updated.code} ${updated.title} kontenti tahrirlangan`
+        );
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `✅ Yangilandi: ${updated.code} · ${escapeHtml(updated.title)}`,
+        parse_mode: "HTML",
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_del_ask:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_del_ask:".length);
+      const m = getMovies(true).find((x) => x.id === movieId);
+      if (!m) return;
+      if (!isPersonalBot && staffMember?.role !== "founder" && isLockedByFounder(`movie:${movieId}`)) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🛡 Ushbu film tizimning himoyalangan direktivasi bilan qulflangan — o‘chirib bo‘lmaydi.",
+        });
+        return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `⚠️ <b>${escapeHtml(m.title)}</b> (Kod: ${escapeHtml(m.code)}) kinoni o‘chirishni tasdiqlaysizmi? Barcha sevimli va tarix yozuvlari ham tozalanadi.`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "✅ Ha, o‘chirilsin", callback_data: `adm_del_yes:${m.id}` },
+              { text: "❌ Bekor qilish", callback_data: "adm:home" },
+            ],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_del_yes:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+      const movieId = data.slice("adm_del_yes:".length);
+      if (!isPersonalBot && staffMember?.role !== "founder" && isLockedByFounder(`movie:${movieId}`)) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🛡 Ushbu film tizimning himoyalangan direktivasi bilan qulflangan — o‘chirib bo‘lmaydi.",
+        });
+        return;
+      }
+      deleteMovieById(
+        movieId,
+        staffMember?.role === "founder" ? "Tizim" : staffMember?.name || "Admin"
+      );
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "🗑 Kino katalogdan muvaffaqiyatli o‘chirildi.",
+      });
+      return;
+    }
+
+    if (data.startsWith("req_reply:") && isStaff) {
+      const reqId = data.slice("req_reply:".length);
+      const req = getMovieRequestById(reqId);
+      if (!req) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Buyurtma topilmadi.",
+        });
+        return;
+      }
+      pendingStaffMessageTarget.set(userId, req.userId);
+      pendingStaffRequestId.set(userId, req.id);
+      userDialogModes.set(mKey, "admin_message_user");
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "↩️ <b>Buyurtmaga javob (Atvet) qaytarish</b>",
+          "",
+          `👤 Foydalanuvçi: <b>${escapeHtml(req.userName)}</b> (ID: <code>${req.userId}</code>)`,
+          `🎬 Buyurtma: «<b>${escapeHtml(req.queryText)}</b>»`,
+          "",
+          "Javobingizni yozing (matn, rasm yoki video yuborişingiz mumkin — darhol foydalanuvçiga yetkaziladi):",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:home" }]],
+        },
+      });
+      return;
+    }
+
+    if (data.startsWith("adm_done:") && isStaff) {
+      const reqId = data.slice("adm_done:".length);
+      const req = getMovieRequestById(reqId);
+      updateMovieRequestStatus(reqId, "fulfilled");
+      if (req) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: req.userId,
+          text: `✅ Xuşxabar! Siz buyurtma qilgan film bajarildi: «<b>${escapeHtml(req.queryText)}</b>». Endi bot orqali izlab tomoşa qilişingiz mumkin!`,
+          parse_mode: "HTML",
+        }).catch(() => undefined);
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "✅ Buyurtma bajarildi deb belgilandi va foydalanuvçiga xabar berildi.",
+      });
+      return;
+    }
+
+    if (data.startsWith("req_rej:") && isStaff) {
+      const reqId = data.slice("req_rej:".length);
+      const req = getMovieRequestById(reqId);
+      updateMovieRequestStatus(reqId, "rejected");
+      if (req) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: req.userId,
+          text: `ℹ️ Sizning «<b>${escapeHtml(req.queryText)}</b>» buyurtmangiz hozirça rad etildi (yoki topilmadi). Boşqa nom bilan qayta urinib körişingiz mumkin.`,
+          parse_mode: "HTML",
+        }).catch(() => undefined);
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "❌ Buyurtma rad etildi va foydalanuvçiga xabar yuborildi.",
+      });
+      return;
+    }
+  }
+}
+
+// ---------- Personal Bot Worker Manager & Expiry Sweep ----------
+
+export async function startPersonalBotWorker(
+  blueprint: BotBlueprint,
+  token: string
+): Promise<void> {
+  if (personalBotWorkers.has(blueprint.id)) return;
+  if (blueprint.expiresAt <= Date.now()) {
+    updatePersonalBotRuntimeStatus(blueprint.id, "expired", "90 kunlik muddat tugagan");
+    return;
+  }
+
+  touchPersonalBotStarted(blueprint.id);
+  const abort = new AbortController();
+  const state = { abort, offset: 0, username: blueprint.botUsername };
+  personalBotWorkers.set(blueprint.id, state);
+
+  await callTelegramWithToken(token, "deleteWebhook", {
+    drop_pending_updates: false,
+  }).catch(() => undefined);
+
+  let consecutiveErrors = 0;
+  let consecutive401 = 0;
+
+  const loop = async () => {
+    while (!abort.signal.aborted) {
+      try {
+        const updates = await callTelegramWithToken<TelegramUpdate[]>(
+          token,
+          "getUpdates",
+          {
+            offset: state.offset,
+            timeout: 20,
+            allowed_updates: ["message", "callback_query", "channel_post", "my_chat_member", "chat_member"],
+          },
+          abort.signal
+        );
+        consecutiveErrors = 0;
+        consecutive401 = 0;
+        for (const upd of updates) {
+          state.offset = Math.max(state.offset, upd.update_id + 1);
+          const cId =
+            upd.message?.chat?.id ??
+            upd.callback_query?.message?.chat?.id ??
+            upd.callback_query?.from?.id ??
+            upd.channel_post?.chat?.id ??
+            upd.my_chat_member?.chat?.id ??
+            0;
+          enqueueTelegramUpdate(`${blueprint.id}:${cId}`, async () => {
+            await handleTelegramUpdate(upd, token, blueprint).catch((e) => {
+              const msg = e instanceof Error ? e.message : String(e);
+              logToFile("WARN", `[PersonalBot:${blueprint.botUsername}] update err: ${msg}`);
+            });
+          });
+        }
+      } catch (err) {
+        if (abort.signal.aborted) break;
+        const msg = err instanceof Error ? err.message : String(err);
+        consecutiveErrors += 1;
+        if (
+          msg.toLowerCase().includes("401") ||
+          msg.toLowerCase().includes("unauthorized")
+        ) {
+          consecutive401 += 1;
+          if (consecutive401 >= 3) {
+            updatePersonalBotRuntimeStatus(
+              blueprint.id,
+              "invalid_token",
+              "Bot tokeni yaroqsiz (401 Unauthorized)"
+            );
+            recordBotError({
+              botId: blueprint.id,
+              module: "personal_bot",
+              errorCode: "401_UNAUTHORIZED",
+              message: `${blueprint.botUsername} tokeni bekor qilingan yoki yaroqsiz`,
+              severity: "high",
+            });
+            await notifyFounderCriticalAlert(
+              "Shaxsiy bot tokeni xatosi",
+              `${blueprint.botUsername} tokeni yaroqsiz holatga keldi va to‘xtatildi.`
+            );
+            stopPersonalBotWorker(blueprint.id);
+            break;
+          }
+        } else {
+          consecutive401 = 0;
+        }
+        // Exponential backoff up to 30s — NEVER permanently stop or spam system alerts on transient glitches
+        const backoffMs = Math.min(30_000, 2000 * Math.pow(1.6, Math.min(consecutiveErrors - 1, 6)));
+        if (consecutiveErrors === 1 || consecutiveErrors % 10 === 0) {
+          logToFile(
+            "WARN",
+            `[PersonalBot:${blueprint.botUsername}] transient polling err (#${consecutiveErrors}), retrying in ${Math.round(backoffMs / 1000)}s: ${msg}`
+          );
+        }
+        await new Promise((r) => setTimeout(r, backoffMs));
+      }
+    }
+  };
+  void loop();
+}
+
+export function stopPersonalBotWorker(botId: string): void {
+  const existing = personalBotWorkers.get(botId);
+  if (existing) {
+    existing.abort.abort();
+    personalBotWorkers.delete(botId);
+  }
+}
+
+export async function sweepExpiredPersonalBots(): Promise<void> {
+  const primaryToken = getBotToken();
+  const expired = getExpiredActivePersonalBots();
+
+  for (const bot of expired) {
+    stopPersonalBotWorker(bot.id);
+    updatePersonalBotRuntimeStatus(bot.id, "expired", "90 kunlik muddat tugadi");
+    appendLog({
+      actionType: "bot",
+      actorName: "Tizim",
+      actorRole: "system",
+      summary: `Shaxsiy bot muddati tugadi va to‘xtatildi: ${bot.botUsername}`,
+    });
+    if (
+      primaryToken &&
+      bot.ownerUserId &&
+      markNotificationOnce({
+        userId: bot.ownerUserId,
+        notifType: "bot_expired",
+        title: "Bot muddati tugadi",
+        message: bot.botUsername,
+        refKey: `bot_exp:${bot.id}:${Math.floor(bot.expiresAt / 86400_000)}`,
+      })
+    ) {
+      await callTelegramWithToken(primaryToken, "sendMessage", {
+        chat_id: bot.ownerUserId,
+        text: `⏰ Shaxsiy kino botingiz <b>${escapeHtml(bot.botUsername)}</b>ning 90 kunlik amal qilish muddati tugadi va bot to‘xtatildi. Uzaytirish uchun administrator bilan bog‘laning.`,
+        parse_mode: "HTML",
+      }).catch(() => undefined);
+    }
+  }
+
+  // Personal bot 3-day & 1-day reminders
+  const now = Date.now();
+  if (primaryToken) {
+    for (const bot of getPersonalBots().filter((b) => b.isActive && b.expiresAt > now)) {
+      const daysLeft = Math.ceil((bot.expiresAt - now) / 86400_000);
+      if (daysLeft === 3 || daysLeft === 1) {
+        const sentBefore = !markNotificationOnce({
+          userId: bot.ownerUserId,
+          notifType: `bot_rem_${daysLeft}d`,
+          title: "Bot muddati ogohlantirishi",
+          message: bot.botUsername,
+          refKey: `bot_rem:${bot.id}:${daysLeft}d:${Math.floor(bot.expiresAt / 86400_000)}`,
+        });
+        if (!sentBefore) {
+          await callTelegramWithToken(primaryToken, "sendMessage", {
+            chat_id: bot.ownerUserId,
+            text: `⏳ Eslatma: shaxsiy botingiz <b>${escapeHtml(bot.botUsername)}</b> muddati tugashiga <b>${daysLeft} kun</b> qoldi.`,
+            parse_mode: "HTML",
+          }).catch(() => undefined);
+        }
+      }
+    }
+  }
+
+  // Premium expiry & reminders (3-day, 1-day)
+  const overdueUsers = expireOverduePremiums();
+  if (primaryToken) {
+    for (const uid of overdueUsers) {
+      if (
+        markNotificationOnce({
+          userId: uid,
+          notifType: "premium_expired",
+          title: "Premium tugadi",
+          message: "Obuna muddati tugadi",
+          refKey: `prem_exp:${uid}:${new Date().toISOString().slice(0, 10)}`,
+        })
+      ) {
+        await callTelegramWithToken(primaryToken, "sendMessage", {
+          chat_id: uid,
+          text: "⏰ Sizning CINEROVA 👑 Premium obunangiz muddati tugadi. Imkoniyatlarni davom ettirish uchun «👑 Premium» bo‘limidan obunani yangilang.",
+        }).catch(() => undefined);
+      }
+    }
+
+    for (const daysAhead of [3, 1] as const) {
+      for (const item of getExpiringPremiumUsersForReminder(daysAhead)) {
+        if (
+          markNotificationOnce({
+            userId: item.userId,
+            notifType: `premium_rem_${daysAhead}d`,
+            title: "Premium eslatma",
+            message: `${daysAhead} kun qoldi`,
+            refKey: `prem_rem:${item.userId}:${daysAhead}d:${Math.floor(item.expiresAt / 86400_000)}`,
+          })
+        ) {
+          await callTelegramWithToken(primaryToken, "sendMessage", {
+            chat_id: item.userId,
+            text: `👑 Eslatma: CINEROVA Premium obunangiz tugashiga <b>${daysAhead} kun</b> qoldi.`,
+            parse_mode: "HTML",
+          }).catch(() => undefined);
+        }
+      }
+    }
+
+    // Daily automated Founder report after 18:00 UTC once per day
+    const todayDate = new Date().toISOString().slice(0, 10);
+    const utcHour = new Date().getUTCHours();
+    if (utcHour >= 18) {
+      const latest = getDailyReports(1).find((r) => r.reportDate === todayDate);
+      if (!latest?.sentToFounder) {
+        await sendDailyReportToFounder(todayDate);
+      }
+    }
+  }
+}
+
+export async function getTelegramStatus(appUrl: string): Promise<TelegramBotStatus> {
+  const users = getAllUsers();
+  const vips = getVipUserIds();
+  const staffIds = getTeamMembers().map((m) => m.telegramUserId);
+  const token = getBotToken();
+  const founderEnvId = getTrueFounderUserId();
+
+  if (!token) {
+    return {
+      configured: false,
+      founderEnvId,
+      bot: null,
+      webhookUrl: "",
+      pendingUpdateCount: 0,
+      pollingActive: false,
+      trackedUsersCount: users.length,
+      vipUsersCount: vips.length,
+      adminTelegramUserIds: staffIds,
+      personalBotsActive: personalBotWorkers.size,
+      lastError: null,
+      appUrl,
+    };
+  }
+
+  try {
+    const me = await callTelegram<{
+      id: number;
+      first_name: string;
+      username: string;
+    }>("getMe");
+    cachedBotUsername = `@${me.username}`;
+    const webhookInfo = await callTelegram<{
+      url?: string;
+      pending_update_count?: number;
+      last_error_message?: string;
+    }>("getWebhookInfo");
+
+    lastBotError = webhookInfo.last_error_message || lastBotError;
+
+    return {
+      configured: true,
+      founderEnvId,
+      bot: {
+        id: me.id,
+        firstName: me.first_name,
+        username: `@${me.username}`,
+      },
+      webhookUrl: webhookInfo.url || "",
+      pendingUpdateCount: webhookInfo.pending_update_count || 0,
+      pollingActive,
+      trackedUsersCount: users.length,
+      vipUsersCount: vips.length,
+      adminTelegramUserIds: staffIds,
+      personalBotsActive: personalBotWorkers.size,
+      lastError: lastBotError,
+      appUrl,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Telegram API xatosi";
+    lastBotError = message;
+    return {
+      configured: true,
+      founderEnvId,
+      bot: null,
+      webhookUrl: "",
+      pendingUpdateCount: 0,
+      pollingActive,
+      trackedUsersCount: users.length,
+      vipUsersCount: vips.length,
+      adminTelegramUserIds: staffIds,
+      personalBotsActive: personalBotWorkers.size,
+      lastError: message,
+      appUrl,
+    };
+  }
+}
+
+export async function setupTelegramWebhook(appUrl: string): Promise<string> {
+  stopTelegramPolling(true);
+  const cleaned = appUrl.replace(/\/+$/, "");
+  if (!cleaned.startsWith("https://")) {
+    throw new Error("Webhook uchun HTTPS manzil talab qilinadi.");
+  }
+  const targetUrl = `${cleaned}/api/telegram/webhook`;
+  await callTelegram("setWebhook", {
+    url: targetUrl,
+    secret_token: getWebhookSecret(),
+    allowed_updates: ["message", "callback_query", "channel_post", "my_chat_member", "chat_member"],
+  });
+  lastBotError = null;
+  return targetUrl;
+}
+
+export async function removeTelegramWebhook(): Promise<void> {
+  await callTelegram("deleteWebhook", { drop_pending_updates: false });
+}
+
+export async function startTelegramPolling(): Promise<void> {
+  if (pollingActive) return;
+  setPollingEnabled(true);
+
+  await callTelegram("deleteWebhook", { drop_pending_updates: false });
+  pollingActive = true;
+  lastBotError = null;
+  pollingAbortController = new AbortController();
+
+  const loop = async () => {
+    while (pollingActive && pollingAbortController) {
+      try {
+        const updates = await callTelegram<TelegramUpdate[]>(
+          "getUpdates",
+          {
+            offset: pollingOffset,
+            timeout: 15,
+            allowed_updates: ["message", "callback_query", "channel_post", "my_chat_member", "chat_member"],
+          },
+          pollingAbortController.signal
+        );
+        for (const upd of updates) {
+          pollingOffset = Math.max(pollingOffset, upd.update_id + 1);
+          const chatKey =
+            upd.message?.chat?.id ??
+            upd.callback_query?.message?.chat?.id ??
+            upd.callback_query?.from?.id ??
+            upd.channel_post?.chat?.id ??
+            upd.my_chat_member?.chat?.id ??
+            0;
+          enqueueTelegramUpdate(`primary:${chatKey}`, async () => {
+            try {
+              await handleTelegramUpdate(upd);
+            } catch (updErr) {
+              lastBotError =
+                updErr instanceof Error
+                  ? updErr.message
+                  : "Xabarni qayta ishlashda xatolik";
+              logToFile("ERROR", `Primary bot update error: ${lastBotError}`);
+            }
+          });
+        }
+      } catch (err) {
+        if (!pollingActive) break;
+        lastBotError =
+          err instanceof Error ? err.message : "Polling xatosi yuz berdi";
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+  };
+  void loop();
+}
+
+export function stopTelegramPolling(persistDisable = true): void {
+  pollingActive = false;
+  if (pollingAbortController) {
+    pollingAbortController.abort();
+    pollingAbortController = null;
+  }
+  if (persistDisable) {
+    setPollingEnabled(false);
+  }
+}
+
+export async function initTelegramBotOnBoot(): Promise<void> {
+  registerAiBroadcastDispatcher(broadcastToTelegramUsers);
+
+  // Start background expiry sweep & personal bots without blocking primary bot polling startup
+  void sweepExpiredPersonalBots().catch(() => undefined);
+  if (!expirySweepInterval) {
+    expirySweepInterval = setInterval(() => {
+      void sweepExpiredPersonalBots();
+    }, 3600_000);
+  }
+
+  // Monthly Contest auto-draw check (15th of every month, main bot only)
+  void runContestAutoDrawIfDue().catch(() => undefined);
+  if (!contestSweepInterval) {
+    contestSweepInterval = setInterval(() => {
+      void runContestAutoDrawIfDue().catch(() => undefined);
+    }, 1800_000);
+  }
+
+  // Non-blocking catalog cleanup & AI Uzbek title normalization on boot when movies exist
+  setTimeout(() => {
+    if (getMovies(true).length > 0) {
+      void runFullCatalogAiCleanup().catch(() => undefined);
+    }
+  }, 8000);
+
+  for (const { blueprint, token } of getAllRunnablePersonalBots()) {
+    void startPersonalBotWorker(blueprint, token);
+  }
+
+  // Keep-alive watchdog: restart any active non-expired personal bot missing a worker
+  if (!personalBotWatchdogInterval) {
+    personalBotWatchdogInterval = setInterval(() => {
+      for (const { blueprint, token } of getAllRunnablePersonalBots()) {
+        if (!personalBotWorkers.has(blueprint.id) && blueprint.statusState !== "invalid_token") {
+          void startPersonalBotWorker(blueprint, token).catch(() => undefined);
+        }
+      }
+    }, 60_000);
+  }
+
+  const token = getBotToken();
+  if (!token) return;
+  try {
+    const [meRes, webhookRes] = await Promise.all([
+      callTelegram<{ username: string }>("getMe"),
+      callTelegram<{ url?: string }>("getWebhookInfo"),
+    ]);
+    cachedBotUsername = `@${meRes.username}`;
+    // Sync clean Uzbek search metadata (helps Telegram index kino/serial/multfilm queries)
+    void Promise.allSettled([
+      callTelegram("setMyShortDescription", {
+        short_description: "Kino bot — yangi özekça filmlar, seriallar, multfilmlar va qulay kino kodlari katalogi.",
+      }),
+      callTelegram("setMyDescription", {
+        description:
+          "CINEROVA — özek tilidagi yangi kinolar, premyeralar, seriallar va multfilmlarni kod yoki nomi orqali tez topiş uçun qulay kino bot.",
+      }),
+      syncTelegramMenuCommands(getBotToken() || ""),
+    ]);
+    if (!webhookRes.url && getPollingEnabled()) {
+      await startTelegramPolling();
+      console.log("CINEROVA Telegram bot polling started automatically.");
+    }
+  } catch (err) {
+    lastBotError =
+      err instanceof Error ? err.message : "Botni ishga tushirishda xatolik";
+    logToFile("ERROR", `Boot polling failed: ${lastBotError}`);
+  }
+}
+
+export async function broadcastToTelegramUsers(params: {
+  title: string;
+  message: string;
+  messageType?: BroadcastMessageType;
+  mediaUrl?: string;
+  telegramFileId?: string;
+  buttonText?: string;
+  buttonUrl?: string;
+  movieCode?: string;
+  audience?: "all" | "free" | "vip";
+  scope?: BroadcastScope;
+  targetChannelId?: string;
+  primaryBotId?: string;
+}): Promise<{ delivered: number; failed: number; blocked: number; channelsDelivered?: number; botsDelivered?: number }> {
+  const mainToken = getBotToken();
+  const originPersonalBot =
+    params.primaryBotId && params.primaryBotId !== "bot-cinerova"
+      ? getAllRunnablePersonalBots().find((x) => x.blueprint.id === params.primaryBotId)
+      : undefined;
+  const originToken = originPersonalBot?.token || mainToken;
+  if (!originToken) return { delivered: 0, failed: 0, blocked: 0, channelsDelivered: 0, botsDelivered: 0 };
+
+  const audience = params.audience || "all";
+  const scope: BroadcastScope = originPersonalBot
+    ? "main_bot"
+    : params.scope === "channels" || params.scope === "bots" || params.scope === "all_platform"
+      ? params.scope
+      : "main_bot";
+  const vipSet = new Set(getVipUserIds());
+  const cleanCode = params.movieCode?.replace(/^#/, "").trim();
+
+  const rows: Array<Array<Record<string, string>>> = [];
+  if (cleanCode) {
+    rows.push([
+      {
+        text: params.buttonText?.trim() || `🎬 ${cleanCode} filmni oçiş`,
+        callback_data: `movie:${cleanCode}`,
+      },
+    ]);
+  }
+  const safeBtnUrl = sanitizeHttpUrl(params.buttonUrl);
+  if (params.buttonText && safeBtnUrl) {
+    rows.push([{ text: params.buttonText, url: safeBtnUrl }]);
+  }
+  const replyMarkup = rows.length > 0 ? { inline_keyboard: rows } : undefined;
+  const formattedText = `📢 <b>${escapeHtml(params.title)}</b>\n\n${escapeHtml(params.message)}`;
+  const safeMediaUrl = sanitizeHttpUrl(params.mediaUrl);
+
+  const sendViaToken = async (
+    botTok: string,
+    targetChatId: number | string,
+    allowFileId: boolean,
+    fallbackImage?: { base64: string; mimeType: string } | null
+  ): Promise<void> => {
+    const mediaParam = allowFileId && params.telegramFileId ? params.telegramFileId : safeMediaUrl;
+    if (params.messageType === "photo" && (mediaParam || fallbackImage)) {
+      if (mediaParam) {
+        try {
+          await callTelegramWithToken(botTok, "sendPhoto", {
+            chat_id: targetChatId,
+            photo: mediaParam,
+            caption: formattedText,
+            parse_mode: "HTML",
+            reply_markup: replyMarkup,
+          });
+          return;
+        } catch (err) {
+          if (!fallbackImage) throw err;
+        }
+      }
+      if (fallbackImage && typeof targetChatId === "number") {
+        const sent = await sendBufferPhoto(
+          botTok,
+          targetChatId,
+          fallbackImage.base64,
+          fallbackImage.mimeType,
+          formattedText,
+          replyMarkup
+        );
+        if (sent) return;
+      }
+      await callTelegramWithToken(botTok, "sendMessage", {
+        chat_id: targetChatId,
+        text: formattedText,
+        parse_mode: "HTML",
+        reply_markup: replyMarkup,
+      });
+      return;
+    }
+    if (params.messageType === "video" && mediaParam) {
+      try {
+        await callTelegramWithToken(botTok, "sendVideo", {
+          chat_id: targetChatId,
+          video: mediaParam,
+          caption: formattedText,
+          parse_mode: "HTML",
+          reply_markup: replyMarkup,
+        });
+        return;
+      } catch (err) {
+        if (allowFileId) throw err;
+        await callTelegramWithToken(botTok, "sendMessage", {
+          chat_id: targetChatId,
+          text: formattedText,
+          parse_mode: "HTML",
+          reply_markup: replyMarkup,
+        });
+        return;
+      }
+    }
+    await callTelegramWithToken(botTok, "sendMessage", {
+      chat_id: targetChatId,
+      text: formattedText,
+      parse_mode: "HTML",
+      reply_markup: replyMarkup,
+    });
+  };
+
+  let delivered = 0;
+  let failed = 0;
+  let blocked = 0;
+  let channelsDelivered = 0;
+  let botsDelivered = 0;
+
+  if (originPersonalBot) {
+    const subIds = getBotSubscriberUserIds(originPersonalBot.blueprint.id);
+    const seenIds = new Set<number>();
+    for (const uid of subIds) {
+      if (seenIds.has(uid)) continue;
+      seenIds.add(uid);
+      const u = getUserById(uid);
+      if (u?.isBlocked) continue;
+      if (audience === "vip" && !vipSet.has(uid)) continue;
+      if (audience === "free" && vipSet.has(uid)) continue;
+      try {
+        await sendViaToken(originPersonalBot.token, uid, true, null);
+        delivered += 1;
+      } catch (err) {
+        const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+        if (msg.includes("403") || msg.includes("blocked") || msg.includes("deactivated")) {
+          blocked += 1;
+        } else {
+          failed += 1;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 35));
+    }
+  } else {
+    // 1. Main bot users + admins (for "main_bot" or "all_platform")
+    if (scope === "main_bot" || scope === "all_platform") {
+      const seenIds = new Set<number>();
+      const users = getAllUsers();
+      const targets: number[] = [];
+      for (const u of users) {
+        if (seenIds.has(u.id)) continue;
+        seenIds.add(u.id);
+        if (u.isBlocked) continue;
+        if (audience === "vip" && !vipSet.has(u.id)) continue;
+        if (audience === "free" && vipSet.has(u.id)) continue;
+        targets.push(u.id);
+      }
+      // On full platform broadcast, guarantee every team admin/owner is included too
+      if (scope === "all_platform") {
+        for (const tm of getTeamMembers()) {
+          if (tm.telegramUserId > 0 && !seenIds.has(tm.telegramUserId)) {
+            seenIds.add(tm.telegramUserId);
+            targets.push(tm.telegramUserId);
+          }
+        }
+      }
+      for (const uid of targets) {
+        try {
+          await sendViaToken(originToken, uid, true, null);
+          delivered += 1;
+        } catch (err) {
+          const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+          if (msg.includes("403") || msg.includes("blocked") || msg.includes("deactivated")) {
+            toggleUserBlock(uid, true);
+            blocked += 1;
+          } else {
+            failed += 1;
+          }
+        }
+        await new Promise((r) => setTimeout(r, 35));
+      }
+    }
+
+    // 2. Personal bots (owners + subscribers) for "bots" or "all_platform"
+    if (scope === "bots" || scope === "all_platform") {
+      const childBots = getAllRunnablePersonalBots();
+      const childImageFallback =
+        params.messageType === "photo" && params.telegramFileId && childBots.length > 0
+          ? await downloadTelegramFileAsBase64(originToken, params.telegramFileId).catch(() => null)
+          : null;
+      for (const { blueprint: childBot, token: childToken } of childBots) {
+        const recipients = new Set<number>(getBotSubscriberUserIds(childBot.id));
+        if (childBot.ownerUserId && childBot.ownerUserId > 0) {
+          recipients.add(childBot.ownerUserId);
+        }
+        for (const uid of recipients) {
+          const u = getUserById(uid);
+          if (u?.isBlocked) continue;
+          if (scope !== "bots" && audience === "vip" && !vipSet.has(uid)) continue;
+          if (scope !== "bots" && audience === "free" && vipSet.has(uid)) continue;
+          try {
+            await sendViaToken(childToken, uid, false, childImageFallback);
+            delivered += 1;
+            botsDelivered += 1;
+          } catch (err) {
+            const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+            if (msg.includes("403") || msg.includes("blocked") || msg.includes("deactivated")) {
+              blocked += 1;
+            } else {
+              failed += 1;
+            }
+          }
+          await new Promise((r) => setTimeout(r, 35));
+        }
+      }
+    }
+
+    // 3. Bot admin channels for "channels" or "all_platform"
+    if (scope === "channels" || scope === "all_platform") {
+      const adminChs = listBotAdminChannels();
+      const targetFilter = params.targetChannelId?.trim();
+      const channelTargets = targetFilter
+        ? adminChs.filter(
+            (c) =>
+              c.key === targetFilter ||
+              c.id === targetFilter ||
+              c.chatId === targetFilter ||
+              c.username.toLowerCase() === targetFilter.toLowerCase()
+          )
+        : adminChs;
+      const seenCh = new Set<string>();
+      for (const ch of channelTargets) {
+        const dest = (ch.chatId || ch.username || "").trim();
+        if (!dest || dest.startsWith("@channel_")) continue;
+        if (seenCh.has(dest.toLowerCase())) continue;
+        seenCh.add(dest.toLowerCase());
+        try {
+          await sendViaToken(originToken, dest, true, null);
+          delivered += 1;
+          channelsDelivered += 1;
+        } catch {
+          failed += 1;
+        }
+        await new Promise((r) => setTimeout(r, 40));
+      }
+    }
+  }
+
+  const scopeLabel =
+    scope === "all_platform"
+      ? "Butun platforma"
+      : scope === "channels"
+        ? "Kanallar"
+        : scope === "bots"
+          ? "Botlar"
+          : "Foydalanuvçilar";
+
+  appendLog({
+    actionType: "broadcast",
+    actorName: "Admin",
+    actorRole: "admin",
+    summary: `Ommaviy xabar «${params.title}» (${scopeLabel}, ${audience}) — yetkazildi: ${delivered}, kanallar: ${channelsDelivered}, botlar: ${botsDelivered}, blok: ${blocked}, xato: ${failed}`,
+  });
+  return { delivered, failed, blocked, channelsDelivered, botsDelivered };
+}
