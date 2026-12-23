@@ -742,6 +742,18 @@ function scheduleTelegramAutoDelete(
   timer.unref?.();
 }
 
+function scheduleImportedMediaCleanup(
+  token: string,
+  chatId: number,
+  messageId: number | undefined,
+  chatType?: string,
+  delayMs = 1500
+): void {
+  if (!messageId) return;
+  if (chatType && chatType !== "private") return;
+  scheduleTelegramAutoDelete(token, chatId, messageId, delayMs);
+}
+
 export function normalizeBroadcastButtonUrl(
   raw: string
 ): { kind: "url"; url: string } | { kind: "movie"; code: string } | null {
@@ -9412,6 +9424,7 @@ export async function handleTelegramUpdate(
         setMoviePosterFileId(saved.movie.id, vidThumbId);
         saved.movie.posterFileId = vidThumbId;
       }
+      scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
         text: [
@@ -9452,6 +9465,7 @@ export async function handleTelegramUpdate(
           actorName: staffMember?.name || "Admin",
         });
         if (updated) {
+          scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
           await callTelegramWithToken(token, "sendMessage", {
             chat_id: chatId,
             text: `✅ <b>${escapeHtml(updated.title)}</b> (Kod: ${escapeHtml(updated.code)}) videosi muvaffaqiyatli almaştirildi!`,
@@ -9496,6 +9510,7 @@ export async function handleTelegramUpdate(
         });
         pendingSlotTarget.delete(userId);
         userDialogModes.set(mKey, "idle");
+        scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
         const gaps = analyzeSeriesGaps(res.movie.id);
         const presentText = gaps.seasons.map((s) => `${s.seasonNumber}-fasl: [${s.presentRanges}]`).join(", ");
         await callTelegramWithToken(token, "sendMessage", {
@@ -9541,7 +9556,8 @@ export async function handleTelegramUpdate(
           durationMin: Math.round((update.message.video.duration ?? 2700) / 60) || 45,
         });
         pendingBatchEpisodeItems.set(userId, list);
-        await callTelegramWithToken(token, "sendMessage", {
+        scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
+        const batchNotice = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
           chat_id: chatId,
           text: `📥 Navbatga qöşildi (<b>${list.length} ta video</b>): ${hint.season}-fasl <b>${hint.episodeNumber}-qism</b>.\nYana video yuboring (9, 10, 20, 100+ ta) yoki saqlaş tugmasini bosing:`,
           parse_mode: "HTML",
@@ -9552,6 +9568,9 @@ export async function handleTelegramUpdate(
             ],
           },
         });
+        if (list.length > 1) {
+          scheduleTelegramAutoDelete(token, chatId, batchNotice?.message_id, 25_000);
+        }
         return;
       }
     }
@@ -9565,11 +9584,13 @@ export async function handleTelegramUpdate(
       if (update.message.video.file_unique_id) {
         const dup = findContentByFileUniqueId(update.message.video.file_unique_id);
         if (dup) {
-          await callTelegramWithToken(token, "sendMessage", {
+          scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
+          const dupMsg = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
             chat_id: chatId,
             text: `⚠️ Bu video katalogda allaqachon mavjud: <b>${escapeHtml(dup.movie.code)} · ${escapeHtml(dup.movie.title)}</b>${dup.episode ? ` (${dup.episode.episodeNumber}-qism)` : ""}. Ötkazib yuborildi.`,
             parse_mode: "HTML",
           });
+          scheduleTelegramAutoDelete(token, chatId, dupMsg?.message_id, 45_000);
           return;
         }
       }
@@ -9582,6 +9603,7 @@ export async function handleTelegramUpdate(
         caption: update.message.caption?.trim(),
       });
       pendingAdminVideoQueue.set(userId, queue);
+      scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
       const parsedCap = update.message.caption
         ? parseStructuredMovieCaption(update.message.caption)
         : undefined;
@@ -9665,7 +9687,8 @@ export async function handleTelegramUpdate(
       if (update.message.video.file_unique_id) {
         const dup = findContentByFileUniqueId(update.message.video.file_unique_id);
         if (dup) {
-          await callTelegramWithToken(token, "sendMessage", {
+          scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
+          const dupCard = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
             chat_id: chatId,
             text: `⚠️ Bu video fayli katalogda allaqachon mavjud:\n🎬 <b>${escapeHtml(dup.movie.code)} · ${escapeHtml(dup.movie.title)}</b>${dup.episode ? ` (${dup.episode.season}-fasl ${dup.episode.episodeNumber}-qism)` : ""}`,
             parse_mode: "HTML",
@@ -9676,6 +9699,7 @@ export async function handleTelegramUpdate(
               ],
             },
           });
+          scheduleTelegramAutoDelete(token, chatId, dupCard?.message_id, 60_000);
           return;
         }
       }
@@ -9768,6 +9792,7 @@ export async function handleTelegramUpdate(
         pendingAdminVideo.delete(userId);
         pendingAdminPosterFileId.delete(userId);
         userDialogModes.set(mKey, "admin_add_movie");
+        scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
         await sendMovieSaveResultWithSerialGuard({
           token,
           chatId,
@@ -9792,6 +9817,7 @@ export async function handleTelegramUpdate(
       qList.push(vidItem);
       pendingAdminVideoQueue.set(userId, qList);
       userDialogModes.set(mKey, "admin_add_movie");
+      scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
 
       if (qList.length > 1) {
         const qText = `🎥 Navbatda <b>${qList.length} ta video</b> yiğildi!\n\nUmumiy nomini yozib yuboring (masalan: <i>Aleks</i> yoki <i>Qasoskorlar</i>) — AI nomini töğirlab, bölim va qismlarga avtomatik joylaydi — yoxud pastdan tanlang:`;

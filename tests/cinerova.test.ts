@@ -4837,5 +4837,59 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("backup|zaxira"));
     assert.ok(tgSrc.includes("restore|tiklash"));
   });
+
+  it("54. Import/yuklangan videolar çatdan avtomatik öçadi (faqat private) va françiza/qismlar bölimlararo bitta nomga birlaşadi", () => {
+    // 1. Auto-cleanup helper exists, guards private chat only, and is wired in all staff upload/import handlers
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("function scheduleImportedMediaCleanup("));
+    assert.ok(tgSrc.includes('if (chatType && chatType !== "private") return;'));
+    const cleanupCalls = tgSrc.match(/scheduleImportedMediaCleanup\(/g) ?? [];
+    assert.ok(cleanupCalls.length >= 9, `Expected >=9 cleanup calls (def + 8 handlers), got ${cleanupCalls.length}`);
+
+    // 2. Parenthesized & dashed sequels group under one base movie
+    const f1 = smartUpsertMovieOrPart({
+      rawTitleOrCaption: "Forsaj",
+      categoryId: "kino",
+      forceCategoryId: "kino",
+      telegramFileId: "VID_FORSAJ_1",
+      fileUniqueId: "uniq_forsaj_1_t54",
+    });
+    const f2 = smartUpsertMovieOrPart({
+      rawTitleOrCaption: "Forsaj - 2",
+      categoryId: "kino",
+      forceCategoryId: "kino",
+      telegramFileId: "VID_FORSAJ_2",
+      fileUniqueId: "uniq_forsaj_2_t54",
+    });
+    const f3 = smartUpsertMovieOrPart({
+      rawTitleOrCaption: "Forsaj (3)",
+      categoryId: "kino",
+      forceCategoryId: "kino",
+      telegramFileId: "VID_FORSAJ_3",
+      fileUniqueId: "uniq_forsaj_3_t54",
+    });
+    assert.equal(f1.movie.id, f2.movie.id);
+    assert.equal(f1.movie.id, f3.movie.id);
+    assert.ok(getEpisodes(f1.movie.id, true).length >= 3);
+
+    // 3. Cross-category & colon-subtitle grouping ("Avatar" in kino + "Avatar: Suv yöli" in serial/multfilm)
+    const av1 = smartUpsertMovieOrPart({
+      rawTitleOrCaption: "Kiberolam",
+      categoryId: "kino",
+      forceCategoryId: "kino",
+      telegramFileId: "VID_KIBER_1",
+      fileUniqueId: "uniq_kiber_1_t54",
+    });
+    const av2 = smartUpsertMovieOrPart({
+      rawTitleOrCaption: "Kiberolam: Yangi ufq",
+      categoryId: "multfilm",
+      forceCategoryId: "multfilm",
+      telegramFileId: "VID_KIBER_2",
+      fileUniqueId: "uniq_kiber_2_t54",
+    });
+    assert.equal(av1.movie.id, av2.movie.id);
+    assert.ok(getEpisodes(av1.movie.id, true).length >= 2);
+  });
 });
+
 

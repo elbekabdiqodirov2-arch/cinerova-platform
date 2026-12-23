@@ -10691,8 +10691,22 @@ export function extractFranchiseBaseAndPart(rawTitle: string): {
     }
   }
 
-  // Case 2: "Ajdarho yuragi 3", "Jon Uik 4", "Qora pantera 1", "Temir odam 2"
-  const bareNum = cleaned.match(/^(.{3,}?)\s+(\d{1,2})$/);
+  // Case 1.5: "Forsaj (2)", "Shrek (3)" — parenthesized part number
+  const parenNum = cleaned.match(/^(.{3,}?)\s*\(\s*(\d{1,2})\s*\)\s*$/);
+  if (parenNum?.[1] && parenNum?.[2]) {
+    const baseCandidate = parenNum[1].trim();
+    const num = Number(parenNum[2]);
+    if (num >= 1 && num <= 15 && /[a-zA-Z\u0400-\u04FF\u00C0-\u024F]{3,}/.test(baseCandidate)) {
+      return {
+        baseTitle: applyCanonicalUzbekTitle(baseCandidate),
+        partNumber: num,
+        hasExplicitTrailingNumber: true,
+      };
+    }
+  }
+
+  // Case 2: "Ajdarho yuragi 3", "Jon Uik 4", "Qora pantera 1", "Temir odam - 2"
+  const bareNum = cleaned.match(/^(.{3,}?)(?:\s*[-–—]\s*|\s+)(\d{1,2})$/);
   if (bareNum?.[1] && bareNum?.[2]) {
     const baseCandidate = bareNum[1].trim();
     const num = Number(bareNum[2]);
@@ -11203,9 +11217,23 @@ export function smartUpsertMovieOrPart(input: {
 
   // Strip trailing franchise part numbers for movies (e.g. "Ajdarho yuragi 3", "Noto'g'ri burilish 7: Meros", "Qora pantera 1")
   const franchiseInfo =
-    !isConfidentSeries && !parsed.hasExplicitPart && !extractedSubtitle
+    !isConfidentSeries && !extractedSubtitle
       ? extractFranchiseBaseAndPart(effectiveBaseTitle)
       : { baseTitle: effectiveBaseTitle, hasExplicitTrailingNumber: false };
+
+  // Also detect general "Title: Subtitle" when base prefix already matches an existing movie in DB (e.g. "Avatar" + "Avatar: Suv yöli")
+  let colonMatchedExistingParent: MovieItem | undefined;
+  if (!franchiseInfo.hasExplicitTrailingNumber) {
+    const colonParts = effectiveBaseTitle.match(/^([^:–—-]{3,45})\s*[:–—-]\s*(.{2,80})$/);
+    if (colonParts?.[1] && colonParts?.[2]) {
+      const colonBaseNorm = normalizeTitleKey(colonParts[1].trim());
+      if (colonBaseNorm.length >= 3) {
+        colonMatchedExistingParent = allMovies.find(
+          (m) => normalizeTitleKey(m.title) === colonBaseNorm
+        );
+      }
+    }
+  }
 
   // Always strip redundant lone trailing "1" (e.g. "Qora pantera 1" -> "Qora pantera")
   if (franchiseInfo.hasExplicitTrailingNumber && franchiseInfo.partNumber === 1 && !franchiseInfo.partSubtitle) {
@@ -11240,18 +11268,37 @@ export function smartUpsertMovieOrPart(input: {
   const chosenCat =
     !isTargetHidden && isConfidentSeries && rawChosenCat === "kino" ? "serial" : rawChosenCat;
 
-  // Find existing movie matching explicit parentMovieId OR base title across categories
+  // Find existing movie matching explicit parentMovieId OR base title across categories (same visibility scope)
+  const sameVisibilityScope = (m: MovieItem) =>
+    hiddenCatIds.has((m.categoryId || "").toLowerCase()) === isTargetHidden;
+
   let existingParent = input.parentMovieId
     ? allMovies.find((m) => m.id === input.parentMovieId)
     : allMovies.find(
         (m) => normalizeTitleKey(m.title) === baseNorm && m.categoryId === chosenCat
-      ) || allMovies.find((m) => normalizeTitleKey(m.title) === baseNorm);
+      ) ||
+      allMovies.find(
+        (m) => sameVisibilityScope(m) && normalizeTitleKey(m.title) === baseNorm
+      );
 
   let inferredTrailingEp: number | undefined;
   let promoteNumberedParentTitle: string | undefined;
+
+  if (!existingParent && colonMatchedExistingParent && sameVisibilityScope(colonMatchedExistingParent)) {
+    const colonParts = effectiveBaseTitle.match(/^([^:–—-]{3,45})\s*[:–—-]\s*(.{2,80})$/);
+    if (colonParts?.[2]) {
+      existingParent = colonMatchedExistingParent;
+      promoteNumberedParentTitle = colonMatchedExistingParent.title;
+      const existingEpCount = getEpisodes(colonMatchedExistingParent.id, true).length;
+      inferredTrailingEp = parsed.episodeNumber || Math.max(2, existingEpCount + 1);
+      if (!extractedSubtitle) {
+        extractedSubtitle = colonParts[2].trim();
+      }
+    }
+  }
+
   if (!existingParent && franchiseInfo.hasExplicitTrailingNumber && franchiseInfo.partNumber) {
-    const matchedSibling = allMovies.find((m) => {
-      if (m.categoryId !== chosenCat) return false;
+    const matchesFranchiseSibling = (m: MovieItem) => {
       const mNorm = normalizeTitleKey(m.title);
       if (mNorm === franchiseBaseNorm) return true;
       const mFrac = extractFranchiseBaseAndPart(m.title);
@@ -11259,7 +11306,10 @@ export function smartUpsertMovieOrPart(input: {
         mFrac.hasExplicitTrailingNumber &&
           normalizeTitleKey(mFrac.baseTitle) === franchiseBaseNorm
       );
-    });
+    };
+    const matchedSibling =
+      allMovies.find((m) => m.categoryId === chosenCat && matchesFranchiseSibling(m)) ||
+      allMovies.find((m) => sameVisibilityScope(m) && matchesFranchiseSibling(m));
     if (matchedSibling) {
       existingParent = matchedSibling;
       inferredTrailingEp = franchiseInfo.partNumber;
@@ -11287,15 +11337,21 @@ export function smartUpsertMovieOrPart(input: {
     !isConfidentSeries &&
     !parsed.hasExplicitPart
   ) {
-    // e.g. "Ajdarho yuragi 2" was already added first, and now "Ajdarho yuragi" (part 1) arrives
-    const numberedSibling = allMovies.find((m) => {
-      if (m.categoryId !== chosenCat) return false;
+    // e.g. "Ajdarho yuragi 2" or "Avatar: Suv yöli" was added first, and now "Ajdarho yuragi" / "Avatar" (part 1) arrives
+    const matchesNumberedSibling = (m: MovieItem) => {
       const mFrac = extractFranchiseBaseAndPart(m.title);
-      return Boolean(
+      if (
         mFrac.hasExplicitTrailingNumber &&
-          normalizeTitleKey(mFrac.baseTitle) === baseNorm
-      );
-    });
+        normalizeTitleKey(mFrac.baseTitle) === baseNorm
+      ) {
+        return true;
+      }
+      const mColon = m.title.match(/^([^:–—-]{3,45})\s*[:–—-]\s*(.{2,80})$/);
+      return Boolean(mColon?.[1] && normalizeTitleKey(mColon[1].trim()) === baseNorm);
+    };
+    const numberedSibling =
+      allMovies.find((m) => m.categoryId === chosenCat && matchesNumberedSibling(m)) ||
+      allMovies.find((m) => sameVisibilityScope(m) && matchesNumberedSibling(m));
     if (numberedSibling) {
       existingParent = numberedSibling;
       inferredTrailingEp = 1;
