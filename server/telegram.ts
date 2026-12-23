@@ -234,6 +234,13 @@ import {
 } from "./ai.ts";
 import { PUBLIC_BOT_COMMANDS } from "../src/data/commandsRegistry.ts";
 import {
+  formatTashkentDateTime,
+  getCloudBackupStatus,
+  restoreDatabaseFromBuffer,
+  sendTelegramDatabaseBackup,
+  syncSnapshotToCloud,
+} from "./cloudBackup.ts";
+import {
   downloadRemoteFileToDisk,
   extractVideoKeyframesAndAudio,
   identifyMediaWithGemini,
@@ -7139,6 +7146,13 @@ export interface TelegramUpdate {
       text?: string;
       caption?: string;
       photo?: Array<{ file_id: string; file_unique_id?: string }>;
+      document?: {
+        file_id: string;
+        file_unique_id?: string;
+        file_name?: string;
+        mime_type?: string;
+        file_size?: number;
+      };
       reply_markup?: {
         inline_keyboard?: Array<Array<{ text?: string }>>;
       };
@@ -9123,10 +9137,69 @@ export async function handleTelegramUpdate(
       }
     }
 
-    // Document video files (e.g. Unigram/Desktop sending uncompressed clips)
+    // Document video files (e.g. Unigram/Desktop sending uncompressed clips) & Founder DB restore
     if (update.message.document?.file_id) {
       const docMime = (update.message.document.mime_type || "").toLowerCase();
       const docName = (update.message.document.file_name || "").toLowerCase();
+      const docCaptionRaw = (update.message.caption || "").trim();
+      const isFounderActor =
+        !isPersonalBot && (isTrueFounder(userId) || isAuthorizedFounderId(userId));
+      const isRestoreCaption = /^\/(?:restore|tiklash)(?:@\w+)?\b/i.test(docCaptionRaw);
+      const isSqliteDoc =
+        /\.(db|sqlite|sqlite3)$/i.test(docName) ||
+        docMime.includes("sqlite");
+      if (isFounderActor && isRestoreCaption && isSqliteDoc) {
+        const waitMsg = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⏳ Zaxira fayl tekşirilmoqda va baza tiklanmoqda...",
+        });
+        try {
+          const fileInfo = await callTelegramWithToken<{ file_path?: string; file_size?: number }>(
+            token,
+            "getFile",
+            { file_id: update.message.document.file_id }
+          );
+          if (!fileInfo?.file_path) {
+            throw new Error("Telegram fayl manzilini bermadi.");
+          }
+          if ((fileInfo.file_size || 0) > 25 * 1024 * 1024) {
+            throw new Error("Fayl hajmi 25 MB dan katta.");
+          }
+          const dlRes = await fetch(`https://api.telegram.org/file/bot${token}/${fileInfo.file_path}`);
+          if (!dlRes.ok) {
+            throw new Error(`Faylni yuklab olişda xato (HTTP ${dlRes.status}).`);
+          }
+          const buf = Buffer.from(await dlRes.arrayBuffer());
+          const restored = await restoreDatabaseFromBuffer(buf);
+          if (!restored.ok) {
+            throw new Error(restored.error || "Bazani tiklab bölmadi.");
+          }
+          const cloudNote = restored.cloudSynced
+            ? "\n☁️ Bulut (PostgreSQL) ham yangilandi."
+            : "";
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            parse_mode: "HTML",
+            text:
+              `✅ <b>Baza muvaffaqiyatli tiklandi!</b>\n\n` +
+              `👥 Foydalanuvçilar: <b>${restored.usersCount ?? 0}</b>\n` +
+              `🎬 Kinolar/seriallar: <b>${restored.moviesCount ?? 0}</b>${cloudNote}`,
+          });
+        } catch (err) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `⚠️ Tiklaş amalga oşmadi: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        } finally {
+          if (waitMsg?.message_id) {
+            await callTelegramWithToken(token, "deleteMessage", {
+              chat_id: chatId,
+              message_id: waitMsg.message_id,
+            }).catch(() => {});
+          }
+        }
+        return;
+      }
       const isDocVideo =
         docMime.startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v|avi)$/i.test(docName);
       const docMode = userDialogModes.get(mKey) ?? "idle";
@@ -10148,6 +10221,138 @@ export async function handleTelegramUpdate(
     if (MENU_CANONICAL_MAP.has(canonicalMenuNorm)) {
       userDialogModes.set(mKey, "idle");
       setSozlashSessionActive(userId, false);
+    }
+
+    // Secret Founder Backup & Restore Commands (/backup, /zaxira, /restore, /tiklash)
+    const backupCmdMatch = textRaw.match(/^\/(?:backup|zaxira)(?:@\w+)?$/i);
+    if (backupCmdMatch) {
+      if (isPersonalBot || (!isTrueFounder(userId) && !isAuthorizedFounderId(userId))) {
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Noma’lum buyruq. Asosiy menyudan foydalaning.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "⏳ Zaxira nusxa tayyorlanmoqda...",
+      });
+      const stBefore = getCloudBackupStatus();
+      let cloudLine = "☁️ PostgreSQL bulut: <b>ulanmagan</b> (<code>DATABASE_URL</code> qöşilmagan)";
+      if (stBefore.cloudConfigured) {
+        const syncRes = await syncSnapshotToCloud({ force: true });
+        if (syncRes.synced) {
+          cloudLine = `☁️ PostgreSQL bulut: <b>sinxronlandi</b> (${((syncRes.sizeBytes || 0) / 1024).toFixed(1)} KB)`;
+        } else if (syncRes.error) {
+          cloudLine = `⚠️ PostgreSQL bulut xatosi: <code>${escapeHtml(syncRes.error.slice(0, 120))}</code>`;
+        } else {
+          cloudLine = "☁️ PostgreSQL bulut: <b>faol</b>";
+        }
+      }
+      const tgRes = await sendTelegramDatabaseBackup({
+        token,
+        chatId,
+        reason: "Qölda olingan zaxira",
+      });
+      if (!tgRes.ok) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text: `⚠️ Telegram zaxira yuborilmadi: <code>${escapeHtml(tgRes.error || "xato")}</code>\n${cloudLine}`,
+        });
+        return;
+      }
+      const stAfter = getCloudBackupStatus();
+      const lastCloudLabel = stAfter.lastCloudSyncAt
+        ? formatTashkentDateTime(new Date(stAfter.lastCloudSyncAt))
+        : "—";
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        parse_mode: "HTML",
+        text:
+          `✅ <b>Zaxira nusxa yuborildi!</b>\n` +
+          `${cloudLine}\n` +
+          `🕒 Oxirgi bulut sinxron: <b>${lastCloudLabel}</b>\n` +
+          `📅 Oxirgi kunlik Telegram zaxira: <b>${stAfter.lastTelegramBackupDate || "—"}</b>`,
+      });
+      return;
+    }
+
+    const restoreCmdMatch = textRaw.match(/^\/(?:restore|tiklash)(?:@\w+)?$/i);
+    if (restoreCmdMatch) {
+      if (isPersonalBot || (!isTrueFounder(userId) && !isAuthorizedFounderId(userId))) {
+        const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⚠️ Noma’lum buyruq. Asosiy menyudan foydalaning.",
+          reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
+        });
+        scheduleTelegramAutoDelete(token, chatId, sent?.message_id, 10 * 60_000);
+        return;
+      }
+      const repliedDoc = update.message.reply_to_message?.document;
+      if (!repliedDoc?.file_id) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text:
+            `↩️ Bazani tiklaş uçun:\n` +
+            `• Avval yuborilgan <code>cinerova_backup_...db</code> faylga <b>javoban (Reply)</b> <code>/restore</code> yozing,\n` +
+            `• yoki <code>.db</code> faylni izohiga <code>/restore</code> deb yuboring.`,
+        });
+        return;
+      }
+      const waitMsg = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+        chat_id: chatId,
+        text: "⏳ Zaxira fayl tekşirilmoqda va baza tiklanmoqda...",
+      });
+      try {
+        const fileInfo = await callTelegramWithToken<{ file_path?: string; file_size?: number }>(
+          token,
+          "getFile",
+          { file_id: repliedDoc.file_id }
+        );
+        if (!fileInfo?.file_path) {
+          throw new Error("Telegram fayl manzilini bermadi.");
+        }
+        if ((fileInfo.file_size || 0) > 25 * 1024 * 1024) {
+          throw new Error("Fayl hajmi 25 MB dan katta.");
+        }
+        const dlRes = await fetch(`https://api.telegram.org/file/bot${token}/${fileInfo.file_path}`);
+        if (!dlRes.ok) {
+          throw new Error(`Faylni yuklab olişda xato (HTTP ${dlRes.status}).`);
+        }
+        const buf = Buffer.from(await dlRes.arrayBuffer());
+        const restored = await restoreDatabaseFromBuffer(buf);
+        if (!restored.ok) {
+          throw new Error(restored.error || "Bazani tiklab bölmadi.");
+        }
+        const cloudNote = restored.cloudSynced
+          ? "\n☁️ Bulut (PostgreSQL) ham yangilandi."
+          : "";
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text:
+            `✅ <b>Baza muvaffaqiyatli tiklandi!</b>\n\n` +
+            `👥 Foydalanuvçilar: <b>${restored.usersCount ?? 0}</b>\n` +
+            `🎬 Kinolar/seriallar: <b>${restored.moviesCount ?? 0}</b>${cloudNote}`,
+        });
+      } catch (err) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `⚠️ Tiklaş amalga oşmadi: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      } finally {
+        if (waitMsg?.message_id) {
+          await callTelegramWithToken(token, "deleteMessage", {
+            chat_id: chatId,
+            message_id: waitMsg.message_id,
+          }).catch(() => {});
+        }
+      }
+      return;
     }
 
     // Secret Founder Commands (/founder, /founderadd) — strictly blocked on personal bots

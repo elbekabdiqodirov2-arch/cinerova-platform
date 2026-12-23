@@ -152,6 +152,12 @@ import {
   verifyWebhookSecret,
   type TelegramUpdate,
 } from "./server/telegram.ts";
+import {
+  closeCloudDbPool,
+  restoreDatabaseFromCloudIfConfigured,
+  startCloudBackupSchedulers,
+  syncSnapshotToCloud,
+} from "./server/cloudBackup.ts";
 import type {
   AdminPermissions,
   AiRolePermissionRule,
@@ -377,6 +383,7 @@ interface CatalogSummaryItem {
 }
 
 async function startServer() {
+  await restoreDatabaseFromCloudIfConfigured();
   const app = express();
   app.use(express.json({ limit: "6mb" }));
 
@@ -3242,8 +3249,32 @@ async function startServer() {
         fs.appendFileSync(path.resolve(__dirname, "logs", "boot.log"), msg);
       } catch {}
     });
+    startCloudBackupSchedulers(getBotToken);
   });
   attachArenaWebSocket(server);
+  let shuttingDown = false;
+  const handleGracefulShutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[${new Date().toISOString()}] Received ${signal}; syncing database snapshot to cloud before exit...`);
+    try {
+      await Promise.race([
+        syncSnapshotToCloud(),
+        new Promise((resolve) => setTimeout(resolve, 8000)),
+      ]);
+      await closeCloudDbPool();
+    } catch {
+      // ignore shutdown sync errors
+    }
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.on("SIGTERM", () => {
+    void handleGracefulShutdown("SIGTERM");
+  });
+  process.on("SIGINT", () => {
+    void handleGracefulShutdown("SIGINT");
+  });
   server.on("error", (err) => {
     const msg = `[${new Date().toISOString()}] server.on('error'): ${err.stack || err.message}\n`;
     console.error(msg.trim());

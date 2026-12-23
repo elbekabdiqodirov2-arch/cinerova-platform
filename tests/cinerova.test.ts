@@ -4792,4 +4792,50 @@ describe("CINEROVA Platform Testlari", () => {
     assert.equal(tgSrc.includes("dl_mp3:"), false);
     assert.equal(tgSrc.includes("dl_music:"), false);
   });
+
+  it("53. Cloud PostgreSQL snapshot sync, Telegram /backup va /restore (faqat Founder), va Express 4 SPA fallback", async () => {
+    const cloud = await import("../server/cloudBackup.ts");
+
+    // 1. Snapshot creation produces a valid SQLite file that passes integrity & schema checks
+    const snap = cloud.createConsistentSqliteSnapshot();
+    try {
+      assert.equal(cloud.hasSqliteMagicHeader(snap.buffer), true);
+      assert.ok(snap.sizeBytes >= 4096);
+      const valid = cloud.validateSqliteBuffer(snap.buffer);
+      assert.equal(valid.ok, true, valid.error);
+      assert.equal(typeof valid.usersCount, "number");
+      assert.equal(typeof valid.moviesCount, "number");
+    } finally {
+      snap.cleanup();
+    }
+
+    // 2. Corrupt/non-SQLite buffers are rejected safely
+    assert.equal(cloud.validateSqliteBuffer(Buffer.from("not a database")).ok, false);
+    assert.equal(cloud.validateSqliteBuffer(Buffer.alloc(8192, 0x41)).ok, false);
+
+    // 3. Status API works cleanly without exposing any secrets
+    const status = cloud.getCloudBackupStatus();
+    assert.equal(typeof status.cloudConfigured, "boolean");
+    assert.equal(typeof status.dbExists, "boolean");
+
+    // 4. Secret Founder commands /backup and /restore are NOT exposed publicly
+    const cmds = PUBLIC_BOT_COMMANDS.map((c) => c.command);
+    assert.equal(cmds.some((c) => /backup|zaxira|restore|tiklash/i.test(c)), false);
+
+    // 5. server.ts uses Express 4 wildcard fallback, restores from cloud before DB open, and syncs on SIGTERM
+    const serverSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(serverSrc.includes('app.get("*"'));
+    assert.equal(serverSrc.includes('app.get("/{*path}"'), false);
+    assert.ok(serverSrc.includes("restoreDatabaseFromCloudIfConfigured()"));
+    assert.ok(serverSrc.includes("startCloudBackupSchedulers(getBotToken)"));
+    assert.ok(serverSrc.includes('process.on("SIGTERM"'));
+
+    // 6. telegram.ts guards /backup and /restore strictly to authorized Founder on main bot
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("sendTelegramDatabaseBackup"));
+    assert.ok(tgSrc.includes("restoreDatabaseFromBuffer"));
+    assert.ok(tgSrc.includes("backup|zaxira"));
+    assert.ok(tgSrc.includes("restore|tiklash"));
+  });
 });
+
