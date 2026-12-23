@@ -193,17 +193,39 @@ import {
 import { PUBLIC_BOT_COMMANDS } from "../src/data/commandsRegistry.ts";
 import { readKinoStore, sanitizeStoreForViewer } from "../server/store.ts";
 import {
+  buildLiveTashkentClockContext,
   classifyAndNormalizeUploadedMedia,
   detectImageGenerationIntent,
   generateAiImage,
+  getLiveTashkentClock,
   runUnifiedAiTurn,
 } from "../server/ai.ts";
+import {
+  applyCheckersMove,
+  createInitialCheckersState,
+  getLegalCheckersMoves,
+} from "../server/checkers.ts";
+import {
+  CHAT_RETENTION_MS,
+  MOVIE_UPLOAD_MAX_BYTES,
+  buildDmRoomId,
+  cleanupExpiredArenaChat,
+  insertArenaChatMessage,
+  listArenaChatMessages,
+  userCanAccessArenaRoom,
+} from "../server/arenaDb.ts";
+import {
+  applyArenaGameMove,
+  createArenaGameRoom,
+  joinArenaGameRoom,
+} from "../server/arenaWs.ts";
 import {
   applyDailyButtonStyles,
   buildAdminCategoryPickerMarkup,
   buildAdminContactButton,
   buildAdminContestKeyboard,
   buildAdminHomePayload,
+  buildArenaHomePayload,
   buildHiddenSectionGatePayload,
   getDailyButtonTheme,
   buildCatalogCategoriesPayload,
@@ -2259,7 +2281,8 @@ describe("CINEROVA Platform Testlari", () => {
     const staffKb = buildMainReplyKeyboard(true, false);
     assert.equal(userKb.keyboard[3]?.[0]?.text, "🤖 AI Yordamçi");
     assert.equal(userKb.keyboard[3]?.[1]?.text, "📊 Statistika");
-    assert.equal(userKb.keyboard[4]?.[0]?.text, "🤖 Şaxsiy bot oçiş");
+    assert.equal(userKb.keyboard[4]?.[0]?.text, "♟ Öyinlar va Çat");
+    assert.equal(userKb.keyboard[4]?.[1]?.text, "🤖 Şaxsiy bot oçiş");
     assert.equal(
       userKb.keyboard.flat().some((b) => /buyruqlar jadvali/i.test(b.text)),
       false
@@ -3760,7 +3783,7 @@ describe("CINEROVA Platform Testlari", () => {
       }
     }
 
-    // 2. Inline catalog palettes remain 31 distinct patterns with NO harsh red ("danger") on plain catalog buttons
+    // 2. Inline catalog palettes share ONE cohesive base color per day across all 4 Telegram-supported styles
     const inlineCatalog: Record<string, unknown> = {
       chat_id: 1,
       text: "Katalog",
@@ -3771,13 +3794,20 @@ describe("CINEROVA Platform Testlari", () => {
         ],
       },
     };
+    const seenCatalogBases = new Set<string>();
     for (let day = 1; day <= 31; day++) {
+      const theme = getDailyButtonTheme(day);
       const styled = applyDailyButtonStyles(inlineCatalog, day)!;
       const kb = (styled.reply_markup as { inline_keyboard: Array<Array<{ style?: string }>> }).inline_keyboard;
-      for (const btn of kb.flat()) {
-        assert.notEqual(btn.style, "danger", `Plain catalog inline button must not be harsh red on day ${day}`);
-      }
+      const dayStyles = new Set(kb.flat().map((b) => b.style ?? "default"));
+      assert.equal(dayStyles.size, 1, `Catalog inline buttons must share one cohesive base color on day ${day}`);
+      assert.equal([...dayStyles][0], theme.base ?? "default");
+      seenCatalogBases.add([...dayStyles][0]);
     }
+    assert.deepEqual(
+      [...seenCatalogBases].sort(),
+      ["danger", "default", "primary", "success"]
+    );
 
     // 3. Manual movie & episode rename helper works cleanly
     const mv = upsertMovie({
@@ -4468,7 +4498,7 @@ describe("CINEROVA Platform Testlari", () => {
   it("48. 515/516 tuzatişlari: ortiqça tugmalar öçirildi, yaşirin bölim faqat /maxfiy içida, rasm+video kafolati", () => {
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
 
-    // 1. Screenshot 515: Buyruqlar jadvali removed from main keyboard; Maxfiy katalog (rasm va tavsif) removed from /maxfiy
+    // 1. Buyruqlar jadvali removed from main keyboard; Maxfiy katalog (rasm va tavsif) completely removed from /maxfiy
     const userKb = buildMainReplyKeyboard(false, false);
     assert.equal(
       userKb.keyboard.flat().some((b) => /buyruqlar jadvali/i.test(b.text)),
@@ -4476,6 +4506,7 @@ describe("CINEROVA Platform Testlari", () => {
     );
     assert.ok(userKb.keyboard.flat().some((b) => b.text === "🤖 Şaxsiy bot oçiş"));
     assert.equal(tgSrc.includes('text: "📂 Maxfiy katalog (rasm va tavsif)"'), false);
+    assert.equal(tgSrc.includes("hidden:cat:all:1"), false);
 
     // 2. Screenshot 516: hidden category appears ONLY in /maxfiy, NEVER in normal admin picker
     const secretCat = addCategory({
@@ -4533,5 +4564,232 @@ describe("CINEROVA Platform Testlari", () => {
     assert.equal(second.movie.posterFileId, "poster_hidden_516");
     assert.ok(tgSrc.includes('activeMode === "admin_hidden_upload"'));
     assert.ok(tgSrc.includes("setMoviePosterFileId(saved.movie.id, vidThumbId)"));
+
+    // 5. server.ts media proxy retries expired file_id paths, uses res.on("close"), and falls back to first episode video
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(srvSrc.includes("resolveTelegramFileUrl(opts.fileId, true)"));
+    assert.ok(srvSrc.includes('res.on("close"'));
+    assert.ok(srvSrc.includes("const firstPlayableEp = eps.find((e) => e.hasVideo)"));
+  });
+
+  it("49. Live Tashkent clock prevents AI date hallucination and server status exposes resolved /maxfiy URL", async () => {
+    // 1. Exact Tashkent UTC+5 calculation for 2026-12-21 13:18 UTC (= 18:18 Tashkent)
+    const sampleMs = Date.UTC(2026, 11, 21, 13, 18, 0);
+    const clock = getLiveTashkentClock(sampleMs);
+    assert.equal(clock.year, 2026);
+    assert.equal(clock.monthName, "dekabr");
+    assert.equal(clock.day, 21);
+    assert.equal(clock.weekdayName, "duşanba");
+    assert.equal(clock.timeLabelUz, "18:18");
+    assert.equal(clock.daysToNewYear, 10);
+
+    const ctx = buildLiveTashkentClockContext(sampleMs);
+    assert.ok(ctx.includes("2026-yil 21-dekabr, duşanba"));
+    assert.ok(ctx.includes("10 kun"));
+    assert.ok(ctx.includes("soat 18:18"));
+
+    // 2. Deterministic AI fast-path returns live Tashkent date/weekday and real New Year countdown
+    const liveNow = getLiveTashkentClock();
+    const dateReply = await runUnifiedAiTurn({
+      userId: 990049001,
+      message: "bugun qaysi kun",
+      openChatMode: true,
+    });
+    assert.ok(dateReply.reply.includes(liveNow.dateLabelUz));
+    assert.ok(!dateReply.reply.includes("21-may"));
+
+    const newYearReply = await runUnifiedAiTurn({
+      userId: 990049001,
+      message: "yangi yilga qancha qoldi",
+      openChatMode: true,
+    });
+    assert.ok(newYearReply.reply.includes(`${liveNow.daysToNewYear} kun`));
+    assert.ok(newYearReply.reply.includes(`${liveNow.year + 1}-yil`));
+
+    // 3. server.ts injects live clock into /api/hidden/chat & /api/assistant and exposes resolvedMaxfiyBaseUrl
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(srvSrc.includes("resolvedMaxfiyBaseUrl: resolvedBaseUrl"));
+    assert.ok(srvSrc.includes("isPrivateDevPreview"));
+    assert.ok((srvSrc.match(/buildLiveTashkentClockContext\(\)/g) || []).length >= 2);
+  });
+
+  it("50. Arena online Şaxmat/Şaşka, 48h chat auto-cleanup, bot button, invites, and 20 MB upload", () => {
+    // 1. Bot main keyboard has '♟ Öyinlar va Çat' and /oyin + /chat registered
+    const kb = buildMainReplyKeyboard(false, false);
+    assert.ok(kb.keyboard.flat().some((b) => b.text === "♟ Öyinlar va Çat"));
+    assert.ok(PUBLIC_BOT_COMMANDS.some((c) => c.command === "/oyin"));
+    assert.ok(PUBLIC_BOT_COMMANDS.some((c) => c.command === "/chat"));
+    const arenaPayload = buildArenaHomePayload({
+      userId: 123456,
+      userName: "Sinov",
+      appUrl: "https://example.org",
+    });
+    const arenaBtns = arenaPayload.reply_markup.inline_keyboard.flat();
+    assert.ok(arenaBtns.some((b) => String(b.text).includes("Şaxmat")));
+    assert.ok(arenaBtns.some((b) => String(b.text).includes("Şaşka")));
+    assert.ok(arenaBtns.some((b) => String(b.text).includes("Jonli Çat")));
+
+    // 2. Classic / Russian Şaşka engine: mandatory capture + backward capture + damka promotion
+    const initial = createInitialCheckersState();
+    assert.equal(getLegalCheckersMoves(initial).length, 7);
+    const step1 = applyCheckersMove(initial, { r: 5, c: 0 }, { r: 4, c: 1 });
+    assert.equal(step1.ok, true);
+    if (step1.ok) {
+      assert.equal(step1.state.turn, "b");
+    }
+
+    // Set up mandatory backward capture scenario
+    const custom = createInitialCheckersState();
+    custom.board = Array.from({ length: 8 }, () => Array(8).fill(null));
+    custom.board[3][3] = "w";
+    custom.board[4][4] = "b"; // behind white -> white must still capture backward!
+    custom.board[2][0] = "w"; // unrelated quiet piece
+    custom.turn = "w";
+    const mand = getLegalCheckersMoves(custom);
+    assert.equal(mand.length, 1);
+    assert.deepEqual(mand[0].from, { r: 3, c: 3 });
+    assert.deepEqual(mand[0].to, { r: 5, c: 5 });
+    const rejected = applyCheckersMove(custom, { r: 2, c: 0 }, { r: 1, c: 1 });
+    assert.equal(rejected.ok, false);
+    const accepted = applyCheckersMove(custom, { r: 3, c: 3 }, { r: 5, c: 5 });
+    assert.equal(accepted.ok, true);
+    if (accepted.ok) {
+      assert.equal(accepted.state.board[4][4], null);
+      assert.equal(accepted.state.capturedByWhite, 1);
+    }
+
+    // 3. Chess multiplayer room: create, join, legal move, invalid move rejection
+    const room = createArenaGameRoom({
+      gameType: "chess",
+      mode: "friend",
+      creatorId: 9100001,
+      creatorName: "Ali",
+      preferredColor: "w",
+    });
+    assert.equal(room.status, "waiting");
+    const joined = joinArenaGameRoom(room.roomCode, 9100002, "Vali");
+    assert.equal(joined.ok, true);
+    if (joined.ok) {
+      assert.equal(joined.game.status, "playing");
+      // Wrong turn blocked
+      const wrongTurn = applyArenaGameMove({
+        roomCode: room.roomCode,
+        userId: 9100002,
+        move: { from: "e7", to: "e5" },
+      });
+      assert.equal(wrongTurn.ok, false);
+      // Legal e2->e4
+      const e4 = applyArenaGameMove({
+        roomCode: room.roomCode,
+        userId: 9100001,
+        move: { from: "e2", to: "e4" },
+      });
+      assert.equal(e4.ok, true);
+    }
+
+    // 4. DM room isolation & 48-hour auto-cleanup
+    const dmRoom = buildDmRoomId(9100001, 9100002);
+    assert.equal(userCanAccessArenaRoom(dmRoom, 9100001), true);
+    assert.equal(userCanAccessArenaRoom(dmRoom, 9100002), true);
+    assert.equal(userCanAccessArenaRoom(dmRoom, 9100099), false);
+
+    const oldTs = Date.now() - CHAT_RETENTION_MS - 10_000;
+    const oldMsg = insertArenaChatMessage({
+      roomId: dmRoom,
+      senderId: 9100001,
+      senderName: "Ali",
+      msgType: "text",
+      textContent: "Eski 48+ soatlik xabar",
+      createdAt: oldTs,
+    });
+    const freshMsg = insertArenaChatMessage({
+      roomId: dmRoom,
+      senderId: 9100002,
+      senderName: "Vali",
+      msgType: "sticker",
+      stickerId: "hi_wave",
+    });
+    const cleaned = cleanupExpiredArenaChat();
+    assert.ok(cleaned.deletedMessages >= 1);
+    const remaining = listArenaChatMessages(dmRoom, 50);
+    assert.equal(remaining.some((m) => m.id === oldMsg.id), false);
+    assert.equal(remaining.some((m) => m.id === freshMsg.id), true);
+
+    // 5. 20 MB upload cap configured
+    assert.equal(MOVIE_UPLOAD_MAX_BYTES, 20 * 1024 * 1024);
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(srvSrc.includes("/api/hidden/upload-video"));
+    assert.ok(srvSrc.includes("/api/arena/chat/upload-image"));
+    assert.ok(srvSrc.includes("/api/arena/invite"));
+    assert.ok(srvSrc.includes("attachArenaWebSocket(server)"));
+  });
+
+  it("51. VIP va Premium bekor qiliş tugmalari alohida (adashmaydigan) va kunlik tugma ranglari barcha 4 Telegram stilini (kök, yaşil, qizil, neytral) aylanadi (Screenshot 531)", () => {
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+
+    // 1. Both separate revoke buttons exist in VIP Hub and list view
+    assert.ok(tgSrc.includes("🚫 VIPni bekor qiliş"), "VIPni bekor qiliş button missing");
+    assert.ok(tgSrc.includes("🚫 Premiumni bekor qiliş"), "Premiumni bekor qiliş button missing");
+    assert.ok(tgSrc.includes('callback_data: "adm:revoke_vip_tier:vip"'));
+    assert.ok(tgSrc.includes('callback_data: "adm:revoke_vip_tier:premium"'));
+    assert.equal(tgSrc.includes('"🚫 Obunani bekor qiliş"'), false, "Old ambiguous revoke button label must be removed");
+    assert.ok(tgSrc.includes("adm_vip_rev:${s.tier}:${s.userId}"), "List row revoke callback must encode tier");
+
+    // 2. Daily cohesive themes rotate across ALL 4 Telegram-supported base styles (primary/blue, success/green, danger/red, undefined/neutral)
+    const baseStylesSeen = new Set<string>();
+    const themeSignatures = new Set<string>();
+    for (let day = 1; day <= 12; day++) {
+      const theme = getDailyButtonTheme(day);
+      baseStylesSeen.add(theme.base ?? "default");
+      themeSignatures.add(`${theme.base ?? "default"}:${theme.selected ?? "default"}`);
+      assert.notEqual(theme.base ?? "default", theme.selected ?? "default");
+    }
+    assert.equal(baseStylesSeen.has("primary"), true, "Expected blue (primary) base theme");
+    assert.equal(baseStylesSeen.has("success"), true, "Expected green (success) base theme");
+    assert.equal(baseStylesSeen.has("danger"), true, "Expected red (danger) base theme");
+    assert.equal(baseStylesSeen.has("default"), true, "Expected neutral (default) base theme");
+    assert.equal(themeSignatures.size, 12, "Expected 12 distinct daily cohesive themes");
+  });
+
+  it("52. Video yuklaş va qöşiq topiş öçirildi; Kino topiş Katalog içida fişka sifatida qoldi; uzatilgan Telegram istoriya xabari töğri işlanadi", () => {
+    // 1. Public commands exclude /yuklash and /musiqa, keep /top and ZERO Founder commands
+    const cmds = PUBLIC_BOT_COMMANDS.map((c) => c.command);
+    assert.equal(cmds.includes("/yuklash"), false);
+    assert.equal(cmds.includes("/musiqa"), false);
+    assert.ok(cmds.includes("/top"));
+    assert.equal(
+      cmds.some((c) => /founder/i.test(c)),
+      false
+    );
+
+    // 2. Reply keyboard has clean base 5 rows with NO downloader or music buttons
+    const userKb = buildMainReplyKeyboard(false, false);
+    assert.deepEqual(
+      userKb.keyboard.slice(0, 5).map((r) => r.map((b) => b.text)),
+      [
+        ["🎬 Katalog", "🔎 Qidiriş"],
+        ["❤️ Sevimlilar", "📜 Köriş tarixi"],
+        ["👑 Premium", "👤 Profil va Aloqa"],
+        ["🤖 AI Yordamçi", "📊 Statistika"],
+        ["♟ Öyinlar va Çat", "🤖 Şaxsiy bot oçiş"],
+      ]
+    );
+    const flatLabels = userKb.keyboard.flat().map((b) => b.text);
+    assert.equal(flatLabels.some((t) => /Yuklab oliş|Qöşiq topiş/i.test(t)), false);
+
+    // 3. Kino topiş remains inside 🎬 Katalog as an info feature ("fişka") + inline trigger
+    const catPayload = buildCatalogCategoriesPayload();
+    assert.match(catPayload.text, /Fişka:/i);
+    assert.ok(catPayload.inline_keyboard.flat().some((b) => b.callback_data === "media:find"));
+
+    // 4. telegram.ts handles forwarded Telegram stories explicitly & has no downloader/music flows
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("if (update.message.story)"));
+    assert.ok(tgSrc.includes("identifyMediaWithGemini"));
+    assert.ok(tgSrc.includes("extractVideoKeyframesAndAudio"));
+    assert.equal(tgSrc.includes("downloadVideoFromUrl"), false);
+    assert.equal(tgSrc.includes("searchAndDownloadAudio"), false);
+    assert.equal(tgSrc.includes("dl_mp3:"), false);
+    assert.equal(tgSrc.includes("dl_music:"), false);
   });
 });

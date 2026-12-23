@@ -72,9 +72,11 @@ import {
   rollbackConfigSnapshot,
   saveConfigSnapshot,
   setAiKillSwitch,
+  getDb,
   setImportChannelApproval,
   setPersonalBotActive,
   setSozlashSessionActive,
+  smartUpsertMovieOrPart,
   toggleGroupGate,
   toggleUserBlock,
   trackAdClick,
@@ -87,9 +89,36 @@ import {
   upsertAd,
   upsertCustomButton,
 } from "./server/database.ts";
+import {
+  CHAT_RETENTION_MS,
+  CHAT_UPLOADS_DIR,
+  CHAT_UPLOAD_MAX_BYTES,
+  MOVIE_UPLOADS_DIR,
+  MOVIE_UPLOAD_MAX_BYTES,
+  canSendArenaInvite,
+  ensureArenaSchema,
+  ensureArenaUploadDirs,
+  getArenaGameByCode,
+  insertArenaChatMessage,
+  isValidArenaRoomId,
+  listArenaChatMessages,
+  listArenaDmConversations,
+  listArenaLeaderboard,
+  listArenaMembers,
+  listOpenArenaGames,
+  recordArenaInvite,
+  userCanAccessArenaRoom,
+} from "./server/arenaDb.ts";
+import {
+  attachArenaWebSocket,
+  broadcastNewChatMessage,
+  getOnlineArenaUserIds,
+  serializeGameForClient,
+} from "./server/arenaWs.ts";
 import { PUBLIC_BOT_COMMANDS } from "./src/data/commandsRegistry.ts";
 import {
   auditCatalogWithAi,
+  buildLiveTashkentClockContext,
   diagnoseBotErrorWithAi,
   runUnifiedAiTurn,
   suggestMovieTitleAndMeta,
@@ -106,9 +135,12 @@ import {
   getTelegramStatus,
   handleTelegramUpdate,
   initTelegramBotOnBoot,
+  isPrivateDevPreviewUrl,
   notifyFounderCriticalAlert,
   notifyWebPaymentReviewers,
   removeTelegramWebhook,
+  resolvePublicAppUrl,
+  sendArenaInviteTelegramNotification,
   sendDailyReportToFounder,
   setupTelegramWebhook,
   startAutoChannelImportScan,
@@ -901,12 +933,20 @@ async function startServer() {
               : null,
           };
         });
-      const hasVideo = Boolean(m.telegramFileId || m.videoUrl);
+      const firstPlayableEp = eps.find((e) => e.hasVideo) || null;
+      const hasDirectVideo = Boolean(m.telegramFileId || m.videoUrl);
+      const hasVideo = hasDirectVideo || Boolean(firstPlayableEp);
       // Always serve via /api/hidden/poster/:id so items use bot proxy/fallback reliably with download support
       const posterFile = safeFileName(`${m.title}_${m.code}`, "jpg");
       const movieFile = safeFileName(`${m.title}_${m.code}`, "mp4");
       const posterUrl = `/api/hidden/poster/${encodeURIComponent(m.id)}`;
       const posterDownloadUrl = `/api/hidden/poster/${encodeURIComponent(m.id)}?download=1&filename=${encodeURIComponent(posterFile)}`;
+      const videoStreamUrl = hasDirectVideo
+        ? `/api/hidden/stream/movie/${encodeURIComponent(m.id)}`
+        : firstPlayableEp?.videoStreamUrl || null;
+      const videoDownloadUrl = hasDirectVideo
+        ? `/api/hidden/stream/movie/${encodeURIComponent(m.id)}?download=1&filename=${encodeURIComponent(movieFile)}`
+        : firstPlayableEp?.videoDownloadUrl || null;
       return {
         id: m.id,
         code: m.code,
@@ -918,10 +958,8 @@ async function startServer() {
         year: m.year,
         quality: m.quality,
         hasVideo,
-        videoStreamUrl: hasVideo ? `/api/hidden/stream/movie/${encodeURIComponent(m.id)}` : null,
-        videoDownloadUrl: hasVideo
-          ? `/api/hidden/stream/movie/${encodeURIComponent(m.id)}?download=1&filename=${encodeURIComponent(movieFile)}`
-          : null,
+        videoStreamUrl,
+        videoDownloadUrl,
         episodesCount: eps.length,
         episodes: eps,
         watchDirectUrl: botUsername ? `https://t.me/${botUsername}?start=hw_${encodeURIComponent(m.code)}` : null,
@@ -954,13 +992,20 @@ async function startServer() {
 
   // Helper: resolve Telegram file_id via Bot API without exposing bot token to client
   const tgFilePathCache = new Map<string, { url: string; expiresAt: number }>();
-  async function resolveTelegramFileUrl(fileId: string): Promise<
+  async function resolveTelegramFileUrl(
+    fileId: string,
+    forceRefresh = false
+  ): Promise<
     | { ok: true; url: string }
     | { ok: false; status: number; reason: "no_token" | "too_large" | "not_found"; message: string }
   > {
-    const cached = tgFilePathCache.get(fileId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return { ok: true, url: cached.url };
+    if (!forceRefresh) {
+      const cached = tgFilePathCache.get(fileId);
+      if (cached && cached.expiresAt > Date.now()) {
+        return { ok: true, url: cached.url };
+      }
+    } else {
+      tgFilePathCache.delete(fileId);
     }
     const candidateTokens: string[] = [];
     const mainToken = getBotToken();
@@ -1067,7 +1112,18 @@ async function startServer() {
       if (!isDownload && typeof req.headers.range === "string" && req.headers.range.trim()) {
         headers.Range = req.headers.range;
       }
-      const upstream = await fetch(targetUrl, { headers });
+      let upstream = await fetch(targetUrl, { headers });
+      if (
+        opts.fileId &&
+        !upstream.ok &&
+        (upstream.status === 404 || upstream.status === 403 || upstream.status === 410)
+      ) {
+        const refreshed = await resolveTelegramFileUrl(opts.fileId, true);
+        if (refreshed.ok) {
+          targetUrl = refreshed.url;
+          upstream = await fetch(targetUrl, { headers });
+        }
+      }
       if (!upstream.ok && upstream.status !== 206) {
         if (opts.silentOnError) return false;
         res.status(upstream.status === 404 ? 404 : 502).json({
@@ -1100,21 +1156,31 @@ async function startServer() {
         return true;
       }
       const reader = upstream.body.getReader();
-      req.on("close", () => {
-        void reader.cancel().catch(() => undefined);
+      let clientClosed = false;
+      res.on("close", () => {
+        if (!res.writableEnded) {
+          clientClosed = true;
+          void reader.cancel().catch(() => undefined);
+        }
       });
-      while (true) {
+      while (!clientClosed) {
         const { done, value } = await reader.read();
-        if (done) break;
-        res.write(Buffer.from(value));
+        if (done || clientClosed) break;
+        const okToContinue = res.write(Buffer.from(value));
+        if (!okToContinue && !clientClosed && !res.writableEnded) {
+          await new Promise<void>((resolve) => {
+            res.once("drain", resolve);
+            res.once("close", resolve);
+          });
+        }
       }
-      res.end();
+      if (!res.writableEnded) res.end();
       return true;
     } catch {
       if (opts.silentOnError && !res.headersSent) return false;
       if (!res.headersSent) {
         res.status(502).json({ ok: false, reason: "not_found", message: "Oqim uzildi." });
-      } else {
+      } else if (!res.writableEnded) {
         res.end();
       }
       return false;
@@ -1184,6 +1250,34 @@ async function startServer() {
       });
       if (ok || res.headersSent) return;
     }
+    if (movie.posterUrl && movie.posterUrl.startsWith("/assets/")) {
+      const publicRoot = path.resolve(process.cwd(), "public");
+      const localPath = path.resolve(publicRoot, movie.posterUrl.replace(/^\/+/, ""));
+      if (localPath.startsWith(publicRoot + path.sep) && fs.existsSync(localPath)) {
+        if (req.query.download === "1" || req.query.download === "true") {
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="${sanitizeDownloadFilename(req.query.filename, defaultPosterName)}"`
+          );
+        }
+        res.sendFile(localPath);
+        return;
+      }
+    }
+    if (movie.posterUrl && movie.posterUrl.startsWith("/api/media/local/")) {
+      const posterFile = path.basename(movie.posterUrl);
+      const localPath = path.resolve(MOVIE_UPLOADS_DIR, posterFile);
+      if (localPath.startsWith(MOVIE_UPLOADS_DIR + path.sep) && fs.existsSync(localPath)) {
+        if (req.query.download === "1" || req.query.download === "true") {
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="${sanitizeDownloadFilename(req.query.filename, defaultPosterName)}"`
+          );
+        }
+        res.sendFile(localPath);
+        return;
+      }
+    }
     if (req.query.download === "1" || req.query.download === "true") {
       res.setHeader("Content-Disposition", `attachment; filename="${sanitizeDownloadFilename(req.query.filename, `${movie.code || "poster"}.svg`)}"`);
     }
@@ -1195,6 +1289,17 @@ async function startServer() {
     if (!movie) {
       res.status(404).json({ ok: false, reason: "not_found", message: "Kontent topilmadi." });
       return;
+    }
+    if (movie.videoUrl && movie.videoUrl.startsWith("/api/media/local/movies/")) {
+      const ok = streamLocalMediaFile(
+        req,
+        res,
+        MOVIE_UPLOADS_DIR,
+        path.basename(movie.videoUrl),
+        "video/mp4",
+        `${movie.code || "video"}.mp4`
+      );
+      if (ok) return;
     }
     await proxyTelegramMedia(req, res, {
       fileId: movie.telegramFileId,
@@ -1219,6 +1324,379 @@ async function startServer() {
       }
     }
     res.status(404).json({ ok: false, reason: "not_found", message: "Qism topilmadi." });
+  });
+
+  // Helper: Range-capable local file streaming (for uploaded 20MB videos & 5MB chat images)
+  function streamLocalMediaFile(
+    req: express.Request,
+    res: express.Response,
+    baseDir: string,
+    rawFilename: string,
+    defaultMime: string,
+    allowDownloadName?: string
+  ): boolean {
+    const safeName = path.basename(rawFilename);
+    const fullPath = path.resolve(baseDir, safeName);
+    if (!fullPath.startsWith(baseDir + path.sep) || !fs.existsSync(fullPath)) {
+      return false;
+    }
+    const stat = fs.statSync(fullPath);
+    if (!stat.isFile()) return false;
+    const ext = path.extname(safeName).toLowerCase();
+    const mimeMap: Record<string, string> = {
+      ".mp4": "video/mp4",
+      ".webm": "video/webm",
+      ".mov": "video/quicktime",
+      ".m4v": "video/mp4",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".png": "image/png",
+      ".webp": "image/webp",
+      ".gif": "image/gif",
+    };
+    const contentType = mimeMap[ext] || defaultMime;
+    const isDownload = req.query.download === "1" || req.query.download === "true";
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Cache-Control", "private, max-age=600");
+    if (isDownload) {
+      const dlName = sanitizeDownloadFilename(
+        req.query.filename,
+        allowDownloadName || safeName
+      );
+      res.setHeader("Content-Disposition", `attachment; filename="${dlName}"`);
+    }
+
+    const range = !isDownload ? req.headers.range : undefined;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (match) {
+        const start = match[1] ? parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(parseInt(match[2], 10), stat.size - 1) : stat.size - 1;
+        if (start >= 0 && start <= end && start < stat.size) {
+          res.status(206);
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${stat.size}`);
+          res.setHeader("Content-Length", end - start + 1);
+          const stream = fs.createReadStream(fullPath, { start, end });
+          res.on("close", () => stream.destroy());
+          stream.pipe(res);
+          return true;
+        }
+      }
+    }
+
+    res.status(200);
+    res.setHeader("Content-Length", stat.size);
+    const stream = fs.createReadStream(fullPath);
+    res.on("close", () => stream.destroy());
+    stream.pipe(res);
+    return true;
+  }
+
+  app.get("/api/media/local/:kind/:filename", (req, res) => {
+    const kind = req.params.kind;
+    if (kind === "movies") {
+      const ok = streamLocalMediaFile(
+        req,
+        res,
+        MOVIE_UPLOADS_DIR,
+        req.params.filename,
+        "video/mp4"
+      );
+      if (!ok) res.status(404).end();
+      return;
+    }
+    if (kind === "chat") {
+      const ok = streamLocalMediaFile(
+        req,
+        res,
+        CHAT_UPLOADS_DIR,
+        req.params.filename,
+        "image/jpeg"
+      );
+      if (!ok) res.status(404).end();
+      return;
+    }
+    res.status(404).end();
+  });
+
+  // Override local-path streaming cleanly inside /api/hidden/stream/movie/:movieId via helper route
+  app.post(
+    "/api/hidden/upload-video",
+    express.raw({ type: ["video/*", "application/octet-stream"], limit: "21mb" }),
+    (req, res) => {
+      ensureArenaUploadDirs();
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        res.status(400).json({ ok: false, error: "Video fayli bo‘sh." });
+        return;
+      }
+      if (body.length > MOVIE_UPLOAD_MAX_BYTES) {
+        res.status(413).json({
+          ok: false,
+          error: "Maksimal video hajmi 20 MB. Kichikroq fayl tanlang.",
+        });
+        return;
+      }
+      const rawName = String(req.headers["x-filename"] || "video.mp4");
+      const extMatch = path.extname(rawName).toLowerCase();
+      const safeExt = [".mp4", ".webm", ".mov", ".m4v"].includes(extMatch) ? extMatch : ".mp4";
+      const fileName = `hv_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${safeExt}`;
+      fs.writeFileSync(path.join(MOVIE_UPLOADS_DIR, fileName), body);
+      res.json({
+        ok: true,
+        url: `/api/media/local/movies/${fileName}`,
+        sizeBytes: body.length,
+        maxBytes: MOVIE_UPLOAD_MAX_BYTES,
+      });
+    }
+  );
+
+  app.post(
+    "/api/hidden/upload-poster",
+    express.raw({ type: ["image/*"], limit: "6mb" }),
+    (req, res) => {
+      ensureArenaUploadDirs();
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        res.status(400).json({ ok: false, error: "Rasm fayli bo‘sh." });
+        return;
+      }
+      if (body.length > CHAT_UPLOAD_MAX_BYTES) {
+        res.status(413).json({ ok: false, error: "Rasm hajmi 5 MB dan oshmasligi kerak." });
+        return;
+      }
+      const rawType = String(req.headers["content-type"] || "image/jpeg").toLowerCase();
+      const ext = rawType.includes("png") ? ".png" : rawType.includes("webp") ? ".webp" : rawType.includes("gif") ? ".gif" : ".jpg";
+      const fileName = `hp_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`;
+      fs.writeFileSync(path.join(MOVIE_UPLOADS_DIR, fileName), body);
+      res.json({
+        ok: true,
+        url: `/api/media/local/movies/${fileName}`,
+        sizeBytes: body.length,
+      });
+    }
+  );
+
+  app.post("/api/hidden/create-item", (req, res) => {
+    const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+    const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
+    const categoryId = typeof req.body?.categoryId === "string" ? req.body.categoryId.trim() : "";
+    const videoUrl = typeof req.body?.videoUrl === "string" ? req.body.videoUrl.trim() : "";
+    const posterUrl = typeof req.body?.posterUrl === "string" ? req.body.posterUrl.trim() : "";
+    const rawUid = Number(req.body?.userId || 0);
+    if (!title) {
+      res.status(400).json({ ok: false, error: "Kino nomini kiriting." });
+      return;
+    }
+    if (!videoUrl || (!videoUrl.startsWith("/api/media/local/movies/") && !/^https?:\/\//i.test(videoUrl))) {
+      res.status(400).json({ ok: false, error: "Avval video faylini (20 MB gacha) yuklang." });
+      return;
+    }
+    const hiddenCats = getHiddenCategories();
+    const targetCat = hiddenCats.find((c) => c.id === categoryId) || hiddenCats[0];
+    if (!targetCat) {
+      res.status(400).json({
+        ok: false,
+        error: "Avval botning Admin panelida kamida bitta yashirin kategoriya yarating.",
+      });
+      return;
+    }
+    const saved = smartUpsertMovieOrPart({
+      rawTitleOrCaption: description ? `${title}\n${description}` : title,
+      categoryId: targetCat.id,
+      forceCategoryId: targetCat.id,
+      isHiddenSection: true,
+      description: description || undefined,
+      addedById: rawUid > 0 ? rawUid : undefined,
+    });
+    const db = getDb();
+    db.prepare(
+      `UPDATE movies SET video_url = ?, poster_url = COALESCE(NULLIF(?, ''), poster_url) WHERE id = ?`
+    ).run(videoUrl, posterUrl, saved.movie.id);
+    if (saved.episode?.id) {
+      db.prepare(`UPDATE episodes SET video_url = ? WHERE id = ?`).run(
+        videoUrl,
+        saved.episode.id
+      );
+    }
+    res.json({
+      ok: true,
+      movie: {
+        ...saved.movie,
+        videoUrl,
+        posterUrl: posterUrl || saved.movie.posterUrl,
+      },
+      episode: saved.episode,
+    });
+  });
+
+  // ===== Arena (Online Chess, Checkers, 48h Public/DM Chat, Members & Invites) =====
+  app.get("/api/arena/chat/messages", (req, res) => {
+    ensureArenaSchema();
+    const roomId = typeof req.query.roomId === "string" ? req.query.roomId : "public";
+    const uid = Number(req.query.uid || 0);
+    if (!isValidArenaRoomId(roomId)) {
+      res.status(400).json({ ok: false, error: "Noto‘ğri xona ID." });
+      return;
+    }
+    if (roomId.startsWith("dm:") && !userCanAccessArenaRoom(roomId, uid)) {
+      res.status(403).json({ ok: false, error: "Bu şaxsiy çatga kiriş ruxsati yöq." });
+      return;
+    }
+    const messages = listArenaChatMessages(roomId, 150);
+    res.json({ ok: true, roomId, retentionMs: CHAT_RETENTION_MS, messages });
+  });
+
+  app.get("/api/arena/chat/conversations", (req, res) => {
+    ensureArenaSchema();
+    const uid = Number(req.query.uid || 0);
+    if (!Number.isInteger(uid) || uid <= 0) {
+      res.json({ ok: true, conversations: [] });
+      return;
+    }
+    res.json({ ok: true, conversations: listArenaDmConversations(uid) });
+  });
+
+  app.post(
+    "/api/arena/chat/upload-image",
+    express.raw({ type: ["image/*"], limit: "6mb" }),
+    (req, res) => {
+      ensureArenaSchema();
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        res.status(400).json({ ok: false, error: "Rasm fayli bo‘sh." });
+        return;
+      }
+      if (body.length > CHAT_UPLOAD_MAX_BYTES) {
+        res.status(413).json({ ok: false, error: "Rasm hajmi 5 MB dan oshmasligi kerak." });
+        return;
+      }
+      const roomId = String(req.headers["x-room-id"] || "public");
+      const senderId = Number(req.headers["x-user-id"] || 0);
+      const senderName = decodeURIComponent(String(req.headers["x-user-name"] || "A’zo")).slice(0, 60);
+      const senderUsername = req.headers["x-user-username"]
+        ? decodeURIComponent(String(req.headers["x-user-username"]))
+        : null;
+      const caption = req.headers["x-caption"]
+        ? decodeURIComponent(String(req.headers["x-caption"])).slice(0, 500)
+        : "";
+
+      if (!Number.isInteger(senderId) || senderId <= 0) {
+        res.status(400).json({ ok: false, error: "Foydalanuvçi ID kerak." });
+        return;
+      }
+      if (!isValidArenaRoomId(roomId) || !userCanAccessArenaRoom(roomId, senderId)) {
+        res.status(403).json({ ok: false, error: "Bu çatga rasm yuborib bölmaydi." });
+        return;
+      }
+      const ct = String(req.headers["content-type"] || "image/jpeg").toLowerCase();
+      const ext = ct.includes("png") ? ".png" : ct.includes("webp") ? ".webp" : ct.includes("gif") ? ".gif" : ".jpg";
+      const diskName = `chat_${Date.now()}_${crypto.randomBytes(5).toString("hex")}${ext}`;
+      fs.writeFileSync(path.join(CHAT_UPLOADS_DIR, diskName), body);
+
+      const saved = insertArenaChatMessage({
+        roomId,
+        senderId,
+        senderName,
+        senderUsername,
+        msgType: "image",
+        textContent: caption,
+        imageUrl: `/api/media/local/chat/${diskName}`,
+        imageDiskName: diskName,
+      });
+      broadcastNewChatMessage(saved);
+      res.json({ ok: true, message: saved });
+    }
+  );
+
+  app.get("/api/arena/members", (req, res) => {
+    ensureArenaSchema();
+    const search = typeof req.query.search === "string" ? req.query.search : "";
+    const onlineIds = getOnlineArenaUserIds();
+    const members = listArenaMembers(onlineIds, search, 200);
+    res.json({
+      ok: true,
+      onlineCount: onlineIds.size,
+      totalCount: members.length,
+      members,
+    });
+  });
+
+  app.get("/api/arena/games", (req, res) => {
+    ensureArenaSchema();
+    const gt = req.query.gameType === "checkers" ? "checkers" : req.query.gameType === "chess" ? "chess" : undefined;
+    res.json({
+      ok: true,
+      games: listOpenArenaGames(gt).map(serializeGameForClient),
+    });
+  });
+
+  app.get("/api/arena/games/:roomCode", (req, res) => {
+    ensureArenaSchema();
+    const game = getArenaGameByCode(req.params.roomCode);
+    if (!game) {
+      res.status(404).json({ ok: false, error: "Xona topilmadi." });
+      return;
+    }
+    res.json({ ok: true, game: serializeGameForClient(game) });
+  });
+
+  app.get("/api/arena/leaderboard", (req, res) => {
+    ensureArenaSchema();
+    const gameType = req.query.gameType === "checkers" ? "checkers" : "chess";
+    res.json({ ok: true, gameType, leaders: listArenaLeaderboard(gameType, 20) });
+  });
+
+  app.post("/api/arena/invite", async (req, res) => {
+    ensureArenaSchema();
+    const senderId = Number(req.body?.senderId || 0);
+    const targetId = Number(req.body?.targetId || 0);
+    const senderName = typeof req.body?.senderName === "string" ? req.body.senderName.trim().slice(0, 60) : "CINEROVA a’zosi";
+    const senderUsername = typeof req.body?.senderUsername === "string" ? req.body.senderUsername.trim() : null;
+    const rawType = String(req.body?.inviteType || "public_chat");
+    const inviteType: "public_chat" | "dm" | "chess" | "checkers" =
+      rawType === "dm" || rawType === "chess" || rawType === "checkers" ? rawType : "public_chat";
+    const roomCode = typeof req.body?.roomCode === "string" ? req.body.roomCode.trim().toUpperCase().slice(0, 12) : null;
+
+    if (!Number.isInteger(senderId) || senderId <= 0 || !Number.isInteger(targetId) || targetId <= 0) {
+      res.status(400).json({ ok: false, error: "Yuboruvchi yoki qabul qiluvchi ID noto‘ğri." });
+      return;
+    }
+    if (senderId === targetId) {
+      res.status(400).json({ ok: false, error: "Özingizga taklif yuborib bölmaydi." });
+      return;
+    }
+    if (!canSendArenaInvite(senderId, targetId)) {
+      res.status(429).json({
+        ok: false,
+        error: "Taklifni har 15 soniyada bir marta yuboriş mumkin.",
+      });
+      return;
+    }
+    const notify = await sendArenaInviteTelegramNotification({
+      targetUserId: targetId,
+      senderId,
+      senderName,
+      senderUsername,
+      inviteType,
+      roomCode,
+    });
+    recordArenaInvite({
+      senderId,
+      targetId,
+      inviteType,
+      roomCode,
+      deliveredViaBot: notify.delivered,
+    });
+    res.json({
+      ok: true,
+      deliveredViaBot: notify.delivered,
+      message: notify.delivered
+        ? "Taklif bot orqali yuborildi!"
+        : "Taklif saqlandi (bot xabari yetkazilmadi: foydalanuvchi botni bloklagan yoki token ulanmagan).",
+    });
   });
 
   // Safe general Q&A chat inside /maxfiy web catalog (strictly refuses explicit/XXX & person identification)
@@ -1276,6 +1754,7 @@ async function startServer() {
             model: modelName,
             contents: [
               "Sen CINEROVA yordamchisisiz. Har qanday oddiy savolga qisqa, aniq va Yangi tahrirdagi o‘zbek tilida (Ö, Ğ, Ş, Ç, ’) javob ber.",
+              buildLiveTashkentClockContext(),
               "MUHIM CHEKLOV: Pornografik/XXX/18+ kontent, kattalar saytlari havolalari, yoki surat/videodan shaxsni (jumladan pornografik aktyorlarni) aniqlash bo‘yicha so‘rovlarni qat’iyan va muloyimlik bilan rad et.",
               `Mavjud maxfiy katalog:\n${catalogSummary || "Bo‘sh"}`,
               `Foydalanuvchi savoli: ${message}`,
@@ -2390,10 +2869,14 @@ async function startServer() {
       process.env.APP_URL ||
       (forwardedHost ? `${forwardedProto}://${forwardedHost}` : "");
     const status = await getTelegramStatus(inferredUrl);
+    const resolvedBaseUrl = resolvePublicAppUrl();
+    const isPrivateDevPreview = isPrivateDevPreviewUrl(resolvedBaseUrl);
     if (actor.role !== "founder") {
       const founderId = getFounderEnvId();
       res.json({
         ...status,
+        resolvedMaxfiyBaseUrl: resolvedBaseUrl,
+        isPrivateDevPreview,
         founderEnvId: null,
         adminTelegramUserIds: founderId
           ? status.adminTelegramUserIds.filter((id) => id !== founderId)
@@ -2401,7 +2884,11 @@ async function startServer() {
       });
       return;
     }
-    res.json(status);
+    res.json({
+      ...status,
+      resolvedMaxfiyBaseUrl: resolvedBaseUrl,
+      isPrivateDevPreview,
+    });
   });
 
   app.post("/api/telegram/polling", async (req, res) => {
@@ -2670,6 +3157,7 @@ async function startServer() {
         "Faqat katalogda mavjud filmlar asosida tabiiy YANGI TAHRIRDAGI ÖZBEK LOTIN ALIFBOSIDA javob bering: Ş/ş, Ç/ç, Ö/ö, Ğ/ğ va tutuq belgisi ’ (masalan: öçiriş, qöşiş, bölim, ma’lumot). Eski 'sh', 'ch', 'o‘', 'g‘' yozmayın.",
         `Premium tarif: ${vipPriceLabel}.`,
         "Film asl nomlarini va bot nomini özgartirmang; mos filmlarning aniq kodlarini `recommendedCodes` röyxatiga qöşing.",
+        buildLiveTashkentClockContext(),
       ].join("\n");
 
       const prompt = `Katalog:\n${catalogText}\n\nFoydalanuvchi xabari: ${cleanQuery}`;
@@ -2753,6 +3241,7 @@ async function startServer() {
       } catch {}
     });
   });
+  attachArenaWebSocket(server);
   server.on("error", (err) => {
     const msg = `[${new Date().toISOString()}] server.on('error'): ${err.stack || err.message}\n`;
     console.error(msg.trim());

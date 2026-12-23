@@ -10,6 +10,7 @@ import { BroadcastPanel } from "./components/BroadcastPanel";
 import { CatalogPanel } from "./components/CatalogPanel";
 import { ChannelsPanel } from "./components/ChannelsPanel";
 import { CommandsPanel } from "./components/CommandsPanel";
+import { ArenaMiniApp } from "./components/ArenaMiniApp";
 import { HiddenCatalogMiniApp } from "./components/HiddenCatalogMiniApp";
 import { KinoSidebar } from "./components/KinoSidebar";
 import { LiveBotSimulator } from "./components/LiveBotSimulator";
@@ -143,6 +144,9 @@ export default function App() {
     }
     if (cleanPath === "/maxfiy") {
       return <HiddenCatalogMiniApp />;
+    }
+    if (cleanPath === "/arena" || cleanPath === "/oyin" || cleanPath === "/chat") {
+      return <ArenaMiniApp />;
     }
   }
 

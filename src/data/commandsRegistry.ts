@@ -98,6 +98,24 @@ export const PUBLIC_BOT_COMMANDS: PublicBotCommand[] = [
     access: "Barcha foydalanuvçilar",
   },
   {
+    command: "/oyin",
+    category: "Asosiy",
+    purpose: "Onlayn Şaxmat va Şaşka öyinlari hamda döstlar/tasodifiy raqib bilan bellashuv",
+    access: "Barcha foydalanuvçilar",
+  },
+  {
+    command: "/chat",
+    category: "Asosiy",
+    purpose: "Ommaviy va şaxsiy (liçka) çat: stiker, rasm, a’zolar röyxati va takliflar (48 soatda tozalanadi)",
+    access: "Barcha foydalanuvçilar",
+  },
+  {
+    command: "/top",
+    category: "Asosiy",
+    purpose: "Rasm/skrinşot yoki video parça orqali aniq kino yoki serial nomini topiş",
+    access: "Barcha foydalanuvçilar",
+  },
+  {
     command: "/help",
     category: "Yordam",
     purpose: "Botdan foydalaniş böyiça qisqa yörignoma va aloqa",

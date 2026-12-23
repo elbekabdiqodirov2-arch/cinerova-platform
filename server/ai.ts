@@ -496,6 +496,75 @@ export async function classifyAndNormalizeUploadedMedia(params: {
 const NEW_UZBEK_ORTHOGRAPHY_RULE =
   "YOZUV STANDARTI: Barcha javoblar, xabarlar, sarlavhalar va tugma matnlarini QAT’IY ravishda YANGI TAHRIRDAGI ÖZBEK LOTIN ALIFBOSIDA yozing: «sh» örniga «ş/Ş», «ch» örniga «ç/Ç», «o‘» örniga «ö/Ö», «g‘» örniga «ğ/Ğ» harflarini işlating; tutuq belgisi «’» (masalan: ma’lumot, e’lon, qat’iy, mas’ul) saqlansin.";
 
+const UZ_MONTHS_NEW = [
+  "yanvar",
+  "fevral",
+  "mart",
+  "aprel",
+  "may",
+  "iyun",
+  "iyul",
+  "avgust",
+  "sentyabr",
+  "oktyabr",
+  "noyabr",
+  "dekabr",
+];
+const UZ_WEEKDAYS_NEW = [
+  "yakşanba",
+  "duşanba",
+  "seşanba",
+  "çorşanba",
+  "payşanba",
+  "juma",
+  "şanba",
+];
+
+export function getLiveTashkentClock(nowMs: number = Date.now()): {
+  year: number;
+  monthIndex: number;
+  monthName: string;
+  day: number;
+  weekdayName: string;
+  hourStr: string;
+  minuteStr: string;
+  daysToNewYear: number;
+  hoursToNewYear: number;
+  dateLabelUz: string;
+  timeLabelUz: string;
+} {
+  const shifted = new Date(nowMs + 5 * 3600_000);
+  const year = shifted.getUTCFullYear();
+  const monthIndex = shifted.getUTCMonth();
+  const day = shifted.getUTCDate();
+  const weekdayName = UZ_WEEKDAYS_NEW[shifted.getUTCDay()] || "duşanba";
+  const monthName = UZ_MONTHS_NEW[monthIndex] || "yanvar";
+  const hourStr = String(shifted.getUTCHours()).padStart(2, "0");
+  const minuteStr = String(shifted.getUTCMinutes()).padStart(2, "0");
+  const nextNewYearMs = Date.UTC(year + 1, 0, 1, 0, 0, 0);
+  const diffMs = Math.max(0, nextNewYearMs - shifted.getTime());
+  const daysToNewYear = Math.floor(diffMs / 86_400_000);
+  const hoursToNewYear = Math.floor((diffMs % 86_400_000) / 3_600_000);
+  return {
+    year,
+    monthIndex,
+    monthName,
+    day,
+    weekdayName,
+    hourStr,
+    minuteStr,
+    daysToNewYear,
+    hoursToNewYear,
+    dateLabelUz: `${year}-yil ${day}-${monthName}, ${weekdayName}`,
+    timeLabelUz: `${hourStr}:${minuteStr}`,
+  };
+}
+
+export function buildLiveTashkentClockContext(nowMs: number = Date.now()): string {
+  const c = getLiveTashkentClock(nowMs);
+  return `HAQIQIY JONLI SANA VA VAQT (Toşkent, UTC+5): ${c.dateLabelUz}, soat ${c.timeLabelUz}. Yangi ${c.year + 1}-yilga qolgan vaqt: ${c.daysToNewYear} kun ${c.hoursToNewYear} soat. Sana, hafta kuni, soat yoki bayramlargacha qolgan kunlar söralsa, FAQAT şu aniq sanaga tayanib javob bering — heç qaçon eski yoki taxminiy sana yozmang.`;
+}
+
 const INTERNAL_TOOL_NAME_REGEX =
   /\b(?:manage_bot_page|manage_bot_behavior|manage_custom_buttons|rebuild_bot_from_zero|manage_vip_plans|manage_categories|manage_founder_locks|manage_personal_bot|delete_movies|update_movie|add_movie|list_movies|organize_series|audit_catalog|search_media_online|send_broadcast|generate_image|resolve_report|approve_payment|reject_payment|grant_premium|revoke_premium|replace_admin|transfer_owner|get_platform_stats|request_settings_update|update_payment_card|resolve_bot_error|check_system_errors|generate_daily_report|manage_channel|manage_bots|create_ad|founder_help|manage_staff|user_catalog_search|open_ai_chat|sozlash_architect_chat|list_movie_requests|list_reports)\b/gi;
 
@@ -1229,6 +1298,7 @@ async function runUserCatalogAssistant(
                 "Siz CINEROVA platformasining ChatGPT darajasidagi mustaqil fikrlovçi, internetdan jonli malumot qidira oladigan aqlli AI yordamçisisiz.",
                 "Foydalanuvçi har qanday mavzuda savol bersa (fan, texnologiya, dasturlaş, kino, serial, anime, drama, tarix, biznes, tarjima, rasm tahlili) — Google Search va öz bilimingizdan foydalanib aniq, jonli, foydali javob bering.",
                 "Heç qaçon «katalogda topilmadi» demang. Agar kino/serial haqida söralgan bölsa, uning turi (kino/serial/multfilm/anime/drama), janri va qisqa malumotini ham aniq tüşuntiring.",
+                buildLiveTashkentClockContext(),
                 NEW_UZBEK_ORTHOGRAPHY_RULE,
               ].join("\n"),
               tools: [{ googleSearch: {} }],
@@ -1261,6 +1331,7 @@ async function runUserCatalogAssistant(
               openChatMode
                 ? "5. HOZIR MAXSUS ERKIN AI REJIMI FAOL: Foydalanuvçi «🤖 AI Yordamçi» orqali siz bilan bevosita savol-javob qilmoqda."
                 : "",
+              buildLiveTashkentClockContext(),
               NEW_UZBEK_ORTHOGRAPHY_RULE,
             ]
               .filter(Boolean)
@@ -1550,6 +1621,7 @@ function buildLivePlatformContextSnippet(
       : [];
 
   return [
+    buildLiveTashkentClockContext(),
     `Bot: ${settings.botName} (${settings.botUsername}), Statistika: ${s.totalUsers} foydalanuvçi, ${s.totalMovies} kino, ${s.totalSeries} serial (${s.totalEpisodes} qism), ${s.pendingPaymentsCount} kutilayotgan tölov.`,
     `Kategoriyalar: ${cats.join(", ")}`,
     `Bot içidagi maxsus sahifalar (${pages.length}): ${pages.length > 0 ? pages.map((p) => `${p.slug}(${p.buttonLabel}, ${p.command}, ${p.menuPlacement})`).join(", ") : "yöq"}`,
@@ -5998,6 +6070,7 @@ async function runSozlashAiArchitectTurn(
               "• Botni 0 dan qayta quriş: rebuild_bot_from_zero",
               "SKRINŞOT / RASM TAHLILI: Agar rasm yuborilgan bölsa, undagi belgilangan elementni diqqat bilan öqib, kerakli amalni bajaring.",
               "JAVOB QOIDASI: Foydalanuvçiga javob matnida heç qaçon Markdown (`**`, `` ` ``, `#`) yoki inglizça texnik funksiya/tool nomlarini (`manage_bot_page`, `manage_bot_behavior`, `rebuild_bot_from_zero` va hokazo) yozmang! Faqat sof özbekça matn va <b>...</b> teglaridan foydalaning.",
+              buildLiveTashkentClockContext(),
               NEW_UZBEK_ORTHOGRAPHY_RULE,
               "",
               "JORIY BOT HOLATI:",
@@ -6182,6 +6255,33 @@ export async function runUnifiedAiTurn(params: {
   const cleanNorm = normalizeUzbekForMatch(cleanMsg);
   const killSwitch = getAiKillSwitch();
   const wantsResume = /(ai.*yoq|ai.*faollashtir|ai.*ishga tushir|\/ai_on)/i.test(cleanNorm);
+
+  // Instant accurate Tashkent date/time/New-Year answers (never hallucinate wrong month/weekday)
+  if (
+    killSwitch.enabled &&
+    !hasImage &&
+    !params.forceSozlashMode &&
+    cleanMsg.length <= 80 &&
+    /^(?:bugun\s+(?:qaysi\s+kun|nima\s+kun|nechanchi(?:\s+sana|\s+kun|\s+oy)?|sana\s+nima|sana\s+nech[a-z]*|sana)|sana\s+nima|hozir\s+soat\s+nech[a-z]*|soat\s+nech[a-z]*|yangi\s+yilga\s+qancha\s+(?:qoldi|kun|vaqt))\??$/i.test(
+      cleanNorm.replace(/[!.,]+$/g, "").trim()
+    )
+  ) {
+    const c = getLiveTashkentClock();
+    const isNewYearQ = /yangi\s+yil/i.test(cleanNorm);
+    const isTimeQ = /soat/i.test(cleanNorm) && !/bugun/i.test(cleanNorm);
+    const dateReply = isNewYearQ
+      ? `🎉 Hozir <b>${c.dateLabelUz}</b>, soat <b>${c.timeLabelUz}</b> (Toşkent).\nYangi <b>${c.year + 1}-yil</b>ga aniq <b>${c.daysToNewYear} kun ${c.hoursToNewYear} soat</b> qoldi.`
+      : isTimeQ
+        ? `🕒 Hozir Toşkent vaqti bilan soat <b>${c.timeLabelUz}</b> (<b>${c.dateLabelUz}</b>).`
+        : `📅 Bugun <b>${c.dateLabelUz}</b>, Toşkent vaqti bilan soat <b>${c.timeLabelUz}</b>.`;
+    return {
+      reply: dateReply,
+      role: ctx.role,
+      recommendedMovies: [],
+      executedTools: [],
+      showExitAiButton: openChatMode,
+    };
+  }
   if (!killSwitch.enabled) {
     if (ctx.role === "founder" && wantsResume) {
       setAiKillSwitch(true, undefined, "Tizim");
@@ -6620,6 +6720,7 @@ export async function runUnifiedAiTurn(params: {
               "   • Agar skrinşotda film kartasi/kodi körsatilib «öçir» deyilgan bölsa — `delete_movies` ni çaqiring!",
               "5. HEÇ QAÇON oddiy mijoz kino qidirişiga tuşib «katalogimizda topilmadi» demang va katalogda yöq kino nomini haqiqiy katalog kino kodi sifatida töqimang.",
               "6. FORMAT VA TOZA TILI: Javoblaringizda heç qaçon Markdown (`**`, `` ` ``, `#`), inglizça funksiya/tool nomlari (`manage_bot_page`, `manage_bot_behavior` va b.) yoki texnik izohlarni yozmang! Faqat sof özbekça gap va kerak bölsa <b>...</b> teglaridan foydalaning.",
+              buildLiveTashkentClockContext(),
               NEW_UZBEK_ORTHOGRAPHY_RULE,
               "",
               "JONLI PLATFORMA HOLATI:",
