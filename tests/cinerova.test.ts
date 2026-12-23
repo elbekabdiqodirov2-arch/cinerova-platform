@@ -96,6 +96,7 @@ import {
   isLockedByFounder,
   isSozlashSessionActive,
   isTrueFounder,
+  normalizeTitleKey,
   normalizeTwoCardBankMethods,
   parseEpisodeHint,
   parseStructuredMovieCaption,
@@ -4889,6 +4890,131 @@ describe("CINEROVA Platform Testlari", () => {
     });
     assert.equal(av1.movie.id, av2.movie.id);
     assert.ok(getEpisodes(av1.movie.id, true).length >= 2);
+  });
+
+  it("55. Skrinşotlardagi barcha ajralgan kinolar/seriallar/multfilmlar (Qasoskorlar 3 | adabiyat jangi, Akvamen 2, Adolat ligasi 2 Zak snayder, Doctor strange/Doktor Strenj, Kino Kalmar o'yini Uzmovie, Venzdey) birlaşadi va kanal forwardlari çatda öçadi", () => {
+    // 1. Noise stripping & colon spacing & pipe/space-after-number franchise parsing
+    assert.equal(stripMovieTitleNoise("Kino Kalmar o'yini Uzmovie"), "Kalmar o‘yini");
+    assert.equal(
+      stripMovieTitleNoise("Yirtqich qushlar:Xarli Kvinning hikoyasi"),
+      "Yirtqich qushlar: Xarli Kvinning hikoyasi"
+    );
+    assert.equal(stripMovieTitleNoise("Doctor strange"), "Doktor Strenj");
+    assert.equal(stripMovieTitleNoise("Venzdey Adamslar oilasi"), "Uenzdey");
+
+    const q3 = extractFranchiseBaseAndPart("Qasoskorlar 3 | adabiyat jangi");
+    assert.equal(q3.baseTitle, "Qasoskorlar");
+    assert.equal(q3.partNumber, 3);
+    assert.equal(q3.hasExplicitTrailingNumber, true);
+
+    const jl2 = extractFranchiseBaseAndPart("Adolat ligasi 2 Zak snayder");
+    assert.equal(jl2.baseTitle, "Adolat ligasi");
+    assert.equal(jl2.partNumber, 2);
+    assert.equal(jl2.hasExplicitTrailingNumber, true);
+
+    const aq2 = extractFranchiseBaseAndPart("Akvamen 2");
+    assert.equal(aq2.baseTitle, "Akvamen");
+    assert.equal(aq2.partNumber, 2);
+    assert.equal(aq2.hasExplicitTrailingNumber, true);
+
+    // 2. Pre-existing split DB rows (exact live catalog scenario!) merge via reorganizeAndCleanCatalog()
+    const db = getDb();
+    const now = Date.now();
+    // Clean any conflicting rows from earlier tests
+    for (const kw of ["%qasoskorlar%", "%akvamen%", "%adolat ligasi%", "%doktor strenj%", "%doctor strange%", "%kalmar%", "%venzdey%", "%uenzdey%", "%vanda vijin%", "%sirli qasr%"]) {
+      const oldRows = db.prepare("SELECT id, code FROM movies WHERE LOWER(title) LIKE ?").all(kw) as Array<{ id: string; code: string }>;
+      for (const r of oldRows) {
+        db.prepare("DELETE FROM episodes WHERE movie_id = ?").run(r.id);
+        db.prepare("DELETE FROM series_seasons WHERE series_id = ?").run(r.id);
+        db.prepare("DELETE FROM movies WHERE id = ?").run(r.id);
+      }
+    }
+
+    const insertRaw = (id: string, code: string, title: string, categoryId: string, vid: string, uniq: string) => {
+      db.prepare(`
+        INSERT INTO movies (id, code, title, category_id, genre, year, duration_min, quality, language, access_tier, is_premiere, is_published, is_hidden_section, video_file_id, file_unique_id, description, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'Drama', 2022, 120, '1080p HD', 'O‘zbekcha', 'free', 0, 1, 0, ?, ?, 'Test desc', ?, ?)
+      `).run(id, code, title, categoryId, vid, uniq, now, now);
+    };
+
+    // Split movies in 'kino'
+    insertRaw("t55-q1", "95501", "Qasoskorlar", "kino", "VID_T55_Q1", "uniq_t55_q1");
+    insertRaw("t55-q3", "95502", "Qasoskorlar 3 | adabiyat jangi", "kino", "VID_T55_Q3", "uniq_t55_q3");
+    insertRaw("t55-aq1", "95503", "Akvamen", "kino", "VID_T55_AQ1", "uniq_t55_aq1");
+    insertRaw("t55-aq2", "95504", "Akvamen 2", "kino", "VID_T55_AQ2", "uniq_t55_aq2");
+    insertRaw("t55-jl1", "95505", "Adolat ligasi", "kino", "VID_T55_JL1", "uniq_t55_jl1");
+    insertRaw("t55-jl2", "95506", "Adolat ligasi 2 Zak snayder", "kino", "VID_T55_JL2", "uniq_t55_jl2");
+    insertRaw("t55-ds1", "95507", "Doctor strange", "kino", "VID_T55_DS1", "uniq_t55_ds1");
+    insertRaw("t55-ds2", "95508", "Doktor Strenj", "kino", "VID_T55_DS1", "uniq_t55_ds1"); // identical duplicate file_unique_id!
+    // Misclassified series sitting in 'kino' with noise
+    insertRaw("t55-kalmar", "95509", "Kino Kalmar o'yini Uzmovie", "kino", "VID_T55_KAL", "uniq_t55_kal");
+    insertRaw("t55-venzdey", "95510", "Venzdey Adamslar oilasi", "kino", "VID_T55_VEN", "uniq_t55_ven");
+    insertRaw("t55-vanda", "95511", "Vanda Vijin", "kino", "VID_T55_VAN", "uniq_t55_van");
+    // Unknown movie split with pipe & space-number subtitle
+    insertRaw("t55-unk1", "95512", "Sirli qasr", "multfilm", "VID_T55_U1", "uniq_t55_u1");
+    insertRaw("t55-unk2", "95513", "Sirli qasr | Qaytish", "multfilm", "VID_T55_U2", "uniq_t55_u2");
+    insertRaw("t55-unk3", "95514", "Sirli qasr 3 Yangi afsona", "kino", "VID_T55_U3", "uniq_t55_u3");
+
+    const stats = reorganizeAndCleanCatalog(db);
+    assert.ok(stats.mergedGroups >= 5);
+    assert.ok(stats.mergedMoviesRemoved >= 5);
+
+    const allAfter = getMovies(true);
+    const byTitle = (t: string) => allAfter.filter((m) => normalizeTitleKey(m.title) === normalizeTitleKey(t));
+
+    // Qasoskorlar: 1 merged movie with 2 episodes (part 1 + Cheksizlik jangi)
+    const qRows = byTitle("Qasoskorlar");
+    assert.equal(qRows.length, 1);
+    const qEps = getEpisodes(qRows[0].id, true);
+    assert.equal(qEps.length, 2);
+    assert.ok(qEps.some((e) => /Cheksizlik jangi/i.test(e.title)));
+
+    // Akvamen: 1 merged movie with 2 episodes
+    const aqRows = byTitle("Akvamen");
+    assert.equal(aqRows.length, 1);
+    assert.equal(getEpisodes(aqRows[0].id, true).length, 2);
+
+    // Adolat ligasi: 1 merged movie with 2 episodes (Zak Snayder)
+    const jlRows = byTitle("Adolat ligasi");
+    assert.equal(jlRows.length, 1);
+    const jlEps = getEpisodes(jlRows[0].id, true);
+    assert.equal(jlEps.length, 2);
+    assert.ok(jlEps.some((e) => /Zak Snayder/i.test(e.title)));
+
+    // Doktor Strenj: 1 deduplicated movie (English & Uzbek unified!)
+    const dsRows = byTitle("Doktor Strenj");
+    assert.equal(dsRows.length, 1);
+
+    // Kalmar o'yini, Uenzdey, Vanda Vijin moved cleanly to 'serial'
+    const kalRows = byTitle("Kalmar o‘yini");
+    assert.equal(kalRows.length, 1);
+    assert.equal(kalRows[0].categoryId, "serial");
+
+    const venRows = byTitle("Uenzdey");
+    assert.equal(venRows.length, 1);
+    assert.equal(venRows[0].categoryId, "serial");
+
+    const vanRows = byTitle("Vanda Vijin");
+    assert.equal(vanRows.length, 1);
+    assert.equal(vanRows[0].categoryId, "serial");
+
+    // Unknown cross-category cartoon franchise merged into ONE multfilm entry with 3 parts!
+    const unkRows = byTitle("Sirli qasr");
+    assert.equal(unkRows.length, 1);
+    assert.equal(unkRows[0].categoryId, "multfilm");
+    assert.equal(getEpisodes(unkRows[0].id, true).length, 3);
+
+    // Old codes still resolve via code_redirects!
+    const resolvedQ3 = getMovieByCode("95502");
+    assert.ok(resolvedQ3);
+    assert.equal(resolvedQ3!.id, qRows[0].id);
+
+    // 3. Boot migration bumped to v6 & forwarded channel video import calls scheduleImportedMediaCleanup
+    const dbSrc = fs.readFileSync(path.join(process.cwd(), "server/database.ts"), "utf8");
+    assert.ok(dbSrc.includes("migration_catalog_clean_group_v6"));
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    const cleanupCalls = tgSrc.match(/scheduleImportedMediaCleanup\(/g) ?? [];
+    assert.ok(cleanupCalls.length >= 11, `Expected >=11 cleanup calls (incl. channel forward imported + duplicate), got ${cleanupCalls.length}`);
   });
 });
 

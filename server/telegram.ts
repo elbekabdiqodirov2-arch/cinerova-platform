@@ -8610,13 +8610,16 @@ export async function handleTelegramUpdate(
         actorName: staffMember?.name || "Importer",
       });
       if (imp.status === "duplicate") {
-        await callTelegramWithToken(token, "sendMessage", {
+        scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
+        const dupNotice = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
           chat_id: chatId,
           text: "⚠️ Bu video fayli katalogda allaqaçon mavjud. Takroriy import rad etildi.",
         });
+        scheduleTelegramAutoDelete(token, chatId, dupNotice?.message_id, 45_000);
         return;
       }
       if (imp.status === "imported" && imp.movie) {
+        scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
         await callTelegramWithToken(token, "sendMessage", {
           chat_id: chatId,
           text: `✅ Kanal videosi avtomatik import qilindi!\nKod: <b>${escapeHtml(imp.movie.code)}</b>\nNomi: <b>${escapeHtml(imp.movie.title)}</b>`,

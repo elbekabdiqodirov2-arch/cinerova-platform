@@ -1718,11 +1718,11 @@ function runMigrations(db: DatabaseSync): void {
   }
 
   // Automatic catalog cleanup, Uzbek title normalization, multi-part franchise grouping, and strict series season/episode placement
-  const cleanGroupV5 = getSettingJson<boolean>(db, "migration_catalog_clean_group_v5", false);
-  if (!cleanGroupV5) {
+  const cleanGroupV6 = getSettingJson<boolean>(db, "migration_catalog_clean_group_v6", false);
+  if (!cleanGroupV6) {
     try {
       reorganizeAndCleanCatalog(db);
-      setSettingJson(db, "migration_catalog_clean_group_v5", true);
+      setSettingJson(db, "migration_catalog_clean_group_v6", true);
     } catch {
       // Never block DB startup on cleanup migration
     }
@@ -7245,6 +7245,52 @@ const KNOWN_TITLE_TYPOS: Record<string, string> = {
   witcher: "Jodugar",
   loki: "Loki",
   merlin: "Merlin",
+  "doctor strange": "Doktor Strenj",
+  "dr strange": "Doktor Strenj",
+  "doktor strenj": "Doktor Strenj",
+  "doktor strendj": "Doktor Strenj",
+  "doktor stranj": "Doktor Strenj",
+  "doktor strenge": "Doktor Strenj",
+  "adolat ligasi": "Adolat ligasi",
+  "justice league": "Adolat ligasi",
+  akvamen: "Akvamen",
+  aquaman: "Akvamen",
+  "qora beva": "Qora beva",
+  "black widow": "Qora beva",
+  "kapitan amerika": "Kapitan Amerika",
+  "captain america": "Kapitan Amerika",
+  "chumoli odam": "Çumoli odam",
+  "ant man": "Çumoli odam",
+  antman: "Çumoli odam",
+  xalk: "Xalk",
+  hulk: "Xalk",
+  venom: "Venom",
+  deadpool: "Dedpul",
+  dedpul: "Dedpul",
+  shazam: "Shazam",
+  "yashil fonus": "Yashil fonus",
+  "green lantern": "Yashil fonus",
+  "mojizakor ayol": "Möjizakor ayol",
+  "wonder woman": "Möjizakor ayol",
+  "yirtqich qushlar": "Yirtqich qushlar",
+  "birds of prey": "Yirtqich qushlar",
+  tor: "Tor",
+  thor: "Tor",
+  abadiylar: "Abadiylar",
+  eternals: "Abadiylar",
+  "afsonaning tugilishi": "Afsonaning tug‘ilishi",
+  "oz joniga qasd qiluvchilar": "O‘z joniga qasd qiluvchilar",
+  "suicide squad": "O‘z joniga qasd qiluvchilar",
+  venzdey: "Uenzdey",
+  "venzdey adamslar oilasi": "Uenzdey",
+  "venzdey addamslar oilasi": "Uenzdey",
+  "uenzdey adamslar oilasi": "Uenzdey",
+  "wednesday addams": "Uenzdey",
+  "vanda vijin": "Vanda Vijin",
+  "vanda vijn": "Vanda Vijin",
+  "vanda va vijin": "Vanda Vijin",
+  wandavision: "Vanda Vijin",
+  "wanda vision": "Vanda Vijin",
 };
 
 export function normalizeTitleKey(raw: string): string {
@@ -9875,7 +9921,19 @@ const KNOWN_SERIES_PREFIX_MAP: Array<{ keys: string[]; canonical: string }> = [
   { keys: ["ertugrul", "tirilish ertugrul"], canonical: "Tirilish: Ertuğrul" },
   { keys: ["kurulus osman", "hukmdor usmon"], canonical: "Hukmdor Usmon" },
   { keys: ["breaking bad", "ogir jinoyatlar", "egrilik sari"], canonical: "Egrilik sari" },
-  { keys: ["wednesday", "uenzdey", "uenzdey wednesday"], canonical: "Uenzdey" },
+  {
+    keys: [
+      "wednesday",
+      "uenzdey",
+      "uenzdey wednesday",
+      "venzdey",
+      "venzdey adamslar oilasi",
+      "venzdey addamslar oilasi",
+      "uenzdey adamslar oilasi",
+      "wednesday addams",
+    ],
+    canonical: "Uenzdey",
+  },
   { keys: ["stranger things", "galati narsalar"], canonical: "G‘alati narsalar" },
   { keys: ["squid game", "kalmar oyini", "kalmarlar oyini"], canonical: "Kalmar o‘yini" },
   { keys: ["money heist", "qogoz bino"], canonical: "Qog‘oz bino" },
@@ -9891,6 +9949,7 @@ const KNOWN_SERIES_PREFIX_MAP: Array<{ keys: string[]; canonical: string }> = [
   { keys: ["merlin"], canonical: "Merlin" },
   { keys: ["loki"], canonical: "Loki" },
   { keys: ["jodugar", "the witcher", "witcher"], canonical: "Jodugar" },
+  { keys: ["vanda vijin", "vanda vijn", "vanda va vijin", "wandavision", "wanda vision"], canonical: "Vanda Vijin" },
 ];
 
 export function isKnownSeriesTitle(title: string): boolean {
@@ -10337,8 +10396,9 @@ export function applyCanonicalUzbekTitle(rawTitle: string): string {
   // Check exact match on known series canonical titles
   const exactSeries = KNOWN_SERIES_PREFIX_MAP.find((e) => e.keys.includes(norm));
   if (exactSeries) return exactSeries.canonical;
-  // Also canonize base title when followed by sequel number (e.g. "Temir Odam 2", "Noto'g'ri burilish 7: Meros")
-  const subNumMatch = cleaned.match(/^(.{3,}?)(\s+\d{1,2}(?:\s*[:–—-]\s*.{2,60})?)$/);
+  // Also canonize base title when followed by sequel number / separator / subtitle
+  // (e.g. "Temir Odam 2", "Noto'g'ri burilish 7: Meros", "Qasoskorlar 3 | adabiyat jangi", "Doctor strange: Multikoinot", "Adolat ligasi 2 Zak snayder")
+  const subNumMatch = cleaned.match(/^(.{3,}?)(\s+\d{1,2}(?:\s*[:|–—-]\s*.{2,60}|\s+[A-Za-z\u0400-\u04FF\u00C0-\u024F].{2,60})?)$/);
   if (subNumMatch?.[1] && subNumMatch?.[2]) {
     const baseNorm = normalizeTitleKey(subNumMatch[1].trim());
     const mappedBase =
@@ -10347,6 +10407,17 @@ export function applyCanonicalUzbekTitle(rawTitle: string): string {
       KNOWN_SERIES_PREFIX_MAP.find((e) => e.keys.includes(baseNorm))?.canonical;
     if (mappedBase) {
       return `${mappedBase}${subNumMatch[2]}`;
+    }
+  }
+  const subSepMatch = cleaned.match(/^([^:|–—-]{3,}?)(\s*[:|–—-]\s*.{2,80})$/);
+  if (subSepMatch?.[1] && subSepMatch?.[2]) {
+    const baseNorm = normalizeTitleKey(subSepMatch[1].trim());
+    const mappedBase =
+      KNOWN_TITLE_TYPOS[baseNorm] ||
+      KNOWN_TITLE_TYPOS[baseNorm.replace(/\s+/g, "")] ||
+      KNOWN_SERIES_PREFIX_MAP.find((e) => e.keys.includes(baseNorm))?.canonical;
+    if (mappedBase) {
+      return `${mappedBase}${subSepMatch[2]}`;
     }
   }
   return cleaned;
@@ -10395,7 +10466,7 @@ const KNOWN_MOVIE_FRANCHISE_PARTS: Array<{
     parts: [
       { partNumber: 1, title: "Qasoskorlar", year: 2012, keywords: ["qasoskorlar 1", "the avengers", "birinchi"] },
       { partNumber: 2, title: "Qasoskorlar: Altronga qarşi", year: 2015, keywords: ["altron", "ultron", "age of ultron"] },
-      { partNumber: 3, title: "Qasoskorlar: Cheksizlik jangi", year: 2018, keywords: ["cheksizlik", "ceksizlik", "infinity"] },
+      { partNumber: 3, title: "Qasoskorlar: Cheksizlik jangi", year: 2018, keywords: ["cheksizlik", "ceksizlik", "abadiyat", "adabiyat", "infinity"] },
       { partNumber: 4, title: "Qasoskorlar: Intiho", year: 2019, keywords: ["intiho", "endgame", "final"] },
     ],
   },
@@ -10497,6 +10568,64 @@ const KNOWN_MOVIE_FRANCHISE_PARTS: Array<{
     parts: [
       { partNumber: 1, title: "Muzyurak", year: 2013, keywords: [] },
       { partNumber: 2, title: "Muzyurak 2", year: 2019, keywords: [] },
+    ],
+  },
+  {
+    baseKey: "adolat ligasi",
+    baseTitle: "Adolat ligasi",
+    parts: [
+      { partNumber: 1, title: "Adolat ligasi", year: 2017, keywords: ["adolat ligasi 1", "justice league 1"] },
+      { partNumber: 2, title: "Adolat ligasi: Zak Snayder versiyasi", year: 2021, keywords: ["zak snayder", "zak snaider", "zack snyder", "snyder cut", "snayder"] },
+    ],
+  },
+  {
+    baseKey: "akvamen",
+    baseTitle: "Akvamen",
+    parts: [
+      { partNumber: 1, title: "Akvamen", year: 2018, keywords: ["akvamen 1", "aquaman 1"] },
+      { partNumber: 2, title: "Akvamen 2: Yöqotilgan qirollik", year: 2023, keywords: ["yoqotilgan qirollik", "lost kingdom", "akvamen 2", "aquaman 2"] },
+    ],
+  },
+  {
+    baseKey: "doktor strenj",
+    baseTitle: "Doktor Strenj",
+    parts: [
+      { partNumber: 1, title: "Doktor Strenj", year: 2016, keywords: ["doktor strenj 1", "doctor strange 1"] },
+      { partNumber: 2, title: "Doktor Strenj 2: Telbalik multikoinotida", year: 2022, keywords: ["telbalik", "multikoinot", "multiverse", "madness", "doktor strenj 2"] },
+    ],
+  },
+  {
+    baseKey: "venom",
+    baseTitle: "Venom",
+    parts: [
+      { partNumber: 1, title: "Venom", year: 2018, keywords: ["venom 1"] },
+      { partNumber: 2, title: "Venom 2: Qirğin bölsin", year: 2021, keywords: ["qirgin", "carnage", "venom 2"] },
+      { partNumber: 3, title: "Venom 3: Sönggi raqs", year: 2024, keywords: ["songgi raqs", "last dance", "venom 3"] },
+    ],
+  },
+  {
+    baseKey: "dedpul",
+    baseTitle: "Dedpul",
+    parts: [
+      { partNumber: 1, title: "Dedpul", year: 2016, keywords: ["dedpul 1", "deadpool 1"] },
+      { partNumber: 2, title: "Dedpul 2", year: 2018, keywords: ["dedpul 2", "deadpool 2"] },
+      { partNumber: 3, title: "Dedpul va Rosomaxa", year: 2024, keywords: ["rosomaxa", "wolverine", "dedpul 3", "deadpool 3"] },
+    ],
+  },
+  {
+    baseKey: "shazam",
+    baseTitle: "Shazam",
+    parts: [
+      { partNumber: 1, title: "Shazam", year: 2019, keywords: ["shazam 1"] },
+      { partNumber: 2, title: "Shazam 2: Xudolar ğazabi", year: 2023, keywords: ["xudolar gazabi", "fury of the gods", "shazam 2"] },
+    ],
+  },
+  {
+    baseKey: "mojizakor ayol",
+    baseTitle: "Möjizakor ayol",
+    parts: [
+      { partNumber: 1, title: "Möjizakor ayol", year: 2017, keywords: ["mojizakor ayol 1", "wonder woman 1"] },
+      { partNumber: 2, title: "Möjizakor ayol 1984", year: 2020, keywords: ["1984", "mojizakor ayol 2", "wonder woman 2"] },
     ],
   },
 ];
@@ -10621,14 +10750,24 @@ export function extractFranchiseBaseAndPart(rawTitle: string): {
           hasExplicitTrailingNumber: true,
         };
       }
-      // Handle "Çumoli odam va ari 2", "Betmen Supermenga qarşi", "Örgimçak odam: Uyga qaytish"
+      // Handle "Çumoli odam va ari 2", "Betmen Supermenga qarşi", "Örgimçak odam: Uyga qaytish", "Qasoskorlar 3 | adabiyat jangi"
       if (cleanedNorm !== fr.baseKey) {
-        const colonSplit = cleaned.match(/^(.{3,}?)\s*[:–—-]\s*(.{2,80})$/);
+        const colonSplit = cleaned.match(/^(.{3,}?)\s*[:|–—-]\s*(.{2,80})$/);
         if (colonSplit?.[2]) {
+          const preNum = colonSplit[1].match(/\s+(\d{1,2})\s*$/)?.[1];
           return {
             baseTitle: fr.baseTitle,
-            partNumber: 2,
+            partNumber: preNum ? Number(preNum) : 2,
             partSubtitle: colonSplit[2].trim(),
+            hasExplicitTrailingNumber: true,
+          };
+        }
+        const numSpaceSub = cleanedNorm.slice(fr.baseKey.length).trim().match(/^(\d{1,2})\s+(.{2,60})$/);
+        if (numSpaceSub?.[1] && numSpaceSub?.[2]) {
+          return {
+            baseTitle: fr.baseTitle,
+            partNumber: Number(numSpaceSub[1]) || 2,
+            partSubtitle: cleaned.slice(fr.baseTitle.length).replace(/^\s*\d{1,2}\s*/, "").trim(),
             hasExplicitTrailingNumber: true,
           };
         }
@@ -10647,8 +10786,8 @@ export function extractFranchiseBaseAndPart(rawTitle: string): {
     }
   }
 
-  // Case 0.5: General "Title: Subtitle" when prefix is clean (2+ words or >= 5 chars)
-  const generalColon = cleaned.match(/^([^:–—-]{4,40})\s*:\s*(.{3,80})$/);
+  // Case 0.5: General "Title: Subtitle" or "Title | Subtitle" when prefix is clean
+  const generalColon = cleaned.match(/^([^:|–—-]{4,40})\s*[:|]\s*(.{3,80})$/);
   if (generalColon?.[1] && generalColon?.[2]) {
     const prefix = generalColon[1].trim();
     const sub = generalColon[2].trim();
@@ -10676,8 +10815,8 @@ export function extractFranchiseBaseAndPart(rawTitle: string): {
     }
   }
 
-  // Case 1: "Noto'g'ri burilish 7: Meros" or "Qasoskorlar 4 - Final"
-  const numWithSub = cleaned.match(/^(.{3,}?)\s+(\d{1,2})\s*[:–—-]\s*(.{2,60})$/);
+  // Case 1: "Noto'g'ri burilish 7: Meros", "Qasoskorlar 4 - Final", or "Qasoskorlar 3 | adabiyat jangi"
+  const numWithSub = cleaned.match(/^(.{3,}?)\s+(\d{1,2})\s*[:|–—-]\s*(.{2,60})$/);
   if (numWithSub?.[1] && numWithSub?.[2]) {
     const num = Number(numWithSub[2]);
     if (num >= 1 && num <= 15) {
@@ -10686,6 +10825,41 @@ export function extractFranchiseBaseAndPart(rawTitle: string): {
         baseTitle: baseClean,
         partNumber: num,
         partSubtitle: numWithSub[3].trim(),
+        hasExplicitTrailingNumber: true,
+      };
+    }
+  }
+
+  // Case 1.2: "Adolat ligasi 2 Zak snayder" — number followed by subtitle with NO punctuation
+  const numSpaceSub = cleaned.match(
+    /^(.{4,}?)\s+(\d{1,2})\s+([A-Za-z\u0400-\u04FF\u00C0-\u024F].{2,60})$/
+  );
+  if (numSpaceSub?.[1] && numSpaceSub?.[2] && numSpaceSub?.[3]) {
+    const baseCandidate = numSpaceSub[1].trim();
+    const num = Number(numSpaceSub[2]);
+    const subCandidate = numSpaceSub[3].trim();
+    const isProtectedBase =
+      /\b(?:formula|area|district|studio|channel|section|agent|apollo|room|block|sector|mavsum|fasl|qism|seriya|yil)\s*$/i.test(
+        baseCandidate
+      );
+    const isUnitOrMetaSub =
+      /^(?:fasl|mavsum|sezon|season|qism|seriya|part|yil|mb|gb|kb|ta|dona|kun|oy|soat|daqiqa)\b/i.test(
+        subCandidate
+      );
+    const baseNorm = normalizeTitleKey(baseCandidate);
+    const isTrivialBase = ["kino", "film", "yangi", "qora", "qizil", "yaxshi", "bir", "ikki", "uch", "songgi", "oxirgi"].includes(baseNorm);
+    if (
+      !isProtectedBase &&
+      !isUnitOrMetaSub &&
+      !isTrivialBase &&
+      num >= 1 &&
+      num <= 15 &&
+      /[a-zA-Z\u0400-\u04FF\u00C0-\u024F]{3,}/.test(baseCandidate)
+    ) {
+      return {
+        baseTitle: applyCanonicalUzbekTitle(baseCandidate),
+        partNumber: num,
+        partSubtitle: subCandidate,
         hasExplicitTrailingNumber: true,
       };
     }
@@ -10755,8 +10929,14 @@ export function stripMovieTitleNoise(rawTitle: string): string {
     .replace(/\s+/g, " ")
     .trim();
 
+  // Detect site watermarks (Uzmovie, Uzmovi, Asilmedia, Kinogo, etc.) so leading bare "Kino " can also be removed cleanly
+  const siteWatermarkRe =
+    /(?:^|[\s\-–—.|,]+)(?:uzmovie|uzmovi|uzmoviy|asilmedia|asilmedya|kinogo|hdrezka|kinopub|kinokrad|lordfilm|zetflix|kinozal|tarjimakino|tarjimakinolar|uzb\s*kino|uzbek\s*kino|o['‘’']?zbek\s*kino|özbek\s*kino)(?:\.(?:net|com|tv|org|uz|ru|me|cc|to))?(?=$|[\s\-–—.|,]+)/gi;
+  const hadSiteWatermark = siteWatermarkRe.test(s);
+  s = s.replace(siteWatermarkRe, " ").replace(/\s+/g, " ").trim();
+
   // Strip leading hype/prefix tags repeatedly ("SUPER PREMYERA", "BOSHLANDI !", "PREMYERA:")
-  // Require punctuation after plain nouns like KINO/FILM/SERIAL so "Film 1" stays "Film 1".
+  // Require punctuation after plain nouns like KINO/FILM/SERIAL unless a site watermark was present or a known title follows.
   for (let pass = 0; pass < 4; pass++) {
     const next = s
       .replace(
@@ -10770,6 +10950,20 @@ export function stripMovieTitleNoise(rawTitle: string): string {
       .trim();
     if (next === s) break;
     s = next;
+  }
+
+  // Strip bare leading "Kino " / "Film " / "Serial " / "Multfilm " when accompanied by a site watermark OR followed by a known title
+  const barePrefixMatch = s.match(/^\s*(?:KINO|FILM|SERIAL|SERIALI|MULTFILM|ANIME|DORAMA)\s+([^\d\s][\s\S]{3,})$/i);
+  if (barePrefixMatch?.[1]) {
+    const rest = barePrefixMatch[1].trim();
+    const restNorm = normalizeTitleKey(rest);
+    const matchesKnown =
+      Boolean(KNOWN_TITLE_TYPOS[restNorm]) ||
+      KNOWN_SERIES_PREFIX_MAP.some((e) => e.keys.some((k) => restNorm === k || restNorm.startsWith(`${k} `))) ||
+      KNOWN_MOVIE_FRANCHISE_PARTS.some((f) => restNorm === f.baseKey || restNorm.startsWith(`${f.baseKey} `));
+    if (hadSiteWatermark || matchesKnown) {
+      s = rest;
+    }
   }
 
   // Cut off Russian metadata blocks starting at Качество / Озвучка / Субтитры / Страна / Жанр / Год / etc.
@@ -10867,6 +11061,9 @@ export function stripMovieTitleNoise(rawTitle: string): string {
       })
       .join(" ");
   }
+
+  // Ensure clean space after colon when followed directly by letters (e.g. "Yirtqich qushlar:Xarli" -> "Yirtqich qushlar: Xarli")
+  s = s.replace(/([^\d\s]):(?=[^\s/\\])/g, "$1: ");
 
   return applyCanonicalUzbekTitle(s.trim());
 }
@@ -11221,16 +11418,20 @@ export function smartUpsertMovieOrPart(input: {
       ? extractFranchiseBaseAndPart(effectiveBaseTitle)
       : { baseTitle: effectiveBaseTitle, hasExplicitTrailingNumber: false };
 
-  // Also detect general "Title: Subtitle" when base prefix already matches an existing movie in DB (e.g. "Avatar" + "Avatar: Suv yöli")
+  // Also detect general "Title: Subtitle", "Title | Subtitle", or "Title 2 Subtitle" when base prefix already matches an existing movie in DB
   let colonMatchedExistingParent: MovieItem | undefined;
+  let colonMatchedSubtitle: string | undefined;
   if (!franchiseInfo.hasExplicitTrailingNumber) {
-    const colonParts = effectiveBaseTitle.match(/^([^:–—-]{3,45})\s*[:–—-]\s*(.{2,80})$/);
+    const colonParts = effectiveBaseTitle.match(/^([^:|–—-]{3,45})\s*[:|–—-]\s*(.{2,80})$/);
     if (colonParts?.[1] && colonParts?.[2]) {
-      const colonBaseNorm = normalizeTitleKey(colonParts[1].trim());
+      const colonBaseNorm = normalizeTitleKey(applyCanonicalUzbekTitle(colonParts[1].trim()));
       if (colonBaseNorm.length >= 3) {
         colonMatchedExistingParent = allMovies.find(
           (m) => normalizeTitleKey(m.title) === colonBaseNorm
         );
+        if (colonMatchedExistingParent) {
+          colonMatchedSubtitle = colonParts[2].trim();
+        }
       }
     }
   }
@@ -11285,15 +11486,12 @@ export function smartUpsertMovieOrPart(input: {
   let promoteNumberedParentTitle: string | undefined;
 
   if (!existingParent && colonMatchedExistingParent && sameVisibilityScope(colonMatchedExistingParent)) {
-    const colonParts = effectiveBaseTitle.match(/^([^:–—-]{3,45})\s*[:–—-]\s*(.{2,80})$/);
-    if (colonParts?.[2]) {
-      existingParent = colonMatchedExistingParent;
-      promoteNumberedParentTitle = colonMatchedExistingParent.title;
-      const existingEpCount = getEpisodes(colonMatchedExistingParent.id, true).length;
-      inferredTrailingEp = parsed.episodeNumber || Math.max(2, existingEpCount + 1);
-      if (!extractedSubtitle) {
-        extractedSubtitle = colonParts[2].trim();
-      }
+    existingParent = colonMatchedExistingParent;
+    promoteNumberedParentTitle = colonMatchedExistingParent.title;
+    const existingEpCount = getEpisodes(colonMatchedExistingParent.id, true).length;
+    inferredTrailingEp = parsed.episodeNumber || Math.max(2, existingEpCount + 1);
+    if (!extractedSubtitle && colonMatchedSubtitle) {
+      extractedSubtitle = colonMatchedSubtitle;
     }
   }
 
@@ -11346,8 +11544,8 @@ export function smartUpsertMovieOrPart(input: {
       ) {
         return true;
       }
-      const mColon = m.title.match(/^([^:–—-]{3,45})\s*[:–—-]\s*(.{2,80})$/);
-      return Boolean(mColon?.[1] && normalizeTitleKey(mColon[1].trim()) === baseNorm);
+      const mColon = m.title.match(/^([^:|–—-]{3,45})\s*[:|–—-]\s*(.{2,80})$/);
+      return Boolean(mColon?.[1] && normalizeTitleKey(applyCanonicalUzbekTitle(mColon[1].trim())) === baseNorm);
     };
     const numberedSibling =
       allMovies.find((m) => m.categoryId === chosenCat && matchesNumberedSibling(m)) ||
@@ -11844,9 +12042,11 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
         ? "multfilm"
         : hasSerialSignal
           ? "serial"
-          : origCat === "boshqa"
-            ? "boshqa"
-            : "kino";
+          : origCat === "multfilm"
+            ? "multfilm"
+            : origCat === "boshqa"
+              ? "boshqa"
+              : "kino";
 
       const isSeries = smartCat === "serial";
       const frac = !isSeries ? extractFranchiseBaseAndPart(workingTitle) : null;
@@ -11875,7 +12075,10 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
         cleanTitle = frac.baseTitle;
       }
 
-      const groupKey = `${smartCat}::${normalizeTitleKey(groupTitle)}`;
+      const groupKey =
+        smartCat === "boshqa"
+          ? `boshqa::${normalizeTitleKey(groupTitle)}`
+          : normalizeTitleKey(groupTitle);
       const season = Math.max(
         1,
         Math.floor(isSeries ? fromCombined.season || fromTitle.season || 1 : 1)
@@ -11915,7 +12118,32 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
       });
     }
 
-    // Group prepared rows by (categoryId, normalized groupTitle)
+    // Second pass: parent-prefix matching for ANY unknown "Title: Subtitle", "Title | Subtitle", or "Title 2 Subtitle"
+    const standaloneBaseTitles = new Map<string, string>();
+    for (const item of prepared) {
+      const nKey = normalizeTitleKey(item.groupTitle);
+      if (nKey.length >= 4 && !/[:|]/.test(item.groupTitle)) {
+        standaloneBaseTitles.set(nKey, item.groupTitle);
+      }
+    }
+    for (const item of prepared) {
+      if (item.categoryId === "boshqa") continue;
+      if (item.partOrEpNumber !== undefined) continue;
+      const sepMatch = item.cleanTitle.match(/^([^:|–—-]{4,45})\s*[:|–—-]\s*(.{2,80})$/);
+      if (sepMatch?.[1] && sepMatch?.[2]) {
+        const prefNorm = normalizeTitleKey(applyCanonicalUzbekTitle(sepMatch[1].trim()));
+        const matchedBase = standaloneBaseTitles.get(prefNorm);
+        if (matchedBase && prefNorm !== normalizeTitleKey(item.groupTitle)) {
+          item.groupTitle = matchedBase;
+          item.groupKey = prefNorm;
+          item.partSubtitle = sepMatch[2].trim();
+          item.hasExplicitPart = true;
+          item.partOrEpNumber = 2;
+        }
+      }
+    }
+
+    // Group prepared rows by normalized groupTitle (merging cross-category splits like kino/serial/multfilm)
     const groups = new Map<string, PreparedRow[]>();
     for (const item of prepared) {
       if (!normalizeTitleKey(item.groupTitle)) continue;
@@ -11930,10 +12158,37 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
         const only = group[0];
         if (only.epCount > 0 && only.isSeries) {
           const eps = db
-            .prepare("SELECT * FROM episodes WHERE movie_id = ? ORDER BY season ASC, episode_number ASC")
+            .prepare("SELECT * FROM episodes WHERE movie_id = ? ORDER BY season ASC, episode_number ASC, created_at ASC")
             .all(only.id) as Record<string, unknown>[];
-          const seenSlots = new Set<string>();
+          const seenUniqueIds = new Map<string, Record<string, unknown>>();
+          const dupEpIds = new Set<string>();
           for (const ep of eps) {
+            const uniq = typeof ep.file_unique_id === "string" ? ep.file_unique_id.trim() : "";
+            if (!uniq) continue;
+            const prev = seenUniqueIds.get(uniq);
+            if (!prev) {
+              seenUniqueIds.set(uniq, ep);
+              continue;
+            }
+            const curHasVid = typeof ep.video_file_id === "string" && ep.video_file_id.trim();
+            const prevHasVid = typeof prev.video_file_id === "string" && prev.video_file_id.trim();
+            if (curHasVid && !prevHasVid) {
+              recordCodeRedirect(db, String(prev.code || ""), only.id, String(ep.code || "") || null);
+              db.prepare("DELETE FROM favorites WHERE movie_code = ?").run(String(prev.code || ""));
+              db.prepare("DELETE FROM episodes WHERE id = ?").run(String(prev.id));
+              dupEpIds.add(String(prev.id));
+              seenUniqueIds.set(uniq, ep);
+            } else {
+              recordCodeRedirect(db, String(ep.code || ""), only.id, String(prev.code || "") || null);
+              db.prepare("DELETE FROM favorites WHERE movie_code = ?").run(String(ep.code || ""));
+              db.prepare("DELETE FROM episodes WHERE id = ?").run(String(ep.id));
+              dupEpIds.add(String(ep.id));
+            }
+            stats.dedupedEpisodes += 1;
+          }
+          const activeEps = eps.filter((e) => !dupEpIds.has(String(e.id)));
+          const seenSlots = new Set<string>();
+          for (const ep of activeEps) {
             const epText = `${String(ep.caption || "")}\n${String(ep.file_name || "")}\n${String(ep.title || "")}`;
             const hint = parseEpisodeHint(epText, Number(ep.episode_number) || 1, Number(ep.season) || 1);
             const hasExplicitSeason =
@@ -12125,7 +12380,7 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
       if (!shouldMerge) continue;
 
       const sorted = [...group].sort((a, b) => {
-        // Prefer row that already has episodes, then earliest created
+        // Prefer row that already has episodes, then base title without part number, then earliest created
         if (b.epCount !== a.epCount) return b.epCount - a.epCount;
         const aPart = a.partOrEpNumber ?? 1;
         const bPart = b.partOrEpNumber ?? 1;
@@ -12135,11 +12390,32 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
 
       const parent = sorted[0];
       const canonicalParentTitle = applyCanonicalUzbekTitle(parent.groupTitle);
-      const targetCat = parent.categoryId;
+      const groupHasSeries = group.some((g) => g.isSeries);
+      const groupHasCartoon = group.some((g) => g.categoryId === "multfilm");
+      const targetCat = groupHasSeries
+        ? "serial"
+        : groupHasCartoon
+          ? "multfilm"
+          : parent.categoryId;
+      parent.isSeries = targetCat === "serial";
+
+      // Enrich parent metadata from sibling rows when parent is missing poster/original_title/description
+      const bestPoster =
+        (typeof parent.row.poster_file_id === "string" && parent.row.poster_file_id.trim()) ||
+        sorted.slice(1).map((d) => (typeof d.row.poster_file_id === "string" ? d.row.poster_file_id.trim() : "")).find(Boolean) ||
+        null;
+      const bestOrigTitle =
+        (typeof parent.row.original_title === "string" && parent.row.original_title.trim()) ||
+        sorted.slice(1).map((d) => (typeof d.row.original_title === "string" ? d.row.original_title.trim() : "")).find(Boolean) ||
+        null;
+      const bestDesc =
+        (typeof parent.row.description === "string" && parent.row.description.trim()) ||
+        sorted.slice(1).map((d) => (typeof d.row.description === "string" ? d.row.description.trim() : "")).find(Boolean) ||
+        null;
 
       db.prepare(
-        "UPDATE movies SET title = ?, category_id = ?, updated_at = ? WHERE id = ?"
-      ).run(canonicalParentTitle, targetCat, now, parent.id);
+        "UPDATE movies SET title = ?, category_id = ?, poster_file_id = COALESCE(NULLIF(poster_file_id, ''), ?), original_title = COALESCE(NULLIF(original_title, ''), ?), description = COALESCE(NULLIF(description, ''), ?), updated_at = ? WHERE id = ?"
+      ).run(canonicalParentTitle, targetCat, bestPoster, bestOrigTitle, bestDesc, now, parent.id);
 
       // Build existing unique file set and slot map on parent
       const existingUniqueIds = new Set<string>();
