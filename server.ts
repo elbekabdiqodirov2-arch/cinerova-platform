@@ -3216,13 +3216,15 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, "dist");
     app.use(express.static(distPath));
-    app.get("/{*path}", (_req, res) => {
+    app.get("*", (req, res) => {
+      if (req.path.startsWith("/api/")) {
+        return res.status(404).json({ error: "Not found" });
+      }
       const indexFile = path.join(distPath, "index.html");
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
-      } else {
-        res.status(404).send("Build files not found.");
+        return res.sendFile(indexFile);
       }
+      return res.status(404).send("Build files not found.");
     });
   }
 
