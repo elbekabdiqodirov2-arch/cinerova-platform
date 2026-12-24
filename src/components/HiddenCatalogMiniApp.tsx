@@ -18,6 +18,12 @@ import {
 } from "lucide-react";
 import heroCinemaBackdrop from "../assets/images/maxfiy_cinema_hero_1797929800513.jpg";
 import { getDailyWebPalette } from "../utils/dailyTheme";
+import {
+  ALL_ATMOSPHERE_SCENES,
+  resolveDailyAtmosphere,
+  type AtmosphereSceneId,
+} from "../utils/atmosphere";
+import { AtmosphereBackdrop } from "./AtmosphereBackdrop";
 
 interface HiddenCategoryItem {
   id: string;
@@ -81,7 +87,14 @@ function formatTimerMMSS(totalMs: number): string {
 }
 
 export function HiddenCatalogMiniApp() {
+  const [sceneOverride, setSceneOverride] = useState<AtmosphereSceneId | undefined>(undefined);
+  const atmosphere = useMemo(() => resolveDailyAtmosphere(Date.now(), sceneOverride), [sceneOverride]);
   const palette = useMemo(() => getDailyWebPalette(), []);
+  const cycleNextScene = () => {
+    const idx = ALL_ATMOSPHERE_SCENES.findIndex((s) => s.id === atmosphere.sceneId);
+    const next = ALL_ATMOSPHERE_SCENES[(idx + 1) % ALL_ATMOSPHERE_SCENES.length];
+    setSceneOverride(next.id);
+  };
   const tg = typeof window !== "undefined" ? window.Telegram?.WebApp : undefined;
   const searchParams = useMemo(
     () => new URLSearchParams(typeof window !== "undefined" ? window.location.search : ""),
@@ -540,9 +553,10 @@ export function HiddenCatalogMiniApp() {
   }
 
   return (
-    <div id="top" className="min-h-screen bg-[#05070B] text-slate-100 flex flex-col">
+    <div id="top" className="relative min-h-screen bg-[#05070B] text-slate-100 flex flex-col">
+      <AtmosphereBackdrop atmosphere={atmosphere} intensity="full" />
       {/* Strict 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 h-16 border-b border-white/10 bg-[#05070B]/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 h-16 border-b border-white/10 bg-[#05070B]/75 backdrop-blur-md">
         <div className="mx-auto h-full max-w-[1360px] px-5 sm:px-8 lg:px-10 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <a
@@ -643,21 +657,21 @@ export function HiddenCatalogMiniApp() {
       </header>
 
       {/* Full-Width Cinematic Hero Showcase */}
-      <section className="relative w-full min-h-[460px] lg:min-h-[560px] flex items-end overflow-hidden border-b border-white/10">
+      <section className="relative z-10 w-full min-h-[460px] lg:min-h-[560px] flex items-end overflow-hidden border-b border-white/10">
         <img
           src={heroImageSrc}
           alt={featuredItem ? featuredItem.title : "CINEROVA kino zali"}
           referrerPolicy="no-referrer"
           onError={() => setHeroPosterFailed(true)}
-          className="absolute inset-0 h-full w-full object-cover object-center"
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-35"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-[#05070B] via-[#05070B]/65 to-[#05070B]/25"
+          className="absolute inset-0 bg-gradient-to-t from-[#05070B]/90 via-[#05070B]/40 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#05070B]/95 via-[#05070B]/65 to-transparent"
+          className="absolute inset-0 bg-gradient-to-r from-[#05070B]/85 via-[#05070B]/40 to-transparent"
         />
 
         <div className="relative z-10 w-full mx-auto max-w-[1360px] px-5 sm:px-8 lg:px-10 pt-24 pb-12 lg:pb-16">
@@ -742,37 +756,73 @@ export function HiddenCatalogMiniApp() {
       </section>
 
       {/* Full-Width Key Numbers Strip Below Hero */}
-      <section className="border-b border-white/10 bg-[#080B12]">
-        <div className="mx-auto max-w-[1360px] px-5 sm:px-8 lg:px-10 py-6 grid grid-cols-2 lg:grid-cols-4 gap-6">
-          <div>
-            <p className="text-xs text-slate-400">Jami kontent</p>
-            <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
-              {items.length}
-            </p>
+      <section className="relative z-10 border-b border-white/10 bg-[#080B12]/72 backdrop-blur-sm">
+        <div className="mx-auto max-w-[1360px] px-5 sm:px-8 lg:px-10 py-6 space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+            <div>
+              <p className="text-xs text-slate-400">Jami kontent</p>
+              <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
+                {items.length}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">Yaşirin bölimlar</p>
+              <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
+                {categories.length}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">Serial qismlari</p>
+              <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
+                {totalEpisodes}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">Qolgan sessiya vaqti</p>
+              <p className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
+                {formatTimerMMSS(remainingMs)}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-xs text-slate-400">Yaşirin bölimlar</p>
-            <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
-              {categories.length}
+
+          <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
+            <p className="text-slate-200 leading-relaxed min-w-0">
+              <span className="mr-1.5">{atmosphere.holiday ? atmosphere.holiday.emoji : atmosphere.seasonEmoji}</span>
+              <span className="font-semibold text-white">
+                {atmosphere.holiday ? atmosphere.holiday.nameUz : atmosphere.seasonNameUz}
+              </span>
+              <span className="mx-2 text-slate-500">·</span>
+              <span className="text-slate-300">
+                {atmosphere.holiday ? atmosphere.holiday.greetingUz : `${atmosphere.sceneNameUz} (kunlik atmosfera)`}
+              </span>
             </p>
-          </div>
-          <div>
-            <p className="text-xs text-slate-400">Serial qismlari</p>
-            <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
-              {totalEpisodes}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-slate-400">Qolgan sessiya vaqti</p>
-            <p className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
-              {formatTimerMMSS(remainingMs)}
-            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-xs text-slate-400 whitespace-nowrap">
+                Fon: <span className="text-slate-200">{atmosphere.sceneNameUz}</span>
+              </span>
+              <button
+                type="button"
+                onClick={cycleNextScene}
+                className="h-8 px-3 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white whitespace-nowrap transition-colors cursor-pointer"
+              >
+                Keyingi fon
+              </button>
+              {sceneOverride && (
+                <button
+                  type="button"
+                  onClick={() => setSceneOverride(undefined)}
+                  className="h-8 px-2.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  Avto
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
       {/* Main Website Content */}
-      <main className="flex-1 w-full mx-auto max-w-[1360px] px-5 sm:px-8 lg:px-10 py-10 lg:py-14 space-y-12">
+      <main className="relative z-10 flex-1 w-full mx-auto max-w-[1360px] px-5 sm:px-8 lg:px-10 py-10 lg:py-14 space-y-12">
         {/* Search & Filter Toolbar */}
         <section id="katalog" className="space-y-6 scroll-mt-24">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">

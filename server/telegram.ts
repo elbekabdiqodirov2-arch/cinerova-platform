@@ -8,6 +8,10 @@ import {
   toNewUzbekTelegramHtml,
 } from "./uzbek.ts";
 import {
+  formatAtmosphereGreetingHtml,
+  resolveDailyAtmosphere,
+} from "../src/utils/atmosphere.ts";
+import {
   addAuthorizedFounderId,
   addCategory,
   addMovieRequest,
@@ -1252,27 +1256,36 @@ function getSemanticButtonStyle(label: string): TelegramButtonStyle | undefined 
 function styleButtonMatrix(
   rows: unknown[],
   theme: DailyCohesiveTheme,
-  respectSemantic: boolean
+  respectSemantic: boolean,
+  dayOverride?: number
 ): unknown[] {
-  return rows.map((row) => {
+  const atmosphere = resolveDailyAtmosphere(
+    typeof dayOverride === "number" && Number.isFinite(dayOverride)
+      ? Date.UTC(2026, 11, ((Math.floor(dayOverride) - 1) % 31 + 31) % 31 + 1, 12)
+      : Date.now()
+  );
+  const order = atmosphere.palette.telegramOrder; // Always 3 vibrant styles: primary, success, danger
+  const rowShift = atmosphere.dayOfYear % 3;
+
+  return rows.map((row, rowIdx) => {
     if (!Array.isArray(row)) return row;
-    return row.map((btn) => {
+    return row.map((btn, colIdx) => {
       if (!btn || typeof btn !== "object") return btn;
       const btnObj = btn as Record<string, unknown>;
       if (btnObj.style === B || btnObj.style === G || btnObj.style === R) {
         return btnObj;
       }
       const text = typeof btnObj.text === "string" ? btnObj.text : "";
-      let chosen: ButtonStyleSlot;
+      let chosen: TelegramButtonStyle;
       if (isSelectedButtonLabel(text)) {
-        chosen = theme.selected;
+        // Keep active/selected buttons prominently contrasted
+        const preferred = theme.selected;
+        chosen = preferred === B || preferred === G || preferred === R ? preferred : order[2];
       } else if (respectSemantic && getSemanticButtonStyle(text) === R) {
         chosen = R;
       } else {
-        chosen = theme.base;
-      }
-      if (!chosen) {
-        return btnObj;
+        // Varied, vibrant color for every button across rows & columns (never flat neutral/monochrome)
+        chosen = order[(rowIdx + colIdx * 2 + rowShift) % 3];
       }
       return { ...btnObj, style: chosen };
     });
@@ -1291,7 +1304,7 @@ export function applyDailyButtonStyles(
   let changed = false;
 
   if (Array.isArray(rm.inline_keyboard)) {
-    rm.inline_keyboard = styleButtonMatrix(rm.inline_keyboard, theme, true);
+    rm.inline_keyboard = styleButtonMatrix(rm.inline_keyboard, theme, true, dayOverride);
     changed = true;
   }
   // Keep bottom persistent Reply Keyboard clean & neutral — never harsh red/green stripes!
@@ -2240,7 +2253,12 @@ async function sendWelcomeBanner(
 ): Promise<void> {
   const settings = getBotSettings();
   const behaviors = getBotBehaviors();
-  const caption = escapeHtml(blueprint?.welcomeMessage || settings.welcomeMessage);
+  const atmosphere = resolveDailyAtmosphere();
+  const baseCaption = escapeHtml(blueprint?.welcomeMessage || settings.welcomeMessage);
+  const greetingBlock = atmosphere.holiday
+    ? `\n\n${formatAtmosphereGreetingHtml(atmosphere)}`
+    : `\n\n${atmosphere.seasonEmoji} <i>${atmosphere.seasonNameUz}</i>`;
+  const caption = `${baseCaption}${greetingBlock}`;
   const bannerUrl = blueprint?.startBannerUrl || settings.startBannerUrl;
 
   const inlineRows: Array<Array<Record<string, string>>> = [
@@ -8017,11 +8035,16 @@ async function replayUserNavRoute(params: {
   const { token, chatId, userId, userRecord, isStaff, isPersonalBot, blueprint, route } = params;
   if (!route) {
     const behaviors = getBotBehaviors();
+    const atmosphere = resolveDailyAtmosphere();
+    const baseHeader =
+      behaviors.mainMenuHeader ||
+      "🎬 <b>CINEROVA Asosiy Menyusi</b>\nFilm kodi (masalan: <code>1</code>) yoki nomini yozing yoxud pastdagi bölimlardan birini tanlang:";
+    const greetingSuffix = atmosphere.holiday
+      ? `\n\n${formatAtmosphereGreetingHtml(atmosphere)}`
+      : "";
     await callTelegramWithToken(token, "sendMessage", {
       chat_id: chatId,
-      text:
-        behaviors.mainMenuHeader ||
-        "🎬 <b>CINEROVA Asosiy Menyusi</b>\nFilm kodi (masalan: <code>1</code>) yoki nomini yozing yoxud pastdagi bölimlardan birini tanlang:",
+      text: `${baseHeader}${greetingSuffix}`,
       parse_mode: "HTML",
       reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
     });
@@ -9910,11 +9933,16 @@ export async function handleTelegramUpdate(
       pendingPlanCreateTier.delete(userId);
       const behaviors = getBotBehaviors();
       if (behaviors.skipWelcomeBanner) {
+        const atmosphere = resolveDailyAtmosphere();
+        const baseHeader =
+          behaviors.mainMenuHeader ||
+          "🎬 <b>CINEROVA Asosiy Menyusi</b>\nQuyidagi bölimlardan birini tanlang yoki töğridan-töğri kino kodi yuboring:";
+        const greetingSuffix = atmosphere.holiday
+          ? `\n\n${formatAtmosphereGreetingHtml(atmosphere)}`
+          : `\n\n${atmosphere.seasonEmoji} <i>${atmosphere.seasonNameUz}</i>`;
         await callTelegramWithToken(token, "sendMessage", {
           chat_id: chatId,
-          text:
-            behaviors.mainMenuHeader ||
-            "🎬 <b>CINEROVA Asosiy Menyusi</b>\nQuyidagi bölimlardan birini tanlang yoki töğridan-töğri kino kodi yuboring:",
+          text: `${baseHeader}${greetingSuffix}`,
           parse_mode: "HTML",
           reply_markup: buildMainReplyKeyboard(isStaff, isPersonalBot, userId),
         });
@@ -17446,7 +17474,54 @@ export async function initTelegramBotOnBoot(): Promise<void> {
     primaryBotWatchdogInterval.unref?.();
   }
 
+  // Seasonal & holiday auto-greeting (fires once per holiday per year on peak day)
+  if (!holidayGreetingInterval) {
+    holidayGreetingInterval = setInterval(() => {
+      void sendHolidayGreetingIfDue().catch(() => undefined);
+    }, 6 * 3600_000);
+    holidayGreetingInterval.unref?.();
+  }
+
   await ensurePrimaryBotConnectedAndPolling();
+  setTimeout(() => {
+    void sendHolidayGreetingIfDue().catch(() => undefined);
+  }, 15_000);
+}
+
+let holidayGreetingInterval: ReturnType<typeof setInterval> | null = null;
+
+export async function sendHolidayGreetingIfDue(): Promise<{ sent: boolean; holidayId?: string }> {
+  const atmosphere = resolveDailyAtmosphere();
+  if (!atmosphere.holiday || !atmosphere.holiday.isPeakDay) {
+    return { sent: false };
+  }
+  if (!getBotToken() || !pollingActive) {
+    return { sent: false };
+  }
+  const guardKey = `holiday_greeting_sent_${atmosphere.year}_${atmosphere.holiday.id}`;
+  const db = (await import("./database.ts")).getDb();
+  const existing = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(guardKey) as
+    | { value_json: string }
+    | undefined;
+  if (existing) {
+    return { sent: false, holidayId: atmosphere.holiday.id };
+  }
+  const subscribers = getAllUsers().filter((u) => !u.isBlocked);
+  if (subscribers.length === 0) {
+    return { sent: false, holidayId: atmosphere.holiday.id };
+  }
+  db.prepare("INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)").run(
+    guardKey,
+    JSON.stringify({ sentAt: Date.now(), dateKey: atmosphere.dateKey, recipients: subscribers.length })
+  );
+  await broadcastToTelegramUsers({
+    title: atmosphere.holiday.broadcastTitleUz,
+    message: atmosphere.holiday.broadcastBodyUz,
+    audience: "all",
+    scope: "main_bot",
+  });
+  logToFile("INFO", `Holiday greeting broadcasted: ${atmosphere.holiday.id} (${atmosphere.dateKey})`);
+  return { sent: true, holidayId: atmosphere.holiday.id };
 }
 
 export async function broadcastToTelegramUsers(params: {

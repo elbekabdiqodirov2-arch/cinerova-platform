@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import {
+  ALL_ATMOSPHERE_SCENES,
+  resolveDailyAtmosphere,
+} from "../src/utils/atmosphere.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -3587,19 +3591,18 @@ describe("CINEROVA Platform Testlari", () => {
       for (const btn of flat) {
         assert.ok(allowedStyles.has(btn.style), `Unexpected button style: ${String(btn.style)}`);
       }
-      // Every regular button shares ONE unified base color per day
+      // Every regular button is vibrantly colored with VARIED Telegram styles per menu (never flat neutral/monochrome)
       const regularStyles = new Set(
         flat.filter((b) => !/^(?:●|• )/.test(b.text)).map((b) => b.style ?? "default")
       );
-      assert.equal(regularStyles.size, 1, `Expected ONE unified base button color on day ${day}`);
-      assert.equal([...regularStyles][0], theme.base ?? "default");
-      // Selected buttons stand out in the day's contrasting accent color
+      assert.equal(regularStyles.has("default"), false, `Regular buttons must stay colored on day ${day}`);
+      assert.ok(regularStyles.size >= 2, `Expected varied button colors on day ${day}`);
+      // Selected buttons stand out in a single unified vibrant accent style
       const selectedStyles = new Set(
         flat.filter((b) => /^(?:●|• )/.test(b.text)).map((b) => b.style ?? "default")
       );
       assert.equal(selectedStyles.size, 1, `Expected ONE unified selected color on day ${day}`);
-      assert.equal([...selectedStyles][0], theme.selected ?? "default");
-      assert.notEqual([...regularStyles][0], [...selectedStyles][0], `Selected color must contrast with base on day ${day}`);
+      assert.equal(selectedStyles.has("default"), false, `Selected button must stay colored on day ${day}`);
       themeSignatures.add(`${theme.base ?? "default"}:${theme.selected ?? "default"}`);
     }
     assert.ok(themeSignatures.size >= 9, "Expected multiple cohesive daily base+selected button themes rotating across the month");
@@ -3631,7 +3634,11 @@ describe("CINEROVA Platform Testlari", () => {
     assert.equal(semKb[0][0].style, "danger");
     assert.equal(semKb[0][1].style, day1Theme.selected);
     assert.equal(semKb[1][0].style, "danger");
-    assert.equal(semKb[1][1].style, day1Theme.base);
+    assert.ok(
+      semKb[1][1].style === "primary" ||
+        semKb[1][1].style === "success" ||
+        semKb[1][1].style === "danger"
+    );
   });
 
   it("40. Movie franchises show clean chronological film titles (no fasl/qism), single-season omits 1-mavsum, multi-season avoids duplicate qism, bare numeric titles detected (Screenshots 454-456)", () => {
@@ -3784,7 +3791,7 @@ describe("CINEROVA Platform Testlari", () => {
       }
     }
 
-    // 2. Inline catalog palettes share ONE cohesive base color per day across all 4 Telegram-supported styles
+    // 2. Inline catalog palettes assign vibrant varied styles (primary, success, danger) across every day
     const inlineCatalog: Record<string, unknown> = {
       chat_id: 1,
       text: "Katalog",
@@ -3797,17 +3804,16 @@ describe("CINEROVA Platform Testlari", () => {
     };
     const seenCatalogBases = new Set<string>();
     for (let day = 1; day <= 31; day++) {
-      const theme = getDailyButtonTheme(day);
       const styled = applyDailyButtonStyles(inlineCatalog, day)!;
       const kb = (styled.reply_markup as { inline_keyboard: Array<Array<{ style?: string }>> }).inline_keyboard;
       const dayStyles = new Set(kb.flat().map((b) => b.style ?? "default"));
-      assert.equal(dayStyles.size, 1, `Catalog inline buttons must share one cohesive base color on day ${day}`);
-      assert.equal([...dayStyles][0], theme.base ?? "default");
-      seenCatalogBases.add([...dayStyles][0]);
+      assert.equal(dayStyles.has("default"), false, `Catalog inline buttons must never be uncolored on day ${day}`);
+      assert.ok(dayStyles.size >= 2, `Catalog inline buttons must use varied colors on day ${day}`);
+      for (const s of dayStyles) seenCatalogBases.add(s);
     }
     assert.deepEqual(
       [...seenCatalogBases].sort(),
-      ["danger", "default", "primary", "success"]
+      ["danger", "primary", "success"]
     );
 
     // 3. Manual movie & episode rename helper works cleanly
@@ -5015,6 +5021,83 @@ describe("CINEROVA Platform Testlari", () => {
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
     const cleanupCalls = tgSrc.match(/scheduleImportedMediaCleanup\(/g) ?? [];
     assert.ok(cleanupCalls.length >= 11, `Expected >=11 cleanup calls (incl. channel forward imported + duplicate), got ${cleanupCalls.length}`);
+  });
+
+  it("56. Fasllar va bayramlar dvigateli, 32 xil kunlik harakatlanuvçi fon va 24-dekabr uçun har xil rangli Telegram tugmalar", () => {
+    // 1. Holidays activate accurately across Uzbekistan & world dates
+    const dec24 = resolveDailyAtmosphere(Date.UTC(2026, 11, 24, 12));
+    assert.equal(dec24.holiday?.id, "new_year");
+    assert.equal(dec24.sceneId, "new_year_gala");
+    assert.equal(dec24.season, "winter");
+
+    const jan14 = resolveDailyAtmosphere(Date.UTC(2027, 0, 14, 12));
+    assert.equal(jan14.holiday?.id, "defenders_day");
+    assert.equal(jan14.holiday?.isPeakDay, true);
+
+    const mar21 = resolveDailyAtmosphere(Date.UTC(2027, 2, 21, 12));
+    assert.equal(mar21.holiday?.id, "navruz");
+    assert.equal(mar21.season, "spring");
+
+    const sep1 = resolveDailyAtmosphere(Date.UTC(2027, 8, 1, 12));
+    assert.equal(sep1.holiday?.id, "independence_day");
+
+    const oct31 = resolveDailyAtmosphere(Date.UTC(2027, 9, 31, 12));
+    assert.equal(oct31.holiday?.id, "halloween");
+    assert.equal(oct31.season, "autumn");
+
+    // 2. 32 distinct scenes & 30 consecutive non-holiday days rotate uniquely (never capped at 5-6)
+    assert.ok(ALL_ATMOSPHERE_SCENES.length >= 30, `Expected >=30 scenes, got ${ALL_ATMOSPHERE_SCENES.length}`);
+    const scenesSeen = new Set<string>();
+    const seedsSeen = new Set<number>();
+    const huesSeen = new Set<number>();
+    for (let d = 1; d <= 30; d++) {
+      const atm = resolveDailyAtmosphere(Date.UTC(2027, 6, d, 12)); // July = non-holiday summer
+      scenesSeen.add(atm.sceneId);
+      seedsSeen.add(atm.dailySeed);
+      huesSeen.add(atm.hueShift);
+    }
+    assert.ok(scenesSeen.size >= 15, `Expected >=15 distinct scenes in 30 days, got ${scenesSeen.size}`);
+    assert.equal(seedsSeen.size, 30);
+    assert.ok(huesSeen.size >= 25);
+
+    // 3. Telegram button styling on Dec 24 (dayOverride = 24) colors EVERY regular button with varied styles
+    const styled = applyDailyButtonStyles(
+      {
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "Temir odam", callback_data: "m:1" }, { text: "Qasoskorlar", callback_data: "m:2" }],
+            [{ text: "Akvamen", callback_data: "m:3" }, { text: "Adolat ligasi", callback_data: "m:4" }],
+            [{ text: "● 1-sahifa", callback_data: "p:1" }, { text: "Keyingi", callback_data: "p:2" }],
+          ],
+        },
+      },
+      24
+    ) as { reply_markup: { inline_keyboard: Array<Array<{ text: string; style?: string }>> } };
+
+    const stylesUsed = new Set<string>();
+    for (const row of styled.reply_markup.inline_keyboard) {
+      for (const btn of row) {
+        assert.ok(
+          btn.style === "primary" || btn.style === "success" || btn.style === "danger",
+          `Button "${btn.text}" missing vibrant color on Dec 24 (got ${String(btn.style)})`
+        );
+        stylesUsed.add(btn.style);
+      }
+    }
+    assert.equal(stylesUsed.size, 3, `Expected all 3 distinct Telegram colors on Dec 24, got ${Array.from(stylesUsed).join(",")}`);
+
+    // 4. Web & Server integration wiring
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(srvSrc.includes('"/api/atmosphere"'));
+    const hiddenSrc = fs.readFileSync(path.join(process.cwd(), "src/components/HiddenCatalogMiniApp.tsx"), "utf8");
+    assert.ok(hiddenSrc.includes("AtmosphereBackdrop"));
+    assert.ok(hiddenSrc.includes("Keyingi fon"));
+    const arenaSrc = fs.readFileSync(path.join(process.cwd(), "src/components/ArenaMiniApp.tsx"), "utf8");
+    assert.ok(arenaSrc.includes("AtmosphereBackdrop"));
+    const appSrc = fs.readFileSync(path.join(process.cwd(), "src/App.tsx"), "utf8");
+    assert.ok(appSrc.includes("AtmosphereBackdrop"));
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("sendHolidayGreetingIfDue"));
   });
 });
 

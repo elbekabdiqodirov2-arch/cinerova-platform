@@ -1,3 +1,5 @@
+import { resolveDailyAtmosphere } from "./atmosphere";
+
 export interface DailyPalette {
   nameUz: string;
   baseBg: string;
@@ -35,6 +37,18 @@ export function getTashkentDay(dateMs: number = Date.now()): number {
 }
 
 export function getDailyWebPalette(dateMs: number = Date.now()): DailyPalette {
+  const atmosphere = resolveDailyAtmosphere(dateMs);
+  if (atmosphere.holiday) {
+    return {
+      nameUz: atmosphere.palette.nameUz,
+      baseBg: atmosphere.palette.buttonBaseBg,
+      baseBorder: atmosphere.palette.buttonBaseBorder,
+      baseText: atmosphere.palette.buttonBaseText,
+      selectedBg: atmosphere.palette.buttonSelectedBg,
+      selectedBorder: atmosphere.palette.buttonSelectedBorder,
+      selectedText: atmosphere.palette.buttonSelectedText,
+    };
+  }
   const day = getTashkentDay(dateMs);
   return DAILY_WEB_PALETTES[(day - 1) % DAILY_WEB_PALETTES.length];
 }

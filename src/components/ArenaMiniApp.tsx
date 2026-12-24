@@ -29,6 +29,8 @@ import {
   type StickerCategory,
 } from "../data/arenaStickers";
 import { getDailyWebPalette } from "../utils/dailyTheme";
+import { resolveDailyAtmosphere } from "../utils/atmosphere";
+import { AtmosphereBackdrop } from "./AtmosphereBackdrop";
 import { playArenaSound } from "../utils/arenaAudio";
 import {
   ArenaCheckersBoard,
@@ -177,6 +179,7 @@ function loadIdentity(): { userId: number; name: string; username: string | null
 }
 
 export function ArenaMiniApp() {
+  const atmosphere = useMemo(() => resolveDailyAtmosphere(), []);
   const palette = useMemo(() => getDailyWebPalette(), []);
   const urlParams = useMemo(
     () => new URLSearchParams(typeof window !== "undefined" ? window.location.search : ""),
@@ -698,15 +701,10 @@ export function ArenaMiniApp() {
   );
 
   return (
-    <div
-      className="min-h-screen bg-[#0B1120] bg-cover bg-center bg-fixed text-slate-100 flex flex-col"
-      style={{
-        backgroundImage:
-          "linear-gradient(to bottom, rgba(11,17,32,0.82), rgba(11,17,32,0.95)), url('/assets/aistudio/fon_3_3fe1b25b.jpg')",
-      }}
-    >
+    <div className="relative min-h-screen bg-[#0B1120] text-slate-100 flex flex-col">
+      <AtmosphereBackdrop atmosphere={atmosphere} intensity="full" />
       {/* Top Bar Contract: Brand | Nav Tabs | Single Primary Action */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0B1120]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0B1120]/78 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="/arena"
@@ -785,8 +783,8 @@ export function ArenaMiniApp() {
       </div>
 
       {/* Live status & Profile strip (clean unboxed metadata) */}
-      <div className="max-w-7xl w-full mx-auto px-4 pt-3 pb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="relative z-10 max-w-7xl w-full mx-auto px-4 pt-3 pb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span
             className={`inline-block h-2 w-2 rounded-full shrink-0 ${
               wsConnected ? "bg-emerald-400" : "bg-amber-400"
@@ -798,6 +796,10 @@ export function ArenaMiniApp() {
           </span>
           <span aria-hidden="true">·</span>
           <span>48 soatda çat tozalanadi</span>
+          <span aria-hidden="true">·</span>
+          <span className="text-slate-300">
+            {atmosphere.holiday ? `${atmosphere.holiday.emoji} ${atmosphere.holiday.nameUz}` : `${atmosphere.seasonEmoji} ${atmosphere.sceneNameUz}`}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -840,7 +842,7 @@ export function ArenaMiniApp() {
       </div>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-4">
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 py-4">
         {/* ================= GAMES TAB ================= */}
         {activeTab === "games" && !activeGame && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

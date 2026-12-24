@@ -6,6 +6,11 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import {
+  ALL_ATMOSPHERE_SCENES,
+  isValidAtmosphereSceneId,
+  resolveDailyAtmosphere,
+} from "./src/utils/atmosphere.ts";
+import {
   addCampaign,
   addCategory,
   addImportChannel,
@@ -389,6 +394,21 @@ async function startServer() {
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get("/api/atmosphere", (req, res) => {
+    const rawDate = typeof req.query.date === "string" ? req.query.date.trim() : "";
+    let dateMs = Date.now();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      const parsed = Date.parse(`${rawDate}T12:00:00Z`);
+      if (Number.isFinite(parsed)) {
+        dateMs = parsed;
+      }
+    }
+    const rawScene = typeof req.query.scene === "string" ? req.query.scene.trim() : "";
+    const sceneOverride = isValidAtmosphereSceneId(rawScene) ? rawScene : undefined;
+    const atmosphere = resolveDailyAtmosphere(dateMs, sceneOverride);
+    res.json({ ok: true, atmosphere, scenes: ALL_ATMOSPHERE_SCENES });
   });
 
   app.post("/api/kino/auth/verify-actor", (req, res) => {

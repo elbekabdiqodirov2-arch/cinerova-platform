@@ -11,7 +11,9 @@ import { CatalogPanel } from "./components/CatalogPanel";
 import { ChannelsPanel } from "./components/ChannelsPanel";
 import { CommandsPanel } from "./components/CommandsPanel";
 import { ArenaMiniApp } from "./components/ArenaMiniApp";
+import { AtmosphereBackdrop } from "./components/AtmosphereBackdrop";
 import { HiddenCatalogMiniApp } from "./components/HiddenCatalogMiniApp";
+import { resolveDailyAtmosphere } from "./utils/atmosphere";
 import { KinoSidebar } from "./components/KinoSidebar";
 import { LiveBotSimulator } from "./components/LiveBotSimulator";
 import { MobilePayMiniApp } from "./components/MobilePayMiniApp";
@@ -152,6 +154,8 @@ export default function App() {
 
   const [initial] = useState<PersistedState>(loadState);
   const [theme, setTheme] = useState<"light" | "dark">(loadTheme);
+  const atmosphere = useMemo(() => resolveDailyAtmosphere(), []);
+  const [holidayBannerDismissed, setHolidayBannerDismissed] = useState(false);
   const [activeSection, setActiveSection] =
     useState<DashboardSection>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1032,7 +1036,10 @@ export default function App() {
     ]);
 
   return (
-    <div className="h-screen w-full flex overflow-hidden bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+    <div className="relative h-screen w-full flex overflow-hidden bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+      {theme === "dark" && (
+        <AtmosphereBackdrop atmosphere={atmosphere} intensity="subtle" />
+      )}
       <KinoSidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}
@@ -1050,8 +1057,8 @@ export default function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        <header className="h-16 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex items-center justify-between gap-3 shrink-0 relative z-20">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        <header className="h-16 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]/88 backdrop-blur-md flex items-center justify-between gap-3 shrink-0 relative z-20">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -1187,6 +1194,26 @@ export default function App() {
 
         <main className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1040px] p-4 sm:p-6 lg:p-8">
+            {atmosphere.holiday && !holidayBannerDismissed && (
+              <div className="mb-5 rounded-xl border border-slate-200 dark:border-white/15 bg-white/90 dark:bg-[#0F172A]/78 backdrop-blur-sm px-4 py-3 text-xs sm:text-sm text-slate-700 dark:text-slate-200 flex items-start justify-between gap-3">
+                <p className="leading-relaxed">
+                  <span className="mr-1.5">{atmosphere.holiday.emoji}</span>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {atmosphere.holiday.nameUz}
+                  </span>
+                  <span className="mx-2 text-slate-400">·</span>
+                  <span>{atmosphere.holiday.greetingUz}</span>
+                </p>
+                <button
+                  type="button"
+                  aria-label="Tabrikni yopiş"
+                  onClick={() => setHolidayBannerDismissed(true)}
+                  className="text-slate-400 hover:text-slate-700 dark:hover:text-white shrink-0"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
             {globalNotice && (
               <div className="mb-5 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
                 <span>{globalNotice}</span>
