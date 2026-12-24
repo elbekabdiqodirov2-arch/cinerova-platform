@@ -31,6 +31,7 @@ import {
 import { getDailyWebPalette } from "../utils/dailyTheme";
 import { resolveDailyAtmosphere } from "../utils/atmosphere";
 import { AtmosphereBackdrop } from "./AtmosphereBackdrop";
+import { SeasonalStage } from "./SeasonalStage";
 import { playArenaSound } from "../utils/arenaAudio";
 import {
   ArenaCheckersBoard,
@@ -181,6 +182,14 @@ function loadIdentity(): { userId: number; name: string; username: string | null
 export function ArenaMiniApp() {
   const atmosphere = useMemo(() => resolveDailyAtmosphere(), []);
   const palette = useMemo(() => getDailyWebPalette(), []);
+  useEffect(() => {
+    document.documentElement.dataset.season = atmosphere.season;
+    if (atmosphere.holiday) {
+      document.documentElement.dataset.holiday = atmosphere.holiday.id;
+    } else {
+      delete document.documentElement.dataset.holiday;
+    }
+  }, [atmosphere.season, atmosphere.holiday]);
   const urlParams = useMemo(
     () => new URLSearchParams(typeof window !== "undefined" ? window.location.search : ""),
     []
@@ -703,6 +712,7 @@ export function ArenaMiniApp() {
   return (
     <div className="relative min-h-screen bg-[#0B1120] text-slate-100 flex flex-col">
       <AtmosphereBackdrop atmosphere={atmosphere} intensity="full" />
+      <SeasonalStage atmosphere={atmosphere} variant="compact" />
       {/* Top Bar Contract: Brand | Nav Tabs | Single Primary Action */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0B1120]/78 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4 sm:gap-8">
@@ -740,7 +750,7 @@ export function ArenaMiniApp() {
           <div className="flex items-center gap-2 shrink-0">
             <a
               href={`/maxfiy${identity.userId ? `?uid=${identity.userId}` : ""}`}
-              className="inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition"
+              className="seasonal-btn inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition"
               style={baseBtnStyle}
             >
               <Lock className="h-3.5 w-3.5" />

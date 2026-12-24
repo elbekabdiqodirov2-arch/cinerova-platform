@@ -156,6 +156,14 @@ export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">(loadTheme);
   const atmosphere = useMemo(() => resolveDailyAtmosphere(), []);
   const [holidayBannerDismissed, setHolidayBannerDismissed] = useState(false);
+  useEffect(() => {
+    document.documentElement.dataset.season = atmosphere.season;
+    if (atmosphere.holiday) {
+      document.documentElement.dataset.holiday = atmosphere.holiday.id;
+    } else {
+      delete document.documentElement.dataset.holiday;
+    }
+  }, [atmosphere.season, atmosphere.holiday]);
   const [activeSection, setActiveSection] =
     useState<DashboardSection>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

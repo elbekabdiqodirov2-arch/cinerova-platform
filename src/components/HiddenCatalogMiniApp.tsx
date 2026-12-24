@@ -24,6 +24,7 @@ import {
   type AtmosphereSceneId,
 } from "../utils/atmosphere";
 import { AtmosphereBackdrop } from "./AtmosphereBackdrop";
+import { SeasonalStage } from "./SeasonalStage";
 
 interface HiddenCategoryItem {
   id: string;
@@ -88,8 +89,40 @@ function formatTimerMMSS(totalMs: number): string {
 
 export function HiddenCatalogMiniApp() {
   const [sceneOverride, setSceneOverride] = useState<AtmosphereSceneId | undefined>(undefined);
-  const atmosphere = useMemo(() => resolveDailyAtmosphere(Date.now(), sceneOverride), [sceneOverride]);
-  const palette = useMemo(() => getDailyWebPalette(), []);
+  const [previewDateMs, setPreviewDateMs] = useState<number | undefined>(undefined);
+  const atmosphere = useMemo(
+    () => resolveDailyAtmosphere(previewDateMs ?? Date.now(), sceneOverride),
+    [previewDateMs, sceneOverride]
+  );
+  const palette = useMemo(() => getDailyWebPalette(previewDateMs ?? Date.now()), [previewDateMs]);
+  const PREVIEW_DATES: ReadonlyArray<number> = [
+    Date.UTC(2026, 11, 24, 12), // Yangi yil
+    Date.UTC(2027, 0, 14, 12),  // 14-Yanvar
+    Date.UTC(2027, 2, 8, 12),   // 8-Mart
+    Date.UTC(2027, 2, 21, 12),  // Navröz
+    Date.UTC(2027, 3, 12, 12),  // Kosmonavtika
+    Date.UTC(2027, 4, 9, 12),   // 9-May
+    Date.UTC(2027, 5, 1, 12),   // 1-Iyun
+    Date.UTC(2027, 8, 1, 12),   // Mustaqillik
+    Date.UTC(2027, 9, 1, 12),   // 1-Oktabr
+    Date.UTC(2027, 9, 31, 12),  // Halloween
+    Date.UTC(2027, 3, 18, 12),  // Bahor yomğiri
+    Date.UTC(2027, 6, 15, 12),  // Yoz
+    Date.UTC(2027, 9, 15, 12),  // Kuz
+  ];
+  const cycleNextHoliday = () => {
+    setSceneOverride(undefined);
+    const curIdx = previewDateMs ? PREVIEW_DATES.indexOf(previewDateMs) : -1;
+    setPreviewDateMs(PREVIEW_DATES[(curIdx + 1) % PREVIEW_DATES.length]);
+  };
+  useEffect(() => {
+    document.documentElement.dataset.season = atmosphere.season;
+    if (atmosphere.holiday) {
+      document.documentElement.dataset.holiday = atmosphere.holiday.id;
+    } else {
+      delete document.documentElement.dataset.holiday;
+    }
+  }, [atmosphere.season, atmosphere.holiday]);
   const cycleNextScene = () => {
     const idx = ALL_ATMOSPHERE_SCENES.findIndex((s) => s.id === atmosphere.sceneId);
     const next = ALL_ATMOSPHERE_SCENES[(idx + 1) % ALL_ATMOSPHERE_SCENES.length];
@@ -608,7 +641,7 @@ export function HiddenCatalogMiniApp() {
             <button
               type="button"
               onClick={openUploadModal}
-              className="h-10 px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-opacity hover:opacity-90 cursor-pointer"
+              className="seasonal-btn h-10 px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-opacity hover:opacity-90 cursor-pointer"
               style={primaryAccentStyle}
             >
               <Upload className="h-4 w-4" />
@@ -663,16 +696,17 @@ export function HiddenCatalogMiniApp() {
           alt={featuredItem ? featuredItem.title : "CINEROVA kino zali"}
           referrerPolicy="no-referrer"
           onError={() => setHeroPosterFailed(true)}
-          className="absolute inset-0 h-full w-full object-cover object-center opacity-35"
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-30"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-[#05070B]/90 via-[#05070B]/40 to-transparent"
+          className="absolute inset-0 bg-gradient-to-t from-[#05070B]/88 via-[#05070B]/35 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#05070B]/85 via-[#05070B]/40 to-transparent"
+          className="absolute inset-0 bg-gradient-to-r from-[#05070B]/85 via-[#05070B]/35 to-transparent"
         />
+        <SeasonalStage atmosphere={atmosphere} variant="hero" />
 
         <div className="relative z-10 w-full mx-auto max-w-[1360px] px-5 sm:px-8 lg:px-10 pt-24 pb-12 lg:pb-16">
           <div className="max-w-2xl space-y-5">
@@ -713,7 +747,7 @@ export function HiddenCatalogMiniApp() {
                 <button
                   type="button"
                   onClick={() => openPlayer(featuredItem)}
-                  className="h-11 px-6 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
+                  className="seasonal-btn h-11 px-6 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
                   style={primaryAccentStyle}
                 >
                   <Play className="h-4 w-4 fill-current" />
@@ -723,7 +757,7 @@ export function HiddenCatalogMiniApp() {
                 <button
                   type="button"
                   onClick={openUploadModal}
-                  className="h-11 px-6 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
+                  className="seasonal-btn h-11 px-6 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
                   style={primaryAccentStyle}
                 >
                   <Upload className="h-4 w-4" />
@@ -733,7 +767,7 @@ export function HiddenCatalogMiniApp() {
 
               <a
                 href="#katalog"
-                className="h-11 px-5 rounded-lg border border-white/20 bg-white/5 hover:bg-white/10 text-sm font-medium text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                className="seasonal-btn h-11 px-5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-sm font-medium text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
               >
                 <span>Katalogni köriş</span>
                 <ChevronRight className="h-4 w-4" />
@@ -796,21 +830,31 @@ export function HiddenCatalogMiniApp() {
                 {atmosphere.holiday ? atmosphere.holiday.greetingUz : `${atmosphere.sceneNameUz} (kunlik atmosfera)`}
               </span>
             </p>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <span className="text-xs text-slate-400 whitespace-nowrap">
                 Fon: <span className="text-slate-200">{atmosphere.sceneNameUz}</span>
               </span>
               <button
                 type="button"
-                onClick={cycleNextScene}
-                className="h-8 px-3 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white whitespace-nowrap transition-colors cursor-pointer"
+                onClick={cycleNextHoliday}
+                className="seasonal-btn h-8 px-3 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white whitespace-nowrap transition-colors cursor-pointer"
               >
-                Keyingi fon
+                <span>Keyingi bayram</span>
               </button>
-              {sceneOverride && (
+              <button
+                type="button"
+                onClick={cycleNextScene}
+                className="seasonal-btn h-8 px-3 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <span>Keyingi fon</span>
+              </button>
+              {(sceneOverride || previewDateMs) && (
                 <button
                   type="button"
-                  onClick={() => setSceneOverride(undefined)}
+                  onClick={() => {
+                    setSceneOverride(undefined);
+                    setPreviewDateMs(undefined);
+                  }}
                   className="h-8 px-2.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
                 >
                   Avto
@@ -859,9 +903,9 @@ export function HiddenCatalogMiniApp() {
                 </div>
                 <button
                   type="submit"
-                  className="h-11 px-4 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-sm font-medium text-white shrink-0 transition-colors cursor-pointer"
+                  className="seasonal-btn h-11 px-4 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-sm font-medium text-white shrink-0 transition-colors cursor-pointer"
                 >
-                  Topiş
+                  <span>Topiş</span>
                 </button>
               </form>
 

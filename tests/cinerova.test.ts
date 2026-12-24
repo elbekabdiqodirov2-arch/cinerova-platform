@@ -3786,9 +3786,9 @@ describe("CINEROVA Platform Testlari", () => {
     for (let day = 1; day <= 31; day++) {
       const styled = applyDailyButtonStyles(replyKbPayload, day)!;
       const kb = (styled.reply_markup as { keyboard: Array<Array<{ text: string; style?: string }>> }).keyboard;
-      for (const btn of kb.flat()) {
-        assert.equal(btn.style, undefined, `Reply keyboard button should stay neutral on day ${day}`);
-      }
+      const styles = new Set(kb.flat().map((b) => b.style ?? "default"));
+      assert.equal(styles.has("default"), false, `Reply keyboard buttons must be vibrantly colored on day ${day}`);
+      assert.ok(styles.size >= 2, `Reply keyboard buttons must use varied colors on day ${day}`);
     }
 
     // 2. Inline catalog palettes assign vibrant varied styles (primary, success, danger) across every day
@@ -5098,6 +5098,21 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(appSrc.includes("AtmosphereBackdrop"));
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
     assert.ok(tgSrc.includes("sendHolidayGreetingIfDue"));
+    assert.ok(tgSrc.includes("Array.isArray(rm.keyboard)"));
+
+    // 5. Living illustrated holiday stage (Qorbobo, Qorqiz, sleigh, gifts) & weather INSIDE buttons CSS
+    const stageSrc = fs.readFileSync(path.join(process.cwd(), "src/components/SeasonalStage.tsx"), "utf8");
+    assert.ok(stageSrc.includes("Qorbobo"));
+    assert.ok(stageSrc.includes("Qorqiz"));
+    assert.ok(stageSrc.includes("ss-sleigh"));
+    assert.ok(stageSrc.includes("ss-gift"));
+    const cssSrc = fs.readFileSync(path.join(process.cwd(), "src/index.css"), "utf8");
+    assert.ok(cssSrc.includes("btn-snow-fall"));
+    assert.ok(cssSrc.includes("btn-rain-fall"));
+    assert.ok(cssSrc.includes("btn-sun-sweep"));
+    assert.ok(cssSrc.includes("btn-leaf-drift"));
+    assert.ok(hiddenSrc.includes("SeasonalStage"));
+    assert.ok(hiddenSrc.includes("seasonal-btn"));
   });
 });
 

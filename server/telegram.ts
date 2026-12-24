@@ -1307,7 +1307,10 @@ export function applyDailyButtonStyles(
     rm.inline_keyboard = styleButtonMatrix(rm.inline_keyboard, theme, true, dayOverride);
     changed = true;
   }
-  // Keep bottom persistent Reply Keyboard clean & neutral — never harsh red/green stripes!
+  if (Array.isArray(rm.keyboard)) {
+    rm.keyboard = styleButtonMatrix(rm.keyboard, theme, false, dayOverride);
+    changed = true;
+  }
   if (!changed) return payload;
   return { ...payload, reply_markup: rm };
 }
@@ -3852,6 +3855,12 @@ async function sendHiddenSectionHome(
     `🔎 Maxfiy kodlar: faqat <code>q1, q2, ...</code> körinişida şu bölim içida işlaydi (umumiy qidirişda körinmaydi).`,
   ];
 
+  const atm = resolveDailyAtmosphere();
+  const holidayLine = atm.holiday
+    ? `\n${atm.holiday.emoji} <b>${atm.holiday.nameUz}</b> — jonli bezaklar va sovğalar platformada!`
+    : `\n${atm.seasonEmoji} <i>${atm.seasonNameUz} • ${atm.sceneNameUz}</i>`;
+  lines.push(holidayLine);
+
   const keyboard: Array<Array<Record<string, unknown>>> = [];
   if (isStaff) {
     for (let i = 0; i < hiddenCats.length; i += 2) {
@@ -3874,14 +3883,20 @@ async function sendHiddenSectionHome(
       ]);
     }
   }
-  keyboard.push([{ text: "🔎 q-kod orqali topiş", callback_data: "hidden:search" }]);
+  keyboard.push([{ text: `${atm.holiday?.emoji || atm.seasonEmoji} q-kod orqali topiş`, callback_data: "hidden:search" }]);
   if (/^https:\/\//i.test(webUrl)) {
     // Open in external browser on ais-dev- preview links so user's browser session avoids blank Telegram WebView Google login;
     // once published on a public non-dev HTTPS domain, open seamlessly inside Telegram Web App.
     if (isPrivateDevPreviewUrl(appUrl)) {
       keyboard.push([{ text: "🌐 Maxfiy katalog platformasi", url: webUrl }]);
+      if (atm.holiday) {
+        keyboard.push([{ text: `${atm.holiday.emoji} ${atm.holiday.nameUz} (jonli)`, url: webUrl }]);
+      }
     } else {
       keyboard.push([{ text: "🌐 Maxfiy katalog platformasi", web_app: { url: webUrl } }]);
+      if (atm.holiday) {
+        keyboard.push([{ text: `${atm.holiday.emoji} ${atm.holiday.nameUz} (jonli)`, web_app: { url: webUrl } }]);
+      }
     }
   }
   keyboard.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
@@ -10241,7 +10256,10 @@ export async function handleTelegramUpdate(
         normalizeUzbekForMatch(k),
       ])
     );
+    const stripMenuSymbols = (s: string) =>
+      s.replace(/^(?:[^\p{L}\p{N}]|\uFE0F|\u200D)+\s*/u, "").trim();
     const canonicalMenuNorm = ovRevNorm.get(normTextRaw) || normTextRaw;
+    const strippedMenuNorm = stripMenuSymbols(canonicalMenuNorm);
     const MENU_CANONICAL_MAP = new Map<string, string>([
       [normalizeUzbekForMatch("🔎 Qidiriş"), "🔎 Qidiriş"],
       [normalizeUzbekForMatch("🔎 Kod / Nom qidiriş"), "🔎 Qidiriş"],
@@ -10276,9 +10294,17 @@ export async function handleTelegramUpdate(
       [normalizeUzbekForMatch("ℹ️ Yordam va Aloqa"), "ℹ️ Yordam va Aloqa"],
       [normalizeUzbekForMatch("⚙️ Sozlamalar"), "ℹ️ Yordam va Aloqa"],
     ]);
-    const canonicalTextRaw = MENU_CANONICAL_MAP.get(canonicalMenuNorm) || textRaw;
+    // Also index stripped text (without emoji) so seasonal/holiday decorated buttons route identically
+    const MENU_STRIPPED_MAP = new Map<string, string>();
+    for (const [k, v] of MENU_CANONICAL_MAP.entries()) {
+      const sk = stripMenuSymbols(k);
+      if (sk && !MENU_STRIPPED_MAP.has(sk)) MENU_STRIPPED_MAP.set(sk, v);
+    }
+    const resolvedCanonical =
+      MENU_CANONICAL_MAP.get(canonicalMenuNorm) || MENU_STRIPPED_MAP.get(strippedMenuNorm);
+    const canonicalTextRaw = resolvedCanonical || textRaw;
 
-    if (MENU_CANONICAL_MAP.has(canonicalMenuNorm)) {
+    if (resolvedCanonical) {
       userDialogModes.set(mKey, "idle");
       setSozlashSessionActive(userId, false);
     }
