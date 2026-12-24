@@ -274,6 +274,9 @@ let lastBotError: string | null = null;
 let cachedBotUsername = "";
 let expirySweepInterval: ReturnType<typeof setInterval> | null = null;
 let contestSweepInterval: ReturnType<typeof setInterval> | null = null;
+let primaryBotWatchdogInterval: ReturnType<typeof setInterval> | null = null;
+let primaryBotBootInFlight = false;
+let primaryBotMetadataSynced = false;
 let personalBotWatchdogInterval: ReturnType<typeof setInterval> | null = null;
 
 // Personal bots active polling controllers keyed by botId
@@ -17354,6 +17357,44 @@ export function stopTelegramPolling(persistDisable = true): void {
   }
 }
 
+async function ensurePrimaryBotConnectedAndPolling(): Promise<void> {
+  if (primaryBotBootInFlight) return;
+  const token = getBotToken();
+  if (!token) return;
+  primaryBotBootInFlight = true;
+  try {
+    const [meRes, webhookRes] = await Promise.all([
+      callTelegram<{ username: string }>("getMe"),
+      callTelegram<{ url?: string }>("getWebhookInfo"),
+    ]);
+    cachedBotUsername = `@${meRes.username}`;
+    if (!primaryBotMetadataSynced) {
+      primaryBotMetadataSynced = true;
+      // Sync clean Uzbek search metadata (helps Telegram index kino/serial/multfilm queries)
+      void Promise.allSettled([
+        callTelegram("setMyShortDescription", {
+          short_description: "Kino bot — yangi özbekça filmlar, seriallar, multfilmlar va qulay kino kodlari katalogi.",
+        }),
+        callTelegram("setMyDescription", {
+          description:
+            "CINEROVA — özbek tilidagi yangi kinolar, premyeralar, seriallar va multfilmlarni kod yoki nomi orqali tez topiş uçun qulay kino bot.",
+        }),
+        syncTelegramMenuCommands(token),
+      ]);
+    }
+    if (!webhookRes.url && getPollingEnabled() && !pollingActive) {
+      await startTelegramPolling();
+      console.log("CINEROVA Telegram bot polling started automatically.");
+    }
+  } catch (err) {
+    lastBotError =
+      err instanceof Error ? err.message : "Botni ishga tushirishda xatolik";
+    logToFile("ERROR", `Boot polling failed: ${lastBotError}`);
+  } finally {
+    primaryBotBootInFlight = false;
+  }
+}
+
 export async function initTelegramBotOnBoot(): Promise<void> {
   registerAiBroadcastDispatcher(broadcastToTelegramUsers);
 
@@ -17395,34 +17436,17 @@ export async function initTelegramBotOnBoot(): Promise<void> {
     }, 60_000);
   }
 
-  const token = getBotToken();
-  if (!token) return;
-  try {
-    const [meRes, webhookRes] = await Promise.all([
-      callTelegram<{ username: string }>("getMe"),
-      callTelegram<{ url?: string }>("getWebhookInfo"),
-    ]);
-    cachedBotUsername = `@${meRes.username}`;
-    // Sync clean Uzbek search metadata (helps Telegram index kino/serial/multfilm queries)
-    void Promise.allSettled([
-      callTelegram("setMyShortDescription", {
-        short_description: "Kino bot — yangi özekça filmlar, seriallar, multfilmlar va qulay kino kodlari katalogi.",
-      }),
-      callTelegram("setMyDescription", {
-        description:
-          "CINEROVA — özek tilidagi yangi kinolar, premyeralar, seriallar va multfilmlarni kod yoki nomi orqali tez topiş uçun qulay kino bot.",
-      }),
-      syncTelegramMenuCommands(getBotToken() || ""),
-    ]);
-    if (!webhookRes.url && getPollingEnabled()) {
-      await startTelegramPolling();
-      console.log("CINEROVA Telegram bot polling started automatically.");
-    }
-  } catch (err) {
-    lastBotError =
-      err instanceof Error ? err.message : "Botni ishga tushirishda xatolik";
-    logToFile("ERROR", `Boot polling failed: ${lastBotError}`);
+  // Keep-alive watchdog for primary bot so transient boot/network "fetch failed" never leaves it offline
+  if (!primaryBotWatchdogInterval) {
+    primaryBotWatchdogInterval = setInterval(() => {
+      if (!pollingActive && getPollingEnabled() && getBotToken()) {
+        void ensurePrimaryBotConnectedAndPolling();
+      }
+    }, 25_000);
+    primaryBotWatchdogInterval.unref?.();
   }
+
+  await ensurePrimaryBotConnectedAndPolling();
 }
 
 export async function broadcastToTelegramUsers(params: {
