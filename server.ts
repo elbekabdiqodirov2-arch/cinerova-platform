@@ -175,6 +175,14 @@ import {
   startCloudBackupSchedulers,
   syncSnapshotToCloud,
 } from "./server/cloudBackup.ts";
+import {
+  getResolvedYouTubeStream,
+  getYouTubeThumbnailBuffer,
+  getYouTubeTrending,
+  getYouTubeVideoDetails,
+  isValidYouTubeId,
+  searchYouTubeVideos,
+} from "./server/youtube.ts";
 import type {
   AdminPermissions,
   AiRolePermissionRule,
@@ -421,6 +429,124 @@ async function startServer() {
     const sceneOverride = isValidAtmosphereSceneId(rawScene) ? rawScene : undefined;
     const atmosphere = resolveDailyAtmosphere(dateMs, sceneOverride);
     res.json({ ok: true, atmosphere, scenes: ALL_ATMOSPHERE_SCENES });
+  });
+
+  // In-bot YouTube proxy routes (allows browsing, thumbnails, and streaming even on blocked PCs)
+  app.get("/api/youtube/trending", async (req, res) => {
+    try {
+      const category = typeof req.query.category === "string" ? req.query.category : "trending";
+      const items = await getYouTubeTrending(category);
+      res.json({ ok: true, items });
+    } catch {
+      res.status(502).json({ error: "YouTube videolarini olib bölmadi." });
+    }
+  });
+
+  app.get("/api/youtube/search", async (req, res) => {
+    try {
+      const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      if (!q) {
+        const items = await getYouTubeTrending("trending");
+        res.json({ ok: true, items });
+        return;
+      }
+      const items = await searchYouTubeVideos(q, 18);
+      res.json({ ok: true, items });
+    } catch {
+      res.status(502).json({ error: "Qidirişda xatolik yuz berdi." });
+    }
+  });
+
+  app.get("/api/youtube/video/:id", async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    if (!isValidYouTubeId(id)) {
+      res.status(400).json({ error: "Noto‘g‘ri video ID." });
+      return;
+    }
+    try {
+      const video = await getYouTubeVideoDetails(id);
+      if (!video) {
+        res.status(404).json({ error: "Video topilmadi." });
+        return;
+      }
+      res.json({ ok: true, video });
+    } catch {
+      res.status(502).json({ error: "Video malumotlarini olib bölmadi." });
+    }
+  });
+
+  app.get("/api/youtube/thumb/:id", async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    if (!isValidYouTubeId(id)) {
+      res.status(400).end();
+      return;
+    }
+    const thumb = await getYouTubeThumbnailBuffer(id);
+    if (!thumb) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader("Content-Type", thumb.contentType);
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.send(thumb.buffer);
+  });
+
+  app.get("/api/youtube/stream/:id", async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    if (!isValidYouTubeId(id)) {
+      res.status(400).json({ error: "Noto‘g‘ri video ID." });
+      return;
+    }
+    const resolved = await getResolvedYouTubeStream(id);
+    if (!resolved) {
+      res.status(404).json({ error: "Direct stream unavailable", fallbackEmbed: true });
+      return;
+    }
+    try {
+      const headers: Record<string, string> = {
+        "User-Agent": "com.google.android.youtube/19.44.38 (Linux; U; Android 14)",
+      };
+      if (typeof req.headers.range === "string") {
+        headers.Range = req.headers.range;
+      }
+      const upstream = await fetch(resolved.url, {
+        headers,
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        res.status(502).end();
+        return;
+      }
+      res.status(upstream.status);
+      res.setHeader("Content-Type", upstream.headers.get("content-type") || resolved.mimeType);
+      res.setHeader("Accept-Ranges", "bytes");
+      const cl = upstream.headers.get("content-length");
+      const cr = upstream.headers.get("content-range");
+      if (cl) res.setHeader("Content-Length", cl);
+      if (cr) res.setHeader("Content-Range", cr);
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+      const reader = upstream.body.getReader();
+      req.on("close", () => {
+        void reader.cancel().catch(() => undefined);
+      });
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && !res.writableEnded) {
+          res.write(Buffer.from(value));
+        }
+      }
+      res.end();
+    } catch {
+      if (!res.headersSent) {
+        res.status(502).end();
+      } else {
+        res.end();
+      }
+    }
   });
 
   app.post("/api/kino/auth/verify-actor", (req, res) => {

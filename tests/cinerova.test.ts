@@ -3597,31 +3597,25 @@ describe("CINEROVA Platform Testlari", () => {
       },
     };
 
-    const allowedStyles = new Set(["primary", "success", "danger", undefined]);
-    const themeSignatures = new Set<string>();
+    const allowedStyles = new Set(["primary", "danger", undefined]);
     for (let day = 1; day <= 31; day++) {
-      const theme = getDailyButtonTheme(day);
       const styled = applyDailyButtonStyles(samplePayload, day)!;
       const kb = (styled.reply_markup as { inline_keyboard: Array<Array<{ text: string; style?: string }>> }).inline_keyboard;
       const flat = kb.flat();
       for (const btn of flat) {
         assert.ok(allowedStyles.has(btn.style), `Unexpected button style: ${String(btn.style)}`);
       }
-      // Every regular button is vibrantly colored with VARIED Telegram styles per menu (never flat neutral/monochrome)
+      // Normal buttons remain neutral (no rainbow colors per user mandate)
       const regularStyles = new Set(
         flat.filter((b) => !/^(?:●|• )/.test(b.text)).map((b) => b.style ?? "default")
       );
-      assert.equal(regularStyles.has("default"), false, `Regular buttons must stay colored on day ${day}`);
-      assert.ok(regularStyles.size >= 2, `Expected varied button colors on day ${day}`);
-      // Selected buttons stand out in a single unified vibrant accent style
+      assert.deepEqual([...regularStyles], ["default"], `Regular buttons must stay clean neutral on day ${day}`);
+      // Selected buttons stay blue (primary)
       const selectedStyles = new Set(
         flat.filter((b) => /^(?:●|• )/.test(b.text)).map((b) => b.style ?? "default")
       );
-      assert.equal(selectedStyles.size, 1, `Expected ONE unified selected color on day ${day}`);
-      assert.equal(selectedStyles.has("default"), false, `Selected button must stay colored on day ${day}`);
-      themeSignatures.add(`${theme.base ?? "default"}:${theme.selected ?? "default"}`);
+      assert.deepEqual([...selectedStyles], ["primary"], `Selected buttons must be blue (primary) on day ${day}`);
     }
-    assert.ok(themeSignatures.size >= 9, "Expected multiple cohesive daily base+selected button themes rotating across the month");
 
     // Original payload must not be mutated
     const origBtn = (samplePayload.reply_markup as { inline_keyboard: Array<Array<{ style?: string }>> }).inline_keyboard[0][0];
@@ -3646,15 +3640,10 @@ describe("CINEROVA Platform Testlari", () => {
       1
     )!;
     const semKb = (semanticPayload.reply_markup as { inline_keyboard: Array<Array<{ style?: string }>> }).inline_keyboard;
-    const day1Theme = getDailyButtonTheme(1);
     assert.equal(semKb[0][0].style, "danger");
-    assert.equal(semKb[0][1].style, day1Theme.selected);
+    assert.equal(semKb[0][1].style, "primary");
     assert.equal(semKb[1][0].style, "danger");
-    assert.ok(
-      semKb[1][1].style === "primary" ||
-        semKb[1][1].style === "success" ||
-        semKb[1][1].style === "danger"
-    );
+    assert.equal(semKb[1][1].style, undefined);
   });
 
   it("40. Movie franchises show clean chronological film titles (no fasl/qism), single-season omits 1-mavsum, multi-season avoids duplicate qism, bare numeric titles detected (Screenshots 454-456)", () => {
@@ -3803,34 +3792,26 @@ describe("CINEROVA Platform Testlari", () => {
       const styled = applyDailyButtonStyles(replyKbPayload, day)!;
       const kb = (styled.reply_markup as { keyboard: Array<Array<{ text: string; style?: string }>> }).keyboard;
       const styles = new Set(kb.flat().map((b) => b.style ?? "default"));
-      assert.equal(styles.has("default"), false, `Reply keyboard buttons must be vibrantly colored on day ${day}`);
-      assert.ok(styles.size >= 2, `Reply keyboard buttons must use varied colors on day ${day}`);
+      assert.deepEqual([...styles], ["default"], `Reply keyboard buttons must stay clean neutral on day ${day}`);
     }
 
-    // 2. Inline catalog palettes assign vibrant varied styles (primary, success, danger) across every day
+    // 2. Inline buttons stay neutral except selected (primary blue) and destructive (danger red)
     const inlineCatalog: Record<string, unknown> = {
       chat_id: 1,
       text: "Katalog",
       reply_markup: {
         inline_keyboard: [
-          [{ text: "Kino 1", callback_data: "m:1" }, { text: "Kino 2", callback_data: "m:2" }],
-          [{ text: "Kino 3", callback_data: "m:3" }, { text: "Kino 4", callback_data: "m:4" }],
+          [{ text: "Kino 1", callback_data: "m:1" }, { text: "● Tanlangan", callback_data: "m:2" }],
+          [{ text: "🗑 Öçiriş", callback_data: "del:1" }, { text: "Kino 4", callback_data: "m:4" }],
         ],
       },
     };
-    const seenCatalogBases = new Set<string>();
-    for (let day = 1; day <= 31; day++) {
-      const styled = applyDailyButtonStyles(inlineCatalog, day)!;
-      const kb = (styled.reply_markup as { inline_keyboard: Array<Array<{ style?: string }>> }).inline_keyboard;
-      const dayStyles = new Set(kb.flat().map((b) => b.style ?? "default"));
-      assert.equal(dayStyles.has("default"), false, `Catalog inline buttons must never be uncolored on day ${day}`);
-      assert.ok(dayStyles.size >= 2, `Catalog inline buttons must use varied colors on day ${day}`);
-      for (const s of dayStyles) seenCatalogBases.add(s);
-    }
-    assert.deepEqual(
-      [...seenCatalogBases].sort(),
-      ["danger", "primary", "success"]
-    );
+    const styledCat = applyDailyButtonStyles(inlineCatalog, 25)!;
+    const kbCat = (styledCat.reply_markup as { inline_keyboard: Array<Array<{ text: string; style?: string }>> }).inline_keyboard.flat();
+    assert.equal(kbCat[0].style, undefined);
+    assert.equal(kbCat[1].style, "primary");
+    assert.equal(kbCat[2].style, "danger");
+    assert.equal(kbCat[3].style, undefined);
 
     // 3. Manual movie & episode rename helper works cleanly
     const mv = upsertMovie({
@@ -4800,10 +4781,10 @@ describe("CINEROVA Platform Testlari", () => {
     const flatLabels = userKb.keyboard.flat().map((b) => b.text);
     assert.equal(flatLabels.some((t) => /Yuklab oliş|Qöşiq topiş/i.test(t)), false);
 
-    // 3. Kino topiş remains inside 🎬 Katalog as an info feature ("fişka") + inline trigger
+    // 3. Extra features consolidated cleanly into ONE ✨ İmkomiyatlar hub + ▶️ YouTube button inside 🎬 Katalog
     const catPayload = buildCatalogCategoriesPayload();
-    assert.match(catPayload.text, /Fişka:/i);
-    assert.ok(catPayload.inline_keyboard.flat().some((b) => b.callback_data === "media:find"));
+    assert.match(catPayload.text, /İmkomiyatlar/i);
+    assert.ok(catPayload.inline_keyboard.flat().some((b) => b.callback_data === "eng:hub"));
 
     // 4. telegram.ts handles forwarded Telegram stories explicitly & has no downloader/music flows
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
@@ -5031,9 +5012,9 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(resolvedQ3);
     assert.equal(resolvedQ3!.id, qRows[0].id);
 
-    // 3. Boot migration bumped to v7 & forwarded channel video import calls scheduleImportedMediaCleanup
+    // 3. Boot migration bumped to v8 & forwarded channel video import calls scheduleImportedMediaCleanup
     const dbSrc = fs.readFileSync(path.join(process.cwd(), "server/database.ts"), "utf8");
-    assert.ok(dbSrc.includes("migration_catalog_clean_group_v7"));
+    assert.ok(dbSrc.includes("migration_catalog_clean_group_v8"));
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
     const cleanupCalls = tgSrc.match(/scheduleImportedMediaCleanup\(/g) ?? [];
     assert.ok(cleanupCalls.length >= 11, `Expected >=11 cleanup calls (incl. channel forward imported + duplicate), got ${cleanupCalls.length}`);
@@ -5076,13 +5057,13 @@ describe("CINEROVA Platform Testlari", () => {
     assert.equal(seedsSeen.size, 30);
     assert.ok(huesSeen.size >= 25);
 
-    // 3. Telegram button styling on Dec 24 (dayOverride = 24) colors EVERY regular button with varied styles
+    // 3. Telegram menus stay clean neutral — ONLY selected button is blue (primary), delete/cancel is red (danger)
     const styled = applyDailyButtonStyles(
       {
         reply_markup: {
           inline_keyboard: [
             [{ text: "Temir odam", callback_data: "m:1" }, { text: "Qasoskorlar", callback_data: "m:2" }],
-            [{ text: "Akvamen", callback_data: "m:3" }, { text: "Adolat ligasi", callback_data: "m:4" }],
+            [{ text: "❌ Bekor qiliş", callback_data: "cancel" }, { text: "Adolat ligasi", callback_data: "m:4" }],
             [{ text: "● 1-sahifa", callback_data: "p:1" }, { text: "Keyingi", callback_data: "p:2" }],
           ],
         },
@@ -5090,17 +5071,11 @@ describe("CINEROVA Platform Testlari", () => {
       24
     ) as { reply_markup: { inline_keyboard: Array<Array<{ text: string; style?: string }>> } };
 
-    const stylesUsed = new Set<string>();
-    for (const row of styled.reply_markup.inline_keyboard) {
-      for (const btn of row) {
-        assert.ok(
-          btn.style === "primary" || btn.style === "success" || btn.style === "danger",
-          `Button "${btn.text}" missing vibrant color on Dec 24 (got ${String(btn.style)})`
-        );
-        stylesUsed.add(btn.style);
-      }
-    }
-    assert.equal(stylesUsed.size, 3, `Expected all 3 distinct Telegram colors on Dec 24, got ${Array.from(stylesUsed).join(",")}`);
+    const flatStyled = styled.reply_markup.inline_keyboard.flat();
+    assert.equal(flatStyled.find((b) => b.text === "Temir odam")?.style, undefined);
+    assert.equal(flatStyled.find((b) => b.text === "Qasoskorlar")?.style, undefined);
+    assert.equal(flatStyled.find((b) => b.text === "❌ Bekor qiliş")?.style, "danger");
+    assert.equal(flatStyled.find((b) => b.text === "● 1-sahifa")?.style, "primary");
 
     // 4. Web & Server integration wiring
     const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
@@ -5363,6 +5338,40 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("declineChatJoinRequest"), "Bot must call declineChatJoinRequest");
     assert.ok(tgSrc.includes("Do NOT auto-unmute on /start grp_"), "Bot must not auto-unmute before manual Tasdiqlash press");
     assert.ok(tgSrc.includes("sentToDm"), "Group warning must try sending privately to DM first");
+  });
+
+  it("60. Neytral tugmalar (faqat kök/qizil), yagona İmkomiyatlar tugmasi, aniq janr aniqlagich (AI+lug‘at) va bot içidagi YouTube proxy platformasi", async () => {
+    const dbMod = await import("../server/database.ts");
+    const ytMod = await import("../server/youtube.ts");
+
+    // 1. Accurate title -> genre resolution (including stripping SEO spam)
+    assert.equal(dbMod.inferAccurateMovieGenre("Avatar: Suv yöli", "KINO OZBEK TILIDA"), "Fantastika, Sarguzasht");
+    assert.equal(dbMod.inferAccurateMovieGenre("Vaqt", "ФИЛЬМ ВРЕМЯ СМОТРЕТЬ"), "Fantastika, Triller");
+    assert.equal(dbMod.inferAccurateMovieGenre("Taxtlar o‘yini", ""), "Fantastika, Drama");
+    assert.equal(dbMod.inferAccurateMovieGenre("Uyda yolg‘iz", "Boshqa"), "Komediya, Oilaviy");
+    assert.equal(dbMod.inferAccurateMovieGenre("Şrek", ""), "Multfilm, Komediya");
+
+    // 2. YouTube proxy ID safety & categories
+    assert.equal(ytMod.isValidYouTubeId("dQw4w9WgXcQ"), true);
+    assert.equal(ytMod.isValidYouTubeId("../etc/passwd"), false);
+    assert.ok(ytMod.YOUTUBE_CATEGORIES.length >= 6);
+
+    // 3. Routes & UI wiring
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(srvSrc.includes('"/api/youtube/search"'));
+    assert.ok(srvSrc.includes('"/api/youtube/trending"'));
+    assert.ok(srvSrc.includes('"/api/youtube/thumb/:id"'));
+    assert.ok(srvSrc.includes('"/api/youtube/stream/:id"'));
+
+    const appSrc = fs.readFileSync(path.join(process.cwd(), "src/App.tsx"), "utf8");
+    assert.ok(appSrc.includes('"/youtube"'));
+    assert.ok(appSrc.includes("YouTubeMiniApp"));
+
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("sendEngagementHub"));
+    assert.ok(tgSrc.includes("eng:hub"));
+    assert.ok(tgSrc.includes("lookupAccurateMovieMetadataOnInternet"));
+    assert.ok(tgSrc.includes("/youtube"));
   });
 });
 

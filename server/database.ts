@@ -1717,12 +1717,12 @@ function runMigrations(db: DatabaseSync): void {
     });
   }
 
-  // Automatic catalog cleanup, Uzbek title normalization, multi-part franchise grouping (incl. Avatar), import-spam description & SEO genre cleanup
-  const cleanGroupV7 = getSettingJson<boolean>(db, "migration_catalog_clean_group_v7", false);
-  if (!cleanGroupV7) {
+  // Automatic catalog cleanup, Uzbek title normalization, multi-part franchise grouping (incl. Avatar), import-spam description, SEO genre cleanup & accurate genre inference
+  const cleanGroupV8 = getSettingJson<boolean>(db, "migration_catalog_clean_group_v8", false);
+  if (!cleanGroupV8) {
     try {
       reorganizeAndCleanCatalog(db);
-      setSettingJson(db, "migration_catalog_clean_group_v7", true);
+      setSettingJson(db, "migration_catalog_clean_group_v8", true);
     } catch {
       // Never block DB startup on cleanup migration
     }
@@ -10795,6 +10795,58 @@ export function sanitizeMovieGenre(rawGenre?: string | null): string {
   return finalParts.join(", ");
 }
 
+const KNOWN_TITLE_GENRE_RULES: Array<[RegExp, string]> = [
+  [/\bavatar\b/i, "Fantastika, Sarguzasht"],
+  [/\bvaqt\b|\bin time\b/i, "Fantastika, Triller"],
+  [/\btaxtlar\s*o.?yini\b|\bgame of thrones\b/i, "Fantastika, Drama"],
+  [/\bborsa\s*kelmas\b|\bfrom\b/i, "Fantastika, Triller"],
+  [/\bgarri\s*potter\b|\bharry potter\b/i, "Fantastika, Sarguzasht"],
+  [/\buzuklar\s*hukmdori\b|\bqudrat\s*uzuklari\b|\blord of the rings\b/i, "Fantastika, Sarguzasht"],
+  [/\bqasoskorlar\b|\bavengers\b|\btemir\s*odam\b|\biron man\b|\borgimchak\b|\bspider/i, "Fantastika, Jangari"],
+  [/\bdoktor\s*strenj\b|\bdoctor strange\b|\bakvamen\b|\badolat\s*ligasi\b|\bjustice league\b/i, "Fantastika, Jangari"],
+  [/\btransformerlar\b|\btransformers\b|\bmatritsa\b|\bmatrix\b|\byulduzlar\s*jangi\b/i, "Fantastika, Jangari"],
+  [/\binterstellar\b|\bduna\b|\bdune\b|\bmatritsa\b|\bterminator\b/i, "Fantastika"],
+  [/\bforsaj\b|\bfast\s*(&|and)?\s*furious\b|\bjon\s*uik\b|\bjohn wick\b|\bbetmen\b|\bbatman\b/i, "Jangari, Triller"],
+  [/\bkarib\s*dengizi\b|\bpirates of the caribbean\b|\bindiana\b/i, "Sarguzasht, Fantastika"],
+  [/\bkalmar\s*o.?yini\b|\bsquid game\b/i, "Triller, Drama"],
+  [/\buenzdey\b|\bvenzdey\b|\bwednesday\b|\bsherlock\b|şerlok/i, "Detektiv, Fantastika"],
+  [/\buyda\s*yolg.?iz\b|\bhome alone\b|\bmr\.?\s*bean\b|\bbin\b/i, "Komediya, Oilaviy"],
+  [/\btaksi\b|\btaxi\b|\bmaska\b|\bmask\b/i, "Komediya, Jangari"],
+  [/\btitanik\b|\btitanic\b|\btristan\s*va\s*izolda\b/i, "Melodrama, Drama"],
+  [/\bel\s*kamino\b|\bbreaking bad\b|\bmustaqil\b|\bpulp fiction\b|\bmafia\b|\bqarz\b/i, "Kriminal, Drama"],
+  [/\bsonggi\s*bahodir\b|\bso.?nggi\s*bahodir\b/i, "Fantastika, Sarguzasht"],
+  [/\bshrek\b|şrek|\bmuzlik\s*davri\b|\bkung\s*fu\s*panda\b|\bmadagaskar\b|\bqirol\s*sher\b|\btom\s*va\s*jerri\b/i, "Multfilm, Komediya"],
+  [/\bjodugar\b|\bwitcher\b|\bdrakula\b|\bvampir\b/i, "Fantastika, Triller"],
+  [/\boppengeymer\b|\bnapoleon\b|\bgladiator\b|\bsheryurak\b|\bbraveheart\b|\btroya\b/i, "Tarixiy, Drama"],
+  [/\bford\s*ferrari/i, "Drama, Biografik"],
+  [/\bqorqinch\b|\bastral\b|\bscream\b|\bjin\b|\bzombi\b|\bannabel\b|\bkonjuring\b|\bit\b|\bqotil\b/i, "Qo‘rqinchli, Triller"],
+  [/\bsevgim\b|\bmuhabbat\b|\byuragim\b|\bishq\b|\bsizni\s*sevaman\b/i, "Melodrama"],
+  [/\bjang\b|\burush\b|\bsoldat\b|\bsnayper\b|\bpolitsiya\b|\bkomando\b|\bmergan\b/i, "Jangari"],
+  [/\bnaruto\b|\battack on titan\b|\bone piece\b|\bdeath note\b|\bdemon slayer\b/i, "Anime, Jangari"],
+];
+
+export function inferAccurateMovieGenre(
+  title: string,
+  rawGenre?: string | null,
+  categoryId?: string | null
+): string {
+  const sanitized = sanitizeMovieGenre(rawGenre);
+  if (
+    sanitized &&
+    !/^(?:kino|film|serial|boshqa|boshqalar|boşqa|noma.?lum|video)$/i.test(sanitized)
+  ) {
+    return sanitized;
+  }
+  const probe = `${title || ""}`.trim();
+  for (const [re, genre] of KNOWN_TITLE_GENRE_RULES) {
+    if (re.test(probe)) return genre;
+  }
+  if (categoryId === "multfilm") return "Multfilm, Oilaviy";
+  if (categoryId === "anime") return "Anime, Fantastika";
+  if (categoryId === "serial") return "Drama, Serial";
+  return "Kino";
+}
+
 export function stripImportSpamDescription(rawDesc?: string | null): string {
   const d = String(rawDesc || "").trim();
   if (!d) return "";
@@ -12263,7 +12315,7 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
       const origDesc = String(row.description || "");
       const cleanedDesc = stripImportSpamDescription(origDesc);
       const origGenre = String(row.genre || "");
-      const cleanedGenre = sanitizeMovieGenre(origGenre);
+      const cleanedGenre = inferAccurateMovieGenre(workingTitle, origGenre, origCat);
 
       if (cleanTitle && cleanTitle !== rawTitle) {
         db.prepare("UPDATE movies SET title = ?, category_id = ?, description = ?, genre = ?, updated_at = ? WHERE id = ?").run(

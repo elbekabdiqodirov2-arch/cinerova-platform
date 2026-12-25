@@ -13,6 +13,7 @@ import { CommandsPanel } from "./components/CommandsPanel";
 import { ArenaMiniApp } from "./components/ArenaMiniApp";
 import { AtmosphereBackdrop } from "./components/AtmosphereBackdrop";
 import { HiddenCatalogMiniApp } from "./components/HiddenCatalogMiniApp";
+import { YouTubeMiniApp } from "./components/YouTubeMiniApp";
 import { resolveDailyAtmosphere } from "./utils/atmosphere";
 import { KinoSidebar } from "./components/KinoSidebar";
 import { LiveBotSimulator } from "./components/LiveBotSimulator";
@@ -149,6 +150,9 @@ export default function App() {
     }
     if (cleanPath === "/arena" || cleanPath === "/oyin" || cleanPath === "/chat") {
       return <ArenaMiniApp />;
+    }
+    if (cleanPath === "/youtube" || cleanPath === "/yt") {
+      return <YouTubeMiniApp />;
     }
   }
 

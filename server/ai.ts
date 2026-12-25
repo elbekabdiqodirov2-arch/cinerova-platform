@@ -7037,6 +7037,64 @@ export async function checkImportedSequelsOnInternet(
   }
 }
 
+export async function lookupAccurateMovieMetadataOnInternet(params: {
+  title: string;
+  year?: number;
+  categoryId?: string;
+}): Promise<{ genre?: string; cleanTitle?: string; year?: number } | null> {
+  const ai = getGeminiClient();
+  const rawTitle = String(params.title || "").trim();
+  if (!ai || rawTitle.length < 2) return null;
+  try {
+    const resp = await generateContentWithRetry(
+      ai,
+      {
+        model: MODEL_NAME,
+        contents: [
+          `Google Search orqali "${rawTitle}"${params.year ? ` (${params.year})` : ""} (${params.categoryId || "kino"}) filmining/serialining haqiqiy janrini, yilini va töğri özbekça nomini aniqlang.`,
+          `Faqat quyidagi ruxsat etilgan janrlardan 1-2 tasini vergul bilan qaytaring: Jangari, Fantastika, Sarguzasht, Komediya, Drama, Qo‘rqinchli, Triller, Multfilm, Tarixiy, Melodrama, Detektiv, Hujjatli, Anime, Oilaviy, Kriminal.`,
+        ].join("\n"),
+        config: {
+          tools: [{ googleSearch: {} }],
+          systemInstruction: [
+            `Siz kino ma’lumotnomasi mutaxassisisiz. Faqat JSON qaytaring: {"cleanTitle":"...","genre":"...","year":2024}.`,
+            `Heç qaçon SEO kalit sözlar yoki "ozbek tilida", "kino" kabi umumiy sözlarni janrga yozmang.`,
+            NEW_UZBEK_ORTHOGRAPHY_RULE,
+          ].join("\n"),
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              cleanTitle: { type: Type.STRING },
+              genre: { type: Type.STRING },
+              year: { type: Type.NUMBER },
+            },
+            required: ["genre"],
+          },
+        },
+      },
+      "lookup_accurate_movie_genre"
+    );
+    const parsed = JSON.parse((resp.text ?? "{}").trim()) as {
+      cleanTitle?: string;
+      genre?: string;
+      year?: number;
+    };
+    const g = String(parsed.genre || "").trim();
+    if (!g) return null;
+    return {
+      genre: toNewUzbek(g).slice(0, 48),
+      cleanTitle: parsed.cleanTitle ? toNewUzbek(parsed.cleanTitle, [rawTitle]).slice(0, 80) : undefined,
+      year:
+        typeof parsed.year === "number" && parsed.year >= 1920 && parsed.year <= 2030
+          ? Math.round(parsed.year)
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function normalizeCatalogTitlesWithAi(
   items: Array<{ id: string; title: string; categoryId?: string; caption?: string; year?: number }>
 ): Promise<AiNormalizedTitleItem[]> {

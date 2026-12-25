@@ -226,6 +226,7 @@ import {
   type BatchEpisodeInputItem,
   type ContestParticipant,
   type ContestRecord,
+  getDb,
 } from "./database.ts";
 import {
   buildMissingMoviesReport,
@@ -246,6 +247,7 @@ import {
   checkImportedSequelsOnInternet,
   classifyAndNormalizeUploadedMedia,
   identifyTitleFromVideoThumbnail,
+  lookupAccurateMovieMetadataOnInternet,
   registerAiBroadcastDispatcher,
   runFullCatalogAiCleanup,
   runUnifiedAiTurn,
@@ -823,9 +825,10 @@ function renderWatchPollMessage(
   const rows: Array<Array<Record<string, unknown>>> = [];
   for (const opt of poll.options) {
     const pct = poll.totalVotes > 0 ? Math.round((opt.votes / poll.totalVotes) * 100) : 0;
-    const filled = Math.round(pct / 20);
-    const bar = "▓".repeat(filled) + "░".repeat(Math.max(0, 5 - filled));
-    lines.push(`🎬 <b>${escapeHtml(opt.title)}</b> (${opt.year}) — ${opt.votes} ovoz (${pct}%) ${bar}`);
+    const filled = Math.round(pct / 12.5);
+    const bar = "▰".repeat(Math.min(8, filled)) + "▱".repeat(Math.max(0, 8 - filled));
+    lines.push(`🎬 <b>${escapeHtml(opt.title)}</b> (${opt.year})`);
+    lines.push(`${bar} ${pct}% (${opt.votes} ovoz)`);
     rows.push([
       {
         text: `👍 ${opt.title} (${opt.votes})`,
@@ -837,11 +840,52 @@ function renderWatchPollMessage(
     `https://t.me/${handle}?start=poll_${poll.id}`
   )}&text=${encodeURIComponent("🍿 Bugun keçasiga qaysi filmni birga köramiz? Ovoz bering!")}`;
   rows.push([{ text: "📤 Döstlarga yuboriş (ovoz yig‘iş)", url: shareUrl }]);
-  rows.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
+  rows.push([
+    { text: "⬅️ İmkomiyatlar", callback_data: "eng:hub" },
+    { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+  ]);
   return {
     text: lines.join("\n"),
     reply_markup: { inline_keyboard: rows },
   };
+}
+
+async function enrichMovieGenreAndNotify(
+  token: string,
+  movie: MovieItem,
+  isNewEpisode: boolean,
+  epLabel?: string
+): Promise<void> {
+  let activeMovie = movie;
+  try {
+    const currentClean = sanitizeMovieGenre(movie.genre);
+    const needsLookup =
+      !currentClean ||
+      /^(?:kino|film|serial|boshqa|boshqalar|boşqa|noma.?lum|video)$/i.test(currentClean);
+    if (needsLookup && !isNewEpisode) {
+      const online = await lookupAccurateMovieMetadataOnInternet({
+        title: movie.title,
+        year: movie.year,
+        categoryId: movie.categoryId,
+      });
+      if (online?.genre) {
+        const db = getDb();
+        const nextGenre = sanitizeMovieGenre(online.genre) || online.genre;
+        const nextYear = online.year || movie.year;
+        db.prepare("UPDATE movies SET genre = ?, year = ?, updated_at = ? WHERE id = ?").run(
+          nextGenre,
+          nextYear,
+          Date.now(),
+          movie.id
+        );
+        activeMovie = { ...movie, genre: nextGenre, year: nextYear };
+        scheduleCloudSync();
+      }
+    }
+  } catch {
+    // Non-blocking enrichment
+  }
+  await notifySubscribersForNewMedia(token, activeMovie, isNewEpisode, epLabel);
 }
 
 async function notifySubscribersForNewMedia(
@@ -1366,39 +1410,32 @@ function getSemanticButtonStyle(label: string): TelegramButtonStyle | undefined 
 
 function styleButtonMatrix(
   rows: unknown[],
-  theme: DailyCohesiveTheme,
+  _theme: DailyCohesiveTheme,
   respectSemantic: boolean,
-  dayOverride?: number
+  _dayOverride?: number
 ): unknown[] {
-  const atmosphere = resolveDailyAtmosphere(
-    typeof dayOverride === "number" && Number.isFinite(dayOverride)
-      ? Date.UTC(2026, 11, ((Math.floor(dayOverride) - 1) % 31 + 31) % 31 + 1, 12)
-      : Date.now()
-  );
-  const order = atmosphere.palette.telegramOrder; // Always 3 vibrant styles: primary, success, danger
-  const rowShift = atmosphere.dayOfYear % 3;
-
-  return rows.map((row, rowIdx) => {
+  // Clean neutral Telegram menus (user requested removing all rainbow colors):
+  // - Selected / active buttons -> blue (primary)
+  // - Delete / remove / reject / cancel buttons -> red (danger)
+  // - All other buttons -> neutral native Telegram style (no color override)
+  return rows.map((row) => {
     if (!Array.isArray(row)) return row;
-    return row.map((btn, colIdx) => {
+    return row.map((btn) => {
       if (!btn || typeof btn !== "object") return btn;
       const btnObj = btn as Record<string, unknown>;
-      if (btnObj.style === B || btnObj.style === G || btnObj.style === R) {
-        return btnObj;
-      }
       const text = typeof btnObj.text === "string" ? btnObj.text : "";
-      let chosen: TelegramButtonStyle;
-      if (isSelectedButtonLabel(text)) {
-        // Keep active/selected buttons prominently contrasted
-        const preferred = theme.selected;
-        chosen = preferred === B || preferred === G || preferred === R ? preferred : order[2];
-      } else if (respectSemantic && getSemanticButtonStyle(text) === R) {
-        chosen = R;
-      } else {
-        // Varied, vibrant color for every button across rows & columns (never flat neutral/monochrome)
-        chosen = order[(rowIdx + colIdx * 2 + rowShift) % 3];
+      if (isSelectedButtonLabel(text) || btnObj.style === B) {
+        return { ...btnObj, style: B };
       }
-      return { ...btnObj, style: chosen };
+      if (respectSemantic && (getSemanticButtonStyle(text) === R || btnObj.style === R)) {
+        return { ...btnObj, style: R };
+      }
+      if ("style" in btnObj) {
+        const copy = { ...btnObj };
+        delete copy.style;
+        return copy;
+      }
+      return btnObj;
     });
   });
 }
@@ -3583,14 +3620,10 @@ export function buildCatalogCategoriesPayload(): {
     { text: `🆕 Yangilar (${recentCount})`, callback_data: "cat:recent_3d" },
     { text: `🔥 Eng maşhurlar (${popularCount})`, callback_data: "cat:popular_month" },
   ]);
-  const giftTitle = getDailyGiftBoxTitle();
+  const appUrl = resolvePublicAppUrl();
   catButtons.push([
-    { text: giftTitle.shortLabelUz, callback_data: "eng:gift" },
-    { text: "👥 Ovoz beriş", callback_data: "eng:poll_menu" },
-  ]);
-  catButtons.push([
-    { text: "🔔 Obunalarim", callback_data: "eng:subs" },
-    { text: "🎯 Rasm / Video topiş", callback_data: "media:find" },
+    { text: "✨ İmkomiyatlar", callback_data: "eng:hub" },
+    { text: "▶️ YouTube", web_app: { url: `${appUrl}/youtube` } } as unknown as Record<string, string>,
   ]);
   catButtons.push([
     { text: "⬅️ Orqaga", callback_data: "nav:back" },
@@ -3600,11 +3633,47 @@ export function buildCatalogCategoriesPayload(): {
     text: [
       "🎬 Qaysi bölimdagi kontentlarni körmoqçisiz?",
       "",
-      "<i>💡 Fişka: kino yoki serialdan qisqa video parça yoxud skrinşot yuborsangiz, aniq nomi avtomatik topib beriladi.</i>",
+      "<i>💡 «✨ İmkomiyatlar» içida bayram sovğasi, ovoz beriş, obunalar va rasm/video orqali topiş bor.</i>",
     ].join("\n"),
     inline_keyboard: catButtons,
     summaryText: `Katalog bölimlari körsatildi: ${visibleTop.map((c) => `${c.name} (${aggregateVisibleCount(c.id)})`).join(", ")}, Yangilar (${recentCount}), Eng maşhurlar (${popularCount}).`,
   };
+}
+
+async function sendEngagementHub(token: string, chatId: number): Promise<void> {
+  const giftTitle = getDailyGiftBoxTitle();
+  const appUrl = resolvePublicAppUrl();
+  const rows: Array<Array<Record<string, unknown>>> = [
+    [
+      { text: giftTitle.shortLabelUz, callback_data: "eng:gift" },
+      { text: "👥 Ovoz beriş", callback_data: "eng:poll_menu" },
+    ],
+    [
+      { text: "🔔 Obunalarim", callback_data: "eng:subs" },
+      { text: "🎯 Rasm / Video topiş", callback_data: "media:find" },
+    ],
+    [
+      { text: "▶️ YouTube (Bloksiz)", web_app: { url: `${appUrl}/youtube` } },
+    ],
+    [
+      { text: "⬅️ Katalog", callback_data: "menu:catalog" },
+      { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+    ],
+  ];
+  await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      "✨ <b>İmkomiyatlar markazi</b>",
+      "",
+      `• ${giftTitle.shortLabelUz} — har kuni 1 marta bepul sovğa`,
+      "• <b>Ovoz beriş</b> — döstlar bilan birga film tanlaş",
+      "• <b>Obunalarim</b> — sevimli janr va yangi qism eslatmalari",
+      "• <b>Rasm / Video topiş</b> — kadr orqali film nomini topiş",
+      "• <b>YouTube</b> — bot içida töğridan-töğri tomosha qiliş",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
 }
 
 async function sendCatalogCategoriesMenu(token: string, chatId: number): Promise<void> {
@@ -8091,7 +8160,7 @@ function tryChannelImport(params: {
   const mainTok = getBotToken();
   if (mainTok) {
     void maybeAutoExportMovieToBackup(mainTok, res.movie, res.episode).catch(() => undefined);
-    void notifySubscribersForNewMedia(
+    void enrichMovieGenreAndNotify(
       mainTok,
       res.movie,
       Boolean(res.episode),
@@ -10785,6 +10854,23 @@ export async function handleTelegramUpdate(
         text: `<b>${escapeHtml(gift.boxTitleUz)}</b>\n\n<b>${escapeHtml(gift.rewardTitleUz)}</b>\n${escapeHtml(gift.rewardBodyUz)}`,
         parse_mode: "HTML",
         reply_markup: { inline_keyboard: kb },
+      });
+      return;
+    }
+
+    // /youtube — Open in-bot YouTube Web App (works on both main bot and personal bots!)
+    if (/^\/(?:youtube|yt)(?:@\w+)?$/i.test(textRaw)) {
+      const appUrl = resolvePublicAppUrl();
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: "▶️ <b>YouTube — bot içida</b>\nPastdagi tugmani bosing — videolar, qidiriş, saqlanganlar va proxy oqim rejimi bitta oynada oçiladi:",
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "▶️ YouTube’ni oçiş", web_app: { url: `${appUrl}/youtube` } }],
+            [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+          ],
+        },
       });
       return;
     }
@@ -13981,13 +14067,18 @@ export async function handleTelegramUpdate(
       return;
     }
 
+    if (data === "eng:hub") {
+      await sendEngagementHub(token, chatId);
+      return;
+    }
+
     if (data === "eng:gift") {
       const gift = claimDailyGiftBox(userId, cq.from.first_name || "A’zo");
       const kb: Array<Array<Record<string, unknown>>> = [];
       if (gift.recommendedMovie) {
         kb.push([{ text: `▶️ ${gift.recommendedMovie.title} köriş`, callback_data: `movie:${gift.recommendedMovie.code}` }]);
       }
-      kb.push([{ text: "⬅️ Katalog", callback_data: "menu:catalog" }]);
+      kb.push([{ text: "⬅️ İmkomiyatlar", callback_data: "eng:hub" }]);
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
         text: `<b>${escapeHtml(gift.boxTitleUz)}</b>\n\n<b>${escapeHtml(gift.rewardTitleUz)}</b>\n${escapeHtml(gift.rewardBodyUz)}`,
