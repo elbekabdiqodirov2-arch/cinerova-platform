@@ -24,6 +24,13 @@ import {
   type ArenaChatMessage,
   type ArenaGameRecord,
 } from "./arenaDb.ts";
+import {
+  ARENA_HOST_BOT_ID,
+  ARENA_HOST_BOT_NAME,
+  ARENA_HOST_BOT_USERNAME,
+  generateDiscussionBotReply,
+} from "./arenaFeatures.ts";
+import { listArenaChatMessages } from "./arenaDb.ts";
 
 interface ConnectedClient {
   ws: WebSocket;
@@ -693,6 +700,30 @@ export function attachArenaWebSocket(server: HttpServer): WebSocketServer {
           replyPreview: msg.replyPreview ? String(msg.replyPreview) : null,
         });
         broadcastNewChatMessage(saved);
+        if (msgType === "text" && client.userId !== ARENA_HOST_BOT_ID) {
+          const recent = listArenaChatMessages(roomId, 6).map((m) => `${m.senderName}: ${m.textContent}`);
+          void generateDiscussionBotReply({
+            roomId,
+            userText: textContent,
+            userName: client.name,
+            recentTexts: recent,
+          })
+            .then((reply) => {
+              if (!reply) return;
+              const botMsg = insertArenaChatMessage({
+                roomId,
+                senderId: ARENA_HOST_BOT_ID,
+                senderName: ARENA_HOST_BOT_NAME,
+                senderUsername: ARENA_HOST_BOT_USERNAME,
+                msgType: "text",
+                textContent: reply,
+                replyToId: saved.id,
+                replyPreview: textContent.slice(0, 72),
+              });
+              broadcastNewChatMessage(botMsg);
+            })
+            .catch(() => undefined);
+        }
         return;
       }
 

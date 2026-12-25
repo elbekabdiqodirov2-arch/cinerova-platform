@@ -124,11 +124,12 @@ export function isValidArenaRoomId(roomId: string): boolean {
   if (roomId === "public") return true;
   if (/^dm:\d+:\d+$/.test(roomId)) return true;
   if (/^game:[A-Za-z0-9_-]{4,40}$/.test(roomId)) return true;
+  if (/^movie:[A-Za-z0-9_-]{1,24}$/.test(roomId)) return true;
   return false;
 }
 
 export function userCanAccessArenaRoom(roomId: string, userId: number): boolean {
-  if (roomId === "public" || roomId.startsWith("game:")) return true;
+  if (roomId === "public" || roomId.startsWith("game:") || roomId.startsWith("movie:")) return true;
   const match = roomId.match(/^dm:(\d+):(\d+)$/);
   if (!match) return false;
   const a = Number(match[1]);

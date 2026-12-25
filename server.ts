@@ -11,6 +11,18 @@ import {
   resolveDailyAtmosphere,
 } from "./src/utils/atmosphere.ts";
 import {
+  ARENA_HOST_BOT_ID,
+  ARENA_HOST_BOT_NAME,
+  ARENA_HOST_BOT_USERNAME,
+  buildDiscussionStarterMessage,
+  ensureArenaQuizSchema,
+  getQuizQuestionsForRound,
+  gradeQuizSubmission,
+  listArenaDiscussionMovies,
+  listQuizLeaderboard,
+  resolveMovieForDiscussionRoom,
+} from "./server/arenaFeatures.ts";
+import {
   addCampaign,
   addCategory,
   addImportChannel,
@@ -996,6 +1008,7 @@ async function startServer() {
     res.json({
       ok: true,
       botUsername,
+      isStaff: isStaffViewer,
       categories,
       items,
       sessionTimeoutMs: HIDDEN_SESSION_TIMEOUT_MS,
@@ -1448,118 +1461,78 @@ async function startServer() {
     res.status(404).end();
   });
 
-  // Override local-path streaming cleanly inside /api/hidden/stream/movie/:movieId via helper route
-  app.post(
-    "/api/hidden/upload-video",
-    express.raw({ type: ["video/*", "application/octet-stream"], limit: "21mb" }),
-    (req, res) => {
-      ensureArenaUploadDirs();
-      const body = req.body;
-      if (!Buffer.isBuffer(body) || body.length === 0) {
-        res.status(400).json({ ok: false, error: "Video fayli bo‘sh." });
-        return;
-      }
-      if (body.length > MOVIE_UPLOAD_MAX_BYTES) {
-        res.status(413).json({
-          ok: false,
-          error: "Maksimal video hajmi 20 MB. Kichikroq fayl tanlang.",
-        });
-        return;
-      }
-      const rawName = String(req.headers["x-filename"] || "video.mp4");
-      const extMatch = path.extname(rawName).toLowerCase();
-      const safeExt = [".mp4", ".webm", ".mov", ".m4v"].includes(extMatch) ? extMatch : ".mp4";
-      const fileName = `hv_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${safeExt}`;
-      fs.writeFileSync(path.join(MOVIE_UPLOADS_DIR, fileName), body);
-      res.json({
-        ok: true,
-        url: `/api/media/local/movies/${fileName}`,
-        sizeBytes: body.length,
-        maxBytes: MOVIE_UPLOAD_MAX_BYTES,
-      });
-    }
-  );
-
-  app.post(
-    "/api/hidden/upload-poster",
-    express.raw({ type: ["image/*"], limit: "6mb" }),
-    (req, res) => {
-      ensureArenaUploadDirs();
-      const body = req.body;
-      if (!Buffer.isBuffer(body) || body.length === 0) {
-        res.status(400).json({ ok: false, error: "Rasm fayli bo‘sh." });
-        return;
-      }
-      if (body.length > CHAT_UPLOAD_MAX_BYTES) {
-        res.status(413).json({ ok: false, error: "Rasm hajmi 5 MB dan oshmasligi kerak." });
-        return;
-      }
-      const rawType = String(req.headers["content-type"] || "image/jpeg").toLowerCase();
-      const ext = rawType.includes("png") ? ".png" : rawType.includes("webp") ? ".webp" : rawType.includes("gif") ? ".gif" : ".jpg";
-      const fileName = `hp_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`;
-      fs.writeFileSync(path.join(MOVIE_UPLOADS_DIR, fileName), body);
-      res.json({
-        ok: true,
-        url: `/api/media/local/movies/${fileName}`,
-        sizeBytes: body.length,
-      });
-    }
-  );
-
-  app.post("/api/hidden/create-item", (req, res) => {
-    const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
-    const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
-    const categoryId = typeof req.body?.categoryId === "string" ? req.body.categoryId.trim() : "";
-    const videoUrl = typeof req.body?.videoUrl === "string" ? req.body.videoUrl.trim() : "";
-    const posterUrl = typeof req.body?.posterUrl === "string" ? req.body.posterUrl.trim() : "";
-    const rawUid = Number(req.body?.userId || 0);
-    if (!title) {
-      res.status(400).json({ ok: false, error: "Kino nomini kiriting." });
-      return;
-    }
-    if (!videoUrl || (!videoUrl.startsWith("/api/media/local/movies/") && !/^https?:\/\//i.test(videoUrl))) {
-      res.status(400).json({ ok: false, error: "Avval video faylini (20 MB gacha) yuklang." });
-      return;
-    }
-    const hiddenCats = getHiddenCategories();
-    const targetCat = hiddenCats.find((c) => c.id === categoryId) || hiddenCats[0];
-    if (!targetCat) {
-      res.status(400).json({
-        ok: false,
-        error: "Avval botning Admin panelida kamida bitta yashirin kategoriya yarating.",
-      });
-      return;
-    }
-    const saved = smartUpsertMovieOrPart({
-      rawTitleOrCaption: description ? `${title}\n${description}` : title,
-      categoryId: targetCat.id,
-      forceCategoryId: targetCat.id,
-      isHiddenSection: true,
-      description: description || undefined,
-      addedById: rawUid > 0 ? rawUid : undefined,
-    });
-    const db = getDb();
-    db.prepare(
-      `UPDATE movies SET video_url = ?, poster_url = COALESCE(NULLIF(?, ''), poster_url) WHERE id = ?`
-    ).run(videoUrl, posterUrl, saved.movie.id);
-    if (saved.episode?.id) {
-      db.prepare(`UPDATE episodes SET video_url = ? WHERE id = ?`).run(
-        videoUrl,
-        saved.episode.id
-      );
-    }
-    res.json({
-      ok: true,
-      movie: {
-        ...saved.movie,
-        videoUrl,
-        posterUrl: posterUrl || saved.movie.posterUrl,
-      },
-      episode: saved.episode,
+  // Movies are added strictly via Telegram bot; web upload routes are intentionally disabled.
+  app.post("/api/hidden/upload-video", (_req, res) => {
+    res.status(403).json({
+      ok: false,
+      error: "Kino yuklaş platformadan olib taşlangan. Kontentlar faqat Telegram bot orqali qo‘şiladi.",
     });
   });
 
+  app.post("/api/hidden/upload-poster", (_req, res) => {
+    res.status(403).json({
+      ok: false,
+      error: "Kino yuklaş platformadan olib taşlangan. Kontentlar faqat Telegram bot orqali qo‘şiladi.",
+    });
+  });
+
+  app.post("/api/hidden/create-item", (_req, res) => {
+    res.status(403).json({
+      ok: false,
+      error: "Kino yuklaş platformadan olib taşlangan. Kontentlar faqat Telegram bot orqali qo‘şiladi.",
+    });
+  });
+
+
+
   // ===== Arena (Online Chess, Checkers, 48h Public/DM Chat, Members & Invites) =====
+  app.get("/api/arena/access", (req, res) => {
+    const rawUid = Number(req.query.uid || 0);
+    const hasUid = Number.isFinite(rawUid) && rawUid > 0;
+    const isStaffViewer = hasUid
+      ? Boolean(
+          getTeamMemberByTelegramId(rawUid) ||
+            hasStaffPermission(rawUid, "can_movies") ||
+            (getFounderEnvId() && rawUid === getFounderEnvId())
+        )
+      : false;
+    res.json({ ok: true, isStaff: isStaffViewer });
+  });
+
+  app.get("/api/arena/quiz", (req, res) => {
+    ensureArenaQuizSchema();
+    const round = Number(req.query.round || 0);
+    const payload = getQuizQuestionsForRound(Number.isFinite(round) ? round : 0);
+    res.json({ ok: true, ...payload });
+  });
+
+  app.post("/api/arena/quiz/submit", (req, res) => {
+    ensureArenaQuizSchema();
+    const userId = Number(req.body?.userId || 0);
+    const displayName =
+      typeof req.body?.displayName === "string"
+        ? req.body.displayName.trim().slice(0, 60)
+        : "A’zo";
+    const answers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+    const safeAnswers = answers
+      .slice(0, 10)
+      .map((a: Record<string, unknown>) => ({
+        questionId: String(a?.questionId || ""),
+        selectedIndex: Number(a?.selectedIndex ?? -1),
+      }));
+    const graded = gradeQuizSubmission({ userId, displayName, answers: safeAnswers });
+    res.json({ ok: true, ...graded, leaders: listQuizLeaderboard(15) });
+  });
+
+  app.get("/api/arena/quiz/leaderboard", (_req, res) => {
+    ensureArenaQuizSchema();
+    res.json({ ok: true, leaders: listQuizLeaderboard(20) });
+  });
+
+  app.get("/api/arena/discussions", (_req, res) => {
+    res.json({ ok: true, movies: listArenaDiscussionMovies(40) });
+  });
+
   app.get("/api/arena/chat/messages", (req, res) => {
     ensureArenaSchema();
     const roomId = typeof req.query.roomId === "string" ? req.query.roomId : "public";
@@ -1572,7 +1545,23 @@ async function startServer() {
       res.status(403).json({ ok: false, error: "Bu şaxsiy çatga kiriş ruxsati yöq." });
       return;
     }
-    const messages = listArenaChatMessages(roomId, 150);
+    let messages = listArenaChatMessages(roomId, 150);
+    // Automatically welcome members into a film discussion room with a CINEROVA Bot question
+    if (roomId.startsWith("movie:") && messages.length === 0) {
+      const mv = resolveMovieForDiscussionRoom(roomId);
+      if (mv) {
+        const starter = insertArenaChatMessage({
+          roomId,
+          senderId: ARENA_HOST_BOT_ID,
+          senderName: ARENA_HOST_BOT_NAME,
+          senderUsername: ARENA_HOST_BOT_USERNAME,
+          msgType: "text",
+          textContent: buildDiscussionStarterMessage(mv.title, mv.year),
+        });
+        broadcastNewChatMessage(starter);
+        messages = [starter];
+      }
+    }
     res.json({ ok: true, roomId, retentionMs: CHAT_RETENTION_MS, messages });
   });
 

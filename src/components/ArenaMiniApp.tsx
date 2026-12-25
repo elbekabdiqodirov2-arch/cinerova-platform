@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
+  Bot,
   Check,
   Copy,
   Crown,
   Download,
+  Film,
   Flag,
   Image as ImageIcon,
   Lock,
@@ -15,6 +17,7 @@ import {
   Search,
   Send,
   Smile,
+  Sparkles,
   Trophy,
   UserPlus,
   Users,
@@ -39,8 +42,54 @@ import {
   type CheckersStateClient,
 } from "./ArenaBoards";
 
-type MainTab = "games" | "chat" | "members" | "leaderboard";
+type MainTab = "games" | "quiz" | "chat" | "members" | "leaderboard";
 type GameType = "chess" | "checkers";
+type LeaderTabMode = "chess" | "checkers" | "quiz";
+const ARENA_HOST_BOT_ID = 999_999_999;
+
+interface QuizQuestionPublic {
+  id: string;
+  emojis: string;
+  clueUz: string;
+  categoryUz: string;
+  options: [string, string, string, string];
+  holidayTag?: "new_year" | "navruz" | "independence_day";
+}
+
+interface QuizResultItem {
+  questionId: string;
+  correct: boolean;
+  correctIndex: number;
+  explanationUz: string;
+}
+
+interface QuizSummary {
+  correctCount: number;
+  totalQuestions: number;
+  earnedPoints: number;
+  streak: number;
+  totalScore: number;
+  results: QuizResultItem[];
+}
+
+interface QuizLeaderRow {
+  userId: number;
+  displayName: string;
+  score: number;
+  gamesPlayed: number;
+  correctTotal: number;
+  bestStreak: number;
+}
+
+interface DiscussionMovieSummary {
+  code: string;
+  title: string;
+  year: number;
+  categoryId: string;
+  genre: string;
+  quality: string;
+  roomId: string;
+}
 
 interface ArenaChatMsg {
   id: string;
@@ -203,15 +252,22 @@ export function ArenaMiniApp() {
   const initialGameParam = urlParams.get("game") === "checkers" ? "checkers" : "chess";
   const initialRoomParam = (urlParams.get("room") || "").trim().toUpperCase();
   const initialDmParam = Number(urlParams.get("dm") || 0);
+  const initialMovieParam = (urlParams.get("movie") || "").trim().replace(/[^A-Za-z0-9_-]/g, "");
+
+  const [isStaff, setIsStaff] = useState(false);
 
   const [activeTab, setActiveTab] = useState<MainTab>(() =>
-    initialTabParam === "chat"
+    initialMovieParam
       ? "chat"
-      : initialTabParam === "members"
-        ? "members"
-        : initialTabParam === "leaderboard"
-          ? "leaderboard"
-          : "games"
+      : initialTabParam === "quiz"
+        ? "quiz"
+        : initialTabParam === "chat"
+          ? "chat"
+          : initialTabParam === "members"
+            ? "members"
+            : initialTabParam === "leaderboard"
+              ? "leaderboard"
+              : "games"
   );
   const [soundOn, setSoundOn] = useState(true);
   const soundRef = useRef(soundOn);
@@ -238,13 +294,18 @@ export function ArenaMiniApp() {
 
   // Chat state
   const [activeRoomId, setActiveRoomId] = useState<string>(() =>
-    initialDmParam > 0 && initialDmParam !== loadIdentity().userId
-      ? buildDmRoom(loadIdentity().userId, initialDmParam)
-      : "public"
+    initialMovieParam
+      ? `movie:${initialMovieParam.toLowerCase()}`
+      : initialDmParam > 0 && initialDmParam !== loadIdentity().userId
+        ? buildDmRoom(loadIdentity().userId, initialDmParam)
+        : "public"
   );
-  const [chatPeerTitle, setChatPeerTitle] = useState<string>("Ommaviy çat");
+  const [chatPeerTitle, setChatPeerTitle] = useState<string>(() =>
+    initialMovieParam ? `#${initialMovieParam} film muhokamasi` : "Ommaviy çat"
+  );
   const [chatMessages, setChatMessages] = useState<ArenaChatMsg[]>([]);
   const [dmConversations, setDmConversations] = useState<DmConversation[]>([]);
+  const [discussionMovies, setDiscussionMovies] = useState<DiscussionMovieSummary[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [replyTarget, setReplyTarget] = useState<ArenaChatMsg | null>(null);
   const [stickerOpen, setStickerOpen] = useState(false);
@@ -252,7 +313,7 @@ export function ArenaMiniApp() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<ArenaChatMsg | null>(null);
   const [mobileChatView, setMobileChatView] = useState<"list" | "room">(
-    initialDmParam > 0 ? "room" : "room"
+    initialDmParam > 0 || initialMovieParam ? "room" : "room"
   );
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -263,8 +324,18 @@ export function ArenaMiniApp() {
   const [inviteModalMember, setInviteModalMember] = useState<ArenaMember | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
 
+  // Quiz (Kino viktorinasi) state
+  const [quizRound, setQuizRound] = useState(0);
+  const [quizQuestions, setQuizQuestions] = useState<QuizQuestionPublic[]>([]);
+  const [quizHolidayTitle, setQuizHolidayTitle] = useState<string | null>(null);
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
+  const [quizSummary, setQuizSummary] = useState<QuizSummary | null>(null);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizSubmitting, setQuizSubmitting] = useState(false);
+  const [quizLeaders, setQuizLeaders] = useState<QuizLeaderRow[]>([]);
+
   // Leaderboard state
-  const [leaderGame, setLeaderGame] = useState<GameType>("chess");
+  const [leaderGame, setLeaderGame] = useState<LeaderTabMode>("chess");
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -333,8 +404,15 @@ export function ArenaMiniApp() {
     }
   }, []);
 
-  const loadLeaderboard = useCallback(async (gt: GameType) => {
+  const loadLeaderboard = useCallback(async (gt: LeaderTabMode) => {
     try {
+      if (gt === "quiz") {
+        const resp = await fetch("/api/arena/quiz/leaderboard");
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (Array.isArray(data.leaders)) setQuizLeaders(data.leaders);
+        return;
+      }
       const resp = await fetch(`/api/arena/leaderboard?gameType=${gt}`);
       if (!resp.ok) return;
       const data = await resp.json();
@@ -344,7 +422,83 @@ export function ArenaMiniApp() {
     }
   }, []);
 
-  // Init Telegram WebApp + initial data fetch
+  const loadQuiz = useCallback(async (round: number) => {
+    setQuizLoading(true);
+    setQuizSummary(null);
+    setQuizAnswers({});
+    try {
+      const resp = await fetch(`/api/arena/quiz?round=${round}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data.questions)) setQuizQuestions(data.questions);
+      setQuizHolidayTitle(typeof data.holidayNameUz === "string" ? data.holidayNameUz : null);
+    } catch {
+      // Ignore
+    } finally {
+      setQuizLoading(false);
+    }
+  }, []);
+
+  const loadQuizLeaders = useCallback(async () => {
+    try {
+      const resp = await fetch("/api/arena/quiz/leaderboard");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data.leaders)) setQuizLeaders(data.leaders);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const loadDiscussionMovies = useCallback(async () => {
+    try {
+      const resp = await fetch("/api/arena/discussions");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data.movies)) setDiscussionMovies(data.movies);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const handleSubmitQuiz = async () => {
+    if (quizQuestions.length === 0 || quizSubmitting) return;
+    const answers = quizQuestions.map((q) => ({
+      questionId: q.id,
+      selectedIndex: quizAnswers[q.id] ?? -1,
+    }));
+    setQuizSubmitting(true);
+    try {
+      const resp = await fetch("/api/arena/quiz/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: identity.userId,
+          displayName: identity.name,
+          answers,
+        }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data?.ok) {
+        setQuizSummary({
+          correctCount: Number(data.correctCount || 0),
+          totalQuestions: Number(data.totalQuestions || quizQuestions.length),
+          earnedPoints: Number(data.earnedPoints || 0),
+          streak: Number(data.streak || 0),
+          totalScore: Number(data.totalScore || 0),
+          results: Array.isArray(data.results) ? data.results : [],
+        });
+        if (Array.isArray(data.leaders)) setQuizLeaders(data.leaders);
+        showToast(`Viktorina yakunlandi: +${Number(data.earnedPoints || 0)} ball!`);
+      }
+    } catch {
+      showToast("Viktorina natijasini saqlab bölmadi", "err");
+    } finally {
+      setQuizSubmitting(false);
+    }
+  };
+
+  // Init Telegram WebApp + staff access check + initial data fetch
   useEffect(() => {
     try {
       window.Telegram?.WebApp?.ready?.();
@@ -352,11 +506,33 @@ export function ArenaMiniApp() {
     } catch {
       // Ignore outside Telegram
     }
+    if (identity.userId > 0) {
+      fetch(`/api/arena/access?uid=${identity.userId}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d && d.ok) setIsStaff(Boolean(d.isStaff));
+        })
+        .catch(() => undefined);
+    }
     void loadRoomMessages(activeRoomId);
     void loadConversations();
+    void loadDiscussionMovies();
     void loadMembers("");
     void loadLeaderboard(leaderGame);
-  }, [loadRoomMessages, loadConversations, loadMembers, loadLeaderboard, activeRoomId, leaderGame]);
+    void loadQuiz(0);
+    void loadQuizLeaders();
+  }, [
+    identity.userId,
+    loadRoomMessages,
+    loadConversations,
+    loadDiscussionMovies,
+    loadMembers,
+    loadLeaderboard,
+    loadQuiz,
+    loadQuizLeaders,
+    activeRoomId,
+    leaderGame,
+  ]);
 
   // WebSocket lifecycle with auto-reconnect
   useEffect(() => {
@@ -726,7 +902,8 @@ export function ArenaMiniApp() {
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
             {(
               [
-                { id: "games", label: "Öyinlar" },
+                { id: "games", label: "Öyin" },
+                { id: "quiz", label: "Viktorina" },
                 { id: "chat", label: "Çat" },
                 { id: "members", label: "A’zolar" },
                 { id: "leaderboard", label: "Reyting" },
@@ -748,24 +925,27 @@ export function ArenaMiniApp() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={`/maxfiy${identity.userId ? `?uid=${identity.userId}` : ""}`}
-              className="seasonal-btn inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition"
-              style={baseBtnStyle}
-            >
-              <Lock className="h-3.5 w-3.5" />
-              <span>Maxfiy kino</span>
-            </a>
+            {isStaff && (
+              <a
+                href={`/maxfiy${identity.userId ? `?uid=${identity.userId}` : ""}`}
+                className="seasonal-btn inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition"
+                style={baseBtnStyle}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Maxfiy kino</span>
+              </a>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Mobile Bottom-Friendly Sub-Nav (single line, clean) */}
+      {/* Mobile Bottom-Friendly Sub-Nav (single line, 5 crisp tabs) */}
       <div className="md:hidden sticky top-16 z-20 border-b border-slate-800/80 bg-[#0F172A]/95 backdrop-blur-md px-2 py-1.5">
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-5 gap-1">
           {(
             [
               { id: "games", label: "Öyin" },
+              { id: "quiz", label: "Viktorina" },
               { id: "chat", label: "Çat" },
               { id: "members", label: "A’zolar" },
               { id: "leaderboard", label: "Reyting" },
@@ -775,7 +955,7 @@ export function ArenaMiniApp() {
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className="h-10 rounded-lg text-xs font-semibold whitespace-nowrap transition border"
+              className="h-10 rounded-lg text-[11px] font-semibold whitespace-nowrap transition border px-1"
               style={
                 activeTab === t.id
                   ? selectedBtnStyle
@@ -1309,6 +1489,154 @@ export function ArenaMiniApp() {
           </div>
         )}
 
+        {/* ================= VIKTORINA TAB ================= */}
+        {activeTab === "quiz" && (
+          <section className="max-w-3xl mx-auto space-y-5">
+            <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-5 w-5 text-sky-400" />
+                  <h1 className="font-display text-xl font-bold text-white">Kino viktorinasi</h1>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Emoji va ishoralarga qarab filmni toping · Har töğri javob +10 ball, 5/5 bonus +15 ball
+                  {quizHolidayTitle ? ` · ${quizHolidayTitle}` : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextRound = quizRound + 1;
+                    setQuizRound(nextRound);
+                    void loadQuiz(nextRound);
+                  }}
+                  className="seasonal-btn h-10 px-4 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  style={baseBtnStyle}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Yangi tur</span>
+                </button>
+              </div>
+            </div>
+
+            {quizSummary && (
+              <div className="rounded-2xl border border-emerald-500/35 bg-emerald-950/35 p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-emerald-100">
+                    Natija: {quizSummary.correctCount} / {quizSummary.totalQuestions} töğri!
+                  </h2>
+                  <p className="text-xs text-emerald-200/80">
+                    Uşbu turda +{quizSummary.earnedPoints} ball · Eng yaxşi ketma-ketlik: {quizSummary.streak} · Jami reyting: {quizSummary.totalScore} ball
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeaderGame("quiz");
+                    setActiveTab("leaderboard");
+                  }}
+                  className="h-9 px-3.5 rounded-lg border border-emerald-400/40 bg-emerald-500/20 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                >
+                  Reytingni köriş
+                </button>
+              </div>
+            )}
+
+            {quizLoading ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-10 text-center text-sm text-slate-400">
+                Savollar tayyorlanmoqda...
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {quizQuestions.map((q, idx) => {
+                  const chosen = quizAnswers[q.id];
+                  const graded = quizSummary?.results.find((r) => r.questionId === q.id);
+                  return (
+                    <article
+                      key={q.id}
+                      className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-5 space-y-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2 text-xs text-slate-400">
+                            <span className="font-mono font-semibold text-sky-300">
+                              #{idx + 1}
+                            </span>
+                            <span>{q.categoryUz}</span>
+                          </div>
+                          <div className="text-3xl leading-snug tracking-wide">{q.emojis}</div>
+                          <p className="text-sm text-slate-200 leading-relaxed">{q.clueUz}</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {q.options.map((opt, optIdx) => {
+                          const isSelected = chosen === optIdx;
+                          const isRight = graded && graded.correctIndex === optIdx;
+                          const isWrongChosen = graded && isSelected && !graded.correct;
+                          return (
+                            <button
+                              key={opt}
+                              type="button"
+                              disabled={Boolean(quizSummary)}
+                              onClick={() =>
+                                setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
+                              }
+                              className={`h-11 px-4 rounded-xl border text-left text-sm font-medium transition flex items-center justify-between gap-2 ${
+                                isRight
+                                  ? "border-emerald-400 bg-emerald-500/20 text-emerald-100"
+                                  : isWrongChosen
+                                    ? "border-rose-400 bg-rose-500/20 text-rose-100"
+                                    : isSelected
+                                      ? "border-sky-400 bg-sky-500/20 text-white"
+                                      : "border-slate-700/80 bg-slate-900/70 text-slate-200 hover:bg-slate-800"
+                              }`}
+                            >
+                              <span className="truncate">{opt}</span>
+                              {isRight && <Check className="h-4 w-4 text-emerald-300 shrink-0" />}
+                              {isWrongChosen && <X className="h-4 w-4 text-rose-300 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {graded && (
+                        <p
+                          className={`text-xs rounded-lg px-3 py-2 border ${
+                            graded.correct
+                              ? "border-emerald-500/30 bg-emerald-950/30 text-emerald-200"
+                              : "border-rose-500/30 bg-rose-950/30 text-rose-200"
+                          }`}
+                        >
+                          {graded.explanationUz}
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
+
+                {!quizSummary && quizQuestions.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <span className="text-xs text-slate-400 tabular-nums">
+                      Tanlandi: {Object.keys(quizAnswers).length} / {quizQuestions.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={quizSubmitting || Object.keys(quizAnswers).length < quizQuestions.length}
+                      onClick={() => void handleSubmitQuiz()}
+                      className="seasonal-btn h-11 px-6 rounded-xl border text-sm font-semibold disabled:opacity-45"
+                      style={baseBtnStyle}
+                    >
+                      {quizSubmitting ? "Tekşirilmoqda..." : "Natijani tekşiriş"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* ================= CHAT TAB ================= */}
         {activeTab === "chat" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[calc(100vh-14.5rem)] md:h-[calc(100vh-10.5rem)] min-h-[500px]">
@@ -1374,6 +1702,38 @@ export function ArenaMiniApp() {
                     </div>
                   </button>
                 ))}
+
+                {discussionMovies.length > 0 && (
+                  <div className="p-3 bg-slate-900/40">
+                    <p className="text-[11px] font-semibold text-sky-300 mb-2 flex items-center gap-1.5">
+                      <Film className="h-3.5 w-3.5" />
+                      <span>Kino muhokamasi · Bot bilan</span>
+                    </p>
+                    <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
+                      {discussionMovies.slice(0, 12).map((mv) => (
+                        <button
+                          key={mv.roomId}
+                          type="button"
+                          onClick={() => openChatRoom(mv.roomId, `🎬 ${mv.title}`)}
+                          className={`w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition ${
+                            activeRoomId === mv.roomId
+                              ? "bg-sky-500/20 border border-sky-400/40 text-white"
+                              : "hover:bg-slate-800/70 text-slate-200 border border-transparent"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold truncate">{mv.title}</p>
+                            <p className="text-[10px] text-slate-400 truncate">
+                              #{mv.code} · {mv.year}
+                              {mv.genre ? ` · ${mv.genre}` : ""}
+                            </p>
+                          </div>
+                          <Bot className="h-3.5 w-3.5 text-violet-300 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {enrichedMembers.length > 0 && (
                   <div className="p-3">
@@ -1441,9 +1801,11 @@ export function ArenaMiniApp() {
                   <div className="min-w-0">
                     <h2 className="text-sm font-bold text-white truncate">{chatPeerTitle}</h2>
                     <p className="text-[11px] text-slate-400 truncate">
-                      {activeRoomId === "public"
-                        ? "Liçka körinişidagi ommaviy suhbat · Xabarlar 48 soatda tozalanadi"
-                        : "Şaxsiy suhbat (liçka) · Xabarlar 48 soatda tozalanadi"}
+                      {activeRoomId.startsWith("movie:")
+                        ? "Film muhokama xonasi · CINEROVA Bot savol berib suhbatni qizdiradi"
+                        : activeRoomId === "public"
+                          ? "Ommaviy suhbat · @bot yoki «savol» deb yozsangiz bot ham qöşiladi"
+                          : "Şaxsiy suhbat (liçka) · Xabarlar 48 soatda tozalanadi"}
                     </p>
                   </div>
                 </div>
@@ -1469,6 +1831,7 @@ export function ArenaMiniApp() {
 
                 {chatMessages.map((msg) => {
                   const mine = msg.senderId === identity.userId;
+                  const isBot = msg.senderId === ARENA_HOST_BOT_ID;
                   const sticker = msg.msgType === "sticker" ? findArenaSticker(msg.stickerId) : null;
 
                   return (
@@ -1477,23 +1840,14 @@ export function ArenaMiniApp() {
                       className={`flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}
                     >
                       {!mine && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openChatRoom(
-                              buildDmRoom(identity.userId, msg.senderId),
-                              msg.senderName
-                            )
-                          }
-                          title={`${msg.senderName} bilan liçka oçiş`}
-                          className="h-8 w-8 rounded-full bg-slate-700 hover:bg-slate-600 flex items-center justify-center text-[11px] font-bold text-white shrink-0"
-                        >
-                          {initials(msg.senderName)}
-                        </button>
-                      )}
-
-                      <div className={`max-w-[78%] sm:max-w-[68%] flex flex-col ${mine ? "items-end" : "items-start"}`}>
-                        {!mine && activeRoomId === "public" && (
+                        isBot ? (
+                          <div
+                            title="CINEROVA Bot — muhokama başlovçisi"
+                            className="h-8 w-8 rounded-full bg-violet-600 border border-violet-300/40 flex items-center justify-center text-white shrink-0"
+                          >
+                            <Bot className="h-4 w-4" />
+                          </div>
+                        ) : (
                           <button
                             type="button"
                             onClick={() =>
@@ -1502,11 +1856,36 @@ export function ArenaMiniApp() {
                                 msg.senderName
                               )
                             }
-                            className="text-[11px] font-semibold text-sky-300 hover:underline mb-0.5 ml-1"
+                            title={`${msg.senderName} bilan liçka oçiş`}
+                            className="h-8 w-8 rounded-full bg-slate-700 hover:bg-slate-600 flex items-center justify-center text-[11px] font-bold text-white shrink-0"
                           >
-                            {msg.senderName}
-                            {msg.senderUsername ? ` @${msg.senderUsername}` : ""}
+                            {initials(msg.senderName)}
                           </button>
+                        )
+                      )}
+
+                      <div className={`max-w-[78%] sm:max-w-[68%] flex flex-col ${mine ? "items-end" : "items-start"}`}>
+                        {!mine && (isBot || activeRoomId === "public" || activeRoomId.startsWith("movie:")) && (
+                          isBot ? (
+                            <span className="text-[11px] font-semibold text-violet-300 mb-0.5 ml-1 inline-flex items-center gap-1">
+                              <Sparkles className="h-3 w-3" />
+                              <span>{msg.senderName} · Başlovçi</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openChatRoom(
+                                  buildDmRoom(identity.userId, msg.senderId),
+                                  msg.senderName
+                                )
+                              }
+                              className="text-[11px] font-semibold text-sky-300 hover:underline mb-0.5 ml-1"
+                            >
+                              {msg.senderName}
+                              {msg.senderUsername ? ` @${msg.senderUsername}` : ""}
+                            </button>
+                          )
                         )}
 
                         {msg.msgType === "sticker" && sticker ? (
@@ -1524,7 +1903,9 @@ export function ArenaMiniApp() {
                             className={`rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow ${
                               mine
                                 ? "rounded-br-sm text-white"
-                                : "rounded-bl-sm bg-slate-800 text-slate-100 border border-slate-700/70"
+                                : isBot
+                                  ? "rounded-bl-sm bg-violet-950/75 text-violet-50 border border-violet-400/35"
+                                  : "rounded-bl-sm bg-slate-800 text-slate-100 border border-slate-700/70"
                             }`}
                             style={mine ? { backgroundColor: palette.baseBg } : undefined}
                           >
@@ -1802,11 +2183,11 @@ export function ArenaMiniApp() {
                 <Trophy className="h-5 w-5 text-amber-400" />
                 <span>Eng yaxşi öyinçilar</span>
               </h1>
-              <div className="flex items-center gap-1 p-1 bg-slate-900 rounded-lg border border-slate-800">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-900 rounded-lg border border-slate-800">
                 <button
                   type="button"
                   onClick={() => setLeaderGame("chess")}
-                  className="h-9 px-3.5 rounded-md text-xs font-semibold"
+                  className="h-9 px-3 rounded-md text-xs font-semibold"
                   style={leaderGame === "chess" ? selectedBtnStyle : { color: "#cbd5e1" }}
                 >
                   ♔ Şaxmat
@@ -1814,15 +2195,52 @@ export function ArenaMiniApp() {
                 <button
                   type="button"
                   onClick={() => setLeaderGame("checkers")}
-                  className="h-9 px-3.5 rounded-md text-xs font-semibold"
+                  className="h-9 px-3 rounded-md text-xs font-semibold"
                   style={leaderGame === "checkers" ? selectedBtnStyle : { color: "#cbd5e1" }}
                 >
                   ⛀ Şaşka
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setLeaderGame("quiz")}
+                  className="h-9 px-3 rounded-md text-xs font-semibold"
+                  style={leaderGame === "quiz" ? selectedBtnStyle : { color: "#cbd5e1" }}
+                >
+                  🏆 Viktorina
+                </button>
               </div>
             </div>
 
-            {leaders.length === 0 ? (
+            {leaderGame === "quiz" ? (
+              quizLeaders.length === 0 ? (
+                <div className="py-12 text-center text-sm text-slate-400">
+                  Hali Kino viktorinasi natijalari yöq. Birinçi bölib öynab köring!
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-800">
+                  {quizLeaders.map((row, idx) => (
+                    <div
+                      key={row.userId}
+                      className="py-3 flex items-center justify-between gap-3 text-sm tabular-nums"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 text-center font-mono text-slate-400">
+                          {idx === 0 ? <Crown className="h-4 w-4 text-amber-400 mx-auto" /> : idx + 1}
+                        </span>
+                        <span className="font-semibold text-white truncate">
+                          {row.displayName}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4 text-xs text-slate-300 shrink-0">
+                        <span>{row.correctTotal} töğri</span>
+                        <span className="text-slate-500">{row.gamesPlayed} tur</span>
+                        <span className="font-mono font-bold text-sky-300">{row.score} ball</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : leaders.length === 0 ? (
               <div className="py-12 text-center text-sm text-slate-400">
                 Hali yakunlangan onlayn öyinlar yöq. Birinçi bölib ğalaba qozoning!
               </div>

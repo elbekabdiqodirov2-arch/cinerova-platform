@@ -13,7 +13,6 @@ import {
   Play,
   Search,
   Send,
-  Upload,
   X,
 } from "lucide-react";
 import heroCinemaBackdrop from "../assets/images/maxfiy_cinema_hero_1797929800513.jpg";
@@ -157,8 +156,9 @@ export function HiddenCatalogMiniApp() {
   const [remainingMs, setRemainingMs] = useState<number>(25 * 60 * 1000);
   const [sessionLocked, setSessionLocked] = useState(false);
 
-  // Daily search quota
+  // Daily search quota & staff-only cross-navigation flag
   const [searchQuota, setSearchQuota] = useState<SearchQuotaState | null>(null);
+  const [isStaff, setIsStaff] = useState(false);
   const [quotaExhaustedNotice, setQuotaExhaustedNotice] = useState<string | null>(null);
 
   const [activeItem, setActiveItem] = useState<HiddenCatalogItem | null>(null);
@@ -178,16 +178,7 @@ export function HiddenCatalogMiniApp() {
     },
   ]);
 
-  // 20 MB direct video upload modal state
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadTitle, setUploadTitle] = useState("");
-  const [uploadDesc, setUploadDesc] = useState("");
-  const [uploadCatId, setUploadCatId] = useState("");
-  const [uploadVideoFile, setUploadVideoFile] = useState<File | null>(null);
-  const [uploadPosterFile, setUploadPosterFile] = useState<File | null>(null);
-  const [uploadBusy, setUploadBusy] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+
 
   useEffect(() => {
     try {
@@ -212,6 +203,7 @@ export function HiddenCatalogMiniApp() {
         if (data.searchQuota && typeof data.searchQuota === "object") {
           setSearchQuota(data.searchQuota as SearchQuotaState);
         }
+        setIsStaff(Boolean(data.isStaff || data.searchQuota?.isStaff));
       })
       .catch(() => undefined)
       .finally(() => {
@@ -240,13 +232,12 @@ export function HiddenCatalogMiniApp() {
       if (e.key !== "Escape") return;
       if (activePosterItem) setActivePosterItem(null);
       else if (activeItem) closePlayer();
-      else if (uploadOpen && !uploadBusy) setUploadOpen(false);
       else if (chatOpen) setChatOpen(false);
       else if (mobileNavOpen) setMobileNavOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activePosterItem, activeItem, uploadOpen, uploadBusy, chatOpen, mobileNavOpen]);
+  }, [activePosterItem, activeItem, chatOpen, mobileNavOpen]);
 
   const handleSearchSubmit = async (e?: FormEvent) => {
     if (e) e.preventDefault();
@@ -328,13 +319,7 @@ export function HiddenCatalogMiniApp() {
       ? featuredItem.posterUrl
       : heroCinemaBackdrop;
 
-  const openUploadModal = () => {
-    setUploadError(null);
-    setUploadSuccess(null);
-    if (!uploadCatId && categories[0]?.id) setUploadCatId(categories[0].id);
-    setUploadOpen(true);
-    setMobileNavOpen(false);
-  };
+
 
   const openPlayer = (item: HiddenCatalogItem) => {
     if (sessionLocked) return;
@@ -459,93 +444,11 @@ export function HiddenCatalogMiniApp() {
     setHeroPosterFailed(false);
   };
 
-  const handleUploadSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setUploadError(null);
-    setUploadSuccess(null);
-    if (!uploadTitle.trim()) {
-      setUploadError("Kino nomini kiriting.");
-      return;
-    }
-    if (!uploadVideoFile) {
-      setUploadError("Video faylini tanlang (maksimal 20 MB).");
-      return;
-    }
-    if (uploadVideoFile.size > 20 * 1024 * 1024) {
-      setUploadError("Maksimal video hajmi 20 MB. Kichikroq video tanlang.");
-      return;
-    }
-    if (uploadPosterFile && uploadPosterFile.size > 5 * 1024 * 1024) {
-      setUploadError("Poster rasmi 5 MB dan oşmasligi kerak.");
-      return;
-    }
-    setUploadBusy(true);
-    try {
-      const vResp = await fetch("/api/hidden/upload-video", {
-        method: "POST",
-        headers: {
-          "Content-Type": uploadVideoFile.type || "video/mp4",
-          "X-Filename": encodeURIComponent(uploadVideoFile.name),
-        },
-        body: uploadVideoFile,
-      });
-      const vData = await vResp.json().catch(() => null);
-      if (!vResp.ok || !vData?.url) {
-        setUploadError(vData?.error || "Video yuklab bölmadi.");
-        return;
-      }
-
-      let posterUrl = "";
-      if (uploadPosterFile) {
-        const pResp = await fetch("/api/hidden/upload-poster", {
-          method: "POST",
-          headers: {
-            "Content-Type": uploadPosterFile.type || "image/jpeg",
-          },
-          body: uploadPosterFile,
-        });
-        const pData = await pResp.json().catch(() => null);
-        if (pResp.ok && pData?.url) {
-          posterUrl = pData.url;
-        }
-      }
-
-      const cResp = await fetch("/api/hidden/create-item", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: uploadTitle.trim(),
-          description: uploadDesc.trim(),
-          categoryId: uploadCatId || categories[0]?.id || "",
-          videoUrl: vData.url,
-          posterUrl,
-          userId: resolvedUid || 0,
-        }),
-      });
-      const cData = await cResp.json().catch(() => null);
-      if (!cResp.ok) {
-        setUploadError(cData?.error || "Kino saqlanmadi.");
-        return;
-      }
-      setUploadSuccess(
-        `Yuklandi: ${cData?.movie?.title || uploadTitle} (${cData?.movie?.code || ""})`
-      );
-      setUploadTitle("");
-      setUploadDesc("");
-      setUploadVideoFile(null);
-      setUploadPosterFile(null);
-      await refreshCatalog();
-    } catch {
-      setUploadError("Yuklaşda tarmoq xatoligi yuz berdi.");
-    } finally {
-      setUploadBusy(false);
-    }
-  };
-
-  // Single 10% accent color from daily palette with guaranteed readable text contrast
+  // Subtle non-yellow seasonal accent color from daily palette with crisp contrast
   const primaryAccentStyle = {
-    backgroundColor: palette.selectedBg,
-    color: palette.selectedText,
+    backgroundColor: palette.baseBg,
+    borderColor: palette.baseBorder,
+    color: palette.baseText,
   };
 
   const quotaLabel = searchQuota
@@ -621,12 +524,14 @@ export function HiddenCatalogMiniApp() {
                 Bölimlar
               </a>
             )}
-            <a
-              href={arenaUrl}
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Öyin va Çat
-            </a>
+            {isStaff && (
+              <a
+                href={arenaUrl}
+                className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                Öyin va Çat
+              </a>
+            )}
             <button
               type="button"
               onClick={() => setChatOpen((v) => !v)}
@@ -636,17 +541,8 @@ export function HiddenCatalogMiniApp() {
             </button>
           </nav>
 
-          {/* Zone 3: 1 Primary Action */}
+          {/* Zone 3: Mobile menu trigger only (movies added strictly via Telegram bot) */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={openUploadModal}
-              className="seasonal-btn h-10 px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-opacity hover:opacity-90 cursor-pointer"
-              style={primaryAccentStyle}
-            >
-              <Upload className="h-4 w-4" />
-              <span>20 MB yuklaş</span>
-            </button>
             <button
               type="button"
               aria-label="Menyuni oçiş"
@@ -672,9 +568,11 @@ export function HiddenCatalogMiniApp() {
                 Bölimlar
               </a>
             )}
-            <a href={arenaUrl} className="py-1.5 hover:text-white">
-              Öyin va Çat
-            </a>
+            {isStaff && (
+              <a href={arenaUrl} className="py-1.5 hover:text-white">
+                Öyin va Çat
+              </a>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -739,7 +637,7 @@ export function HiddenCatalogMiniApp() {
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
               {featuredItem?.description?.trim()
                 ? featuredItem.description.trim()
-                : "Yaşirilgan filmlar va seriallarni bir joyda saqlang, q-kodlar orqali tez toping hamda 20 MB gaça bölgan videolarni töğridan-töğri brauzerda yuklab tomoşa qiling."}
+                : "Yaşirilgan filmlar va seriallarni bir joyda tomoşa qiling hamda q-kodlar orqali tez toping. Yangi kontentlar faqat Telegram botdagi maxfiy bölim orqali qo‘şiladi."}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -747,22 +645,25 @@ export function HiddenCatalogMiniApp() {
                 <button
                   type="button"
                   onClick={() => openPlayer(featuredItem)}
-                  className="seasonal-btn h-11 px-6 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
+                  className="seasonal-btn h-11 px-6 rounded-lg border text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
                   style={primaryAccentStyle}
                 >
                   <Play className="h-4 w-4 fill-current" />
                   <span>Tomoşa qiliş</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={openUploadModal}
-                  className="seasonal-btn h-11 px-6 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  style={primaryAccentStyle}
-                >
-                  <Upload className="h-4 w-4" />
-                  <span>Birinçi videoni yuklaş</span>
-                </button>
+                botHomeUrl && (
+                  <a
+                    href={botHomeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="seasonal-btn h-11 px-6 rounded-lg border text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 whitespace-nowrap"
+                    style={primaryAccentStyle}
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    <span>Botga ötiş</span>
+                  </a>
+                )
               )}
 
               <a
@@ -1030,20 +931,11 @@ export function HiddenCatalogMiniApp() {
                 <p className="text-sm text-slate-400 leading-relaxed">
                   {appliedQuery || query.trim()
                     ? "Boşqa q-kod yoki kino nomini kiritib köring."
-                    : "Sayt orqali 20 MB gaça video va poster yuklang yoki Telegram botdagi maxfiy bölimdan qo‘şing."}
+                    : "Filmlar va seriallar faqat Telegram botdagi maxfiy bölim orqali qo‘şiladi."}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={openUploadModal}
-                  className="h-11 px-6 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer"
-                  style={primaryAccentStyle}
-                >
-                  <Upload className="h-4 w-4" />
-                  <span>20 MB video yuklaş</span>
-                </button>
-                {botHomeUrl && (
+              {botHomeUrl && (
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                   <a
                     href={botHomeUrl}
                     target="_blank"
@@ -1053,8 +945,8 @@ export function HiddenCatalogMiniApp() {
                     <ExternalLink className="h-4 w-4" />
                     <span>Botga ötiş</span>
                   </a>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pt-2">
@@ -1278,9 +1170,11 @@ export function HiddenCatalogMiniApp() {
             <span>{palette.nameUz}</span>
           </div>
           <div className="flex items-center gap-6">
-            <a href={arenaUrl} className="hover:text-white transition-colors whitespace-nowrap">
-              Öyin va Çat
-            </a>
+            {isStaff && (
+              <a href={arenaUrl} className="hover:text-white transition-colors whitespace-nowrap">
+                Öyin va Çat
+              </a>
+            )}
             <button
               type="button"
               onClick={() => setChatOpen(true)}
@@ -1606,142 +1500,6 @@ export function HiddenCatalogMiniApp() {
         </div>
       )}
 
-      {/* 20 MB Direct Video Upload Modal */}
-      {uploadOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !uploadBusy && setUploadOpen(false)}
-        >
-          <form
-            onSubmit={(e) => void handleUploadSubmit(e)}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0B0F18] p-6 space-y-5 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <h3 className="font-display text-lg font-bold text-white">Kino / video yuklaş</h3>
-                <p className="text-xs text-slate-400">
-                  Maksimal video hajmi: 20 MB · Poster: 5 MB gaça
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Yopiş"
-                disabled={uploadBusy}
-                onClick={() => setUploadOpen(false)}
-                className="h-9 w-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-4 text-sm">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Kino nomi</label>
-                <input
-                  type="text"
-                  value={uploadTitle}
-                  onChange={(e) => setUploadTitle(e.target.value)}
-                  placeholder="Masalan: Yulduzli keça"
-                  className="w-full h-11 rounded-lg border border-white/10 bg-[#05070B] px-3.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-white/30"
-                />
-              </div>
-
-              {categories.length > 0 && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">Bölim</label>
-                  <select
-                    value={uploadCatId || categories[0]?.id || ""}
-                    onChange={(e) => setUploadCatId(e.target.value)}
-                    className="w-full h-11 rounded-lg border border-white/10 bg-[#05070B] px-3.5 text-sm text-slate-100 focus:outline-none focus:border-white/30"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Tavsif (ixtiyoriy)</label>
-                <textarea
-                  rows={2}
-                  value={uploadDesc}
-                  onChange={(e) => setUploadDesc(e.target.value)}
-                  placeholder="Qisqa ma’lumot..."
-                  className="w-full rounded-lg border border-white/10 bg-[#05070B] p-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-white/30"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">
-                    Video fayl (≤ 20 MB)
-                  </label>
-                  <input
-                    type="file"
-                    accept="video/mp4,video/webm,video/quicktime,video/*"
-                    onChange={(e) => setUploadVideoFile(e.target.files?.[0] || null)}
-                    className="w-full text-xs text-slate-300 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-white/10 file:text-slate-100 file:font-semibold hover:file:bg-white/20"
-                  />
-                  {uploadVideoFile && (
-                    <p className="text-xs text-slate-400 tabular-nums truncate">
-                      {uploadVideoFile.name} ({(uploadVideoFile.size / (1024 * 1024)).toFixed(2)} MB)
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-slate-300">
-                    Muqova rasmi (≤ 5 MB)
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => setUploadPosterFile(e.target.files?.[0] || null)}
-                    className="w-full text-xs text-slate-300 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-white/10 file:text-slate-100 file:font-semibold hover:file:bg-white/20"
-                  />
-                  {uploadPosterFile && (
-                    <p className="text-xs text-slate-400 truncate">{uploadPosterFile.name}</p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {uploadError && (
-              <p className="text-xs text-red-300 bg-red-950/40 border border-red-500/30 rounded-lg px-3.5 py-2.5">
-                {uploadError}
-              </p>
-            )}
-            {uploadSuccess && (
-              <p className="text-xs text-emerald-200 bg-emerald-950/40 border border-emerald-500/30 rounded-lg px-3.5 py-2.5">
-                {uploadSuccess}
-              </p>
-            )}
-
-            <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
-              <button
-                type="button"
-                disabled={uploadBusy}
-                onClick={() => setUploadOpen(false)}
-                className="h-10 px-4 rounded-lg border border-white/15 text-sm font-medium text-slate-300 hover:bg-white/5 cursor-pointer"
-              >
-                Yopiş
-              </button>
-              <button
-                type="submit"
-                disabled={uploadBusy}
-                className="h-10 px-5 rounded-lg text-sm font-semibold disabled:opacity-50 transition-opacity hover:opacity-90 cursor-pointer"
-                style={primaryAccentStyle}
-              >
-                {uploadBusy ? "Yuklanmoqda..." : "Yuklaş"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 }

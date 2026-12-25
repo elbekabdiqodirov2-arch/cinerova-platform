@@ -2517,7 +2517,7 @@ async function sendMoviePreviewCard(
     "assistant",
     `Film kartasi körsatildi: Kod ${watchTargetCode} «${movie.title}» (${movie.year}, ${movie.genre}, ${movie.accessTier === "vip" ? "Premium" : "Bepul"})`
   );
-  const inlineRows: Array<Array<Record<string, string>>> = [
+  const inlineRows: Array<Array<Record<string, unknown>>> = [
     [{ text: "▶️ Tomosha qilish", callback_data: `watch:${watchTargetCode}` }],
   ];
 
@@ -2564,9 +2564,19 @@ async function sendMoviePreviewCard(
   const shareHandle = (botHandle || getPrimaryBotUsernameClean() || "CINEROVA_Bot").replace(/^@/, "");
   const shareDeepLink = `https://t.me/${shareHandle}?start=m_${encodeURIComponent(watchTargetCode)}_${userRec.id}`;
   const shareMovieUrl = `https://t.me/share/url?url=${encodeURIComponent(shareDeepLink)}&text=${encodeURIComponent(`🎬 ${movie.title} (${movie.year}) — ${movie.quality} sifatda tomosha qiling!`)}`;
-  inlineRows.push([
+  const discussAppUrl = resolvePublicAppUrl();
+  const discussUrl = `${discussAppUrl}/arena?tab=chat&movie=${encodeURIComponent(movie.code)}&uid=${encodeURIComponent(String(userRec.id))}`;
+  const shareRow: Array<Record<string, unknown>> = [
     { text: "📤 Döstlarga ulaşiş", url: shareMovieUrl },
-  ]);
+  ];
+  if (/^https:\/\//i.test(discussUrl)) {
+    if (isPrivateDevPreviewUrl(discussAppUrl)) {
+      shareRow.push({ text: "💬 Muhokama", url: discussUrl });
+    } else {
+      shareRow.push({ text: "💬 Muhokama", web_app: { url: discussUrl } });
+    }
+  }
+  inlineRows.push(shareRow);
   inlineRows.push([
     { text: "⬅️ Orqaga", callback_data: "nav:back" },
     { text: "🏠 Asosiy menyu", callback_data: "menu:main" },

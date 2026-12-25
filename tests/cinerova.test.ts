@@ -5114,6 +5114,71 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(hiddenSrc.includes("SeasonalStage"));
     assert.ok(hiddenSrc.includes("seasonal-btn"));
   });
+
+  it("57. Kino viktorinasi, film muhokama xonasi (bot başlovçi bilan), Maxfiy/Arena qat’iy ajratilişi va veb-yuklaş olib taşlangani", async () => {
+    const {
+      getQuizQuestionsForRound,
+      gradeQuizSubmission,
+      listQuizLeaderboard,
+      generateDiscussionBotReply,
+    } = await import("../server/arenaFeatures.ts");
+    const { isValidArenaRoomId, userCanAccessArenaRoom } = await import("../server/arenaDb.ts");
+
+    // 1. Quiz returns 5 questions, prioritizes New Year in Dec, leaks no correctIndex
+    const dec24 = Date.UTC(2026, 11, 24, 12);
+    const quiz = getQuizQuestionsForRound(0, dec24);
+    assert.equal(quiz.questions.length, 5);
+    assert.ok(quiz.questions.some((q) => q.holidayTag === "new_year"));
+    for (const q of quiz.questions) {
+      assert.equal("correctIndex" in q, false, "Quiz payload must never leak correctIndex");
+      assert.equal(q.options.length, 4);
+    }
+
+    // 2. Grading & leaderboard persistence
+    const testUid = 880_000_571;
+    const graded = gradeQuizSubmission({
+      userId: testUid,
+      displayName: "Test Kinoman",
+      answers: quiz.questions.map((q) => ({ questionId: q.id, selectedIndex: 0 })),
+    });
+    assert.equal(graded.totalQuestions, 5);
+    assert.ok(graded.results.every((r) => typeof r.explanationUz === "string" && r.explanationUz.length > 5));
+    const leaders = listQuizLeaderboard(20);
+    assert.ok(leaders.some((l) => l.userId === testUid));
+
+    // 3. Movie discussion room validation + bot follow-up reply fallback
+    assert.equal(isValidArenaRoomId("movie:101"), true);
+    assert.equal(userCanAccessArenaRoom("movie:101", 12345), true);
+    const botReply = await generateDiscussionBotReply({
+      roomId: "movie:101",
+      userText: "Juda zor film ekan!",
+      userName: "Ali",
+      force: true,
+    });
+    assert.ok(typeof botReply === "string" && botReply.includes("?"), "Bot must ask an engaging follow-up question");
+
+    // 4. Staff-only cross-links, web upload removal, Telegram Muhokama button
+    const hiddenSrc = fs.readFileSync(path.join(process.cwd(), "src/components/HiddenCatalogMiniApp.tsx"), "utf8");
+    assert.ok(hiddenSrc.includes("isStaff &&"), "HiddenCatalogMiniApp must gate Öyin va Çat behind isStaff");
+    assert.equal(hiddenSrc.includes("20 MB yuklaş"), false, "20 MB yuklaş button must be removed from web platform");
+    assert.equal(hiddenSrc.includes("20 MB video yuklaş"), false, "20 MB video yuklaş button must be removed from empty state");
+    assert.equal(hiddenSrc.includes("Birinçi videoni yuklaş"), false, "Hero upload button must be removed");
+    assert.equal(hiddenSrc.includes("uploadOpen"), false, "Upload modal must be completely removed");
+
+    const arenaSrc = fs.readFileSync(path.join(process.cwd(), "src/components/ArenaMiniApp.tsx"), "utf8");
+    assert.ok(arenaSrc.includes("isStaff &&"), "ArenaMiniApp must gate Maxfiy kino behind isStaff");
+    assert.ok(arenaSrc.includes("Viktorina"), "ArenaMiniApp must include Viktorina tab");
+    assert.ok(arenaSrc.includes("Kino muhokamasi"), "ArenaMiniApp must include Kino muhokamasi section");
+    assert.ok(arenaSrc.includes("ARENA_HOST_BOT_ID"), "ArenaMiniApp must style CINEROVA Bot messages");
+
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(srvSrc.includes('"/api/arena/access"'));
+    assert.ok(srvSrc.includes('"/api/arena/quiz"'));
+    assert.ok(srvSrc.includes('"/api/arena/quiz/submit"'));
+    assert.ok(srvSrc.includes('"/api/arena/discussions"'));
+    assert.ok(srvSrc.includes("platformadan olib taşlangan"), "Web upload endpoints must reject uploads");
+
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("💬 Muhokama"), "Telegram movie card must include Muhokama button");
+  });
 });
-
-
