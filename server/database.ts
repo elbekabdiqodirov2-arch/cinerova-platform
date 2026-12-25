@@ -1728,6 +1728,16 @@ function runMigrations(db: DatabaseSync): void {
     }
   }
 
+  const dedupeHistV1 = getSettingJson<boolean>(db, "migration_history_dedupe_v1", false);
+  if (!dedupeHistV1) {
+    try {
+      dedupeWatchHistoryRows();
+      setSettingJson(db, "migration_history_dedupe_v1", true);
+    } catch {
+      // Safe fallback
+    }
+  }
+
   const seededMonthlyViewsV5 = getSettingJson<boolean>(
     db,
     "migration_monthly_views_v5",
@@ -3901,28 +3911,8 @@ export function recordWatchHistory(
 ): void {
   const db = getDb();
   const now = Date.now();
-  // Spec 6.2: update timestamp rather than creating duplicate entries for the same movie/episode
-  const existing = episodeCode
-    ? (db
-        .prepare(
-          "SELECT id FROM history WHERE user_id = ? AND movie_code = ? AND episode_code = ?"
-        )
-        .get(userId, movieCode, episodeCode) as { id: string } | undefined)
-    : (db
-        .prepare(
-          "SELECT id FROM history WHERE user_id = ? AND movie_code = ? AND episode_code IS NULL"
-        )
-        .get(userId, movieCode) as { id: string } | undefined);
-
-  if (existing) {
-    db.prepare("UPDATE history SET watched_at = ?, movie_title = ?, category_id = ? WHERE id = ?").run(
-      now,
-      movieTitle,
-      categoryId,
-      existing.id
-    );
-    return;
-  }
+  // Keep strictly ONE latest entry per (user_id, movie_code) so multiple parts never clutter history!
+  db.prepare("DELETE FROM history WHERE user_id = ? AND movie_code = ?").run(userId, movieCode);
 
   db.prepare(`
     INSERT INTO history (id, user_id, movie_code, movie_title, category_id, episode_code, watched_at)
@@ -3936,6 +3926,23 @@ export function recordWatchHistory(
     episodeCode ?? null,
     now
   );
+}
+
+export function dedupeWatchHistoryRows(): number {
+  const db = getDb();
+  const res = db
+    .prepare(
+      `DELETE FROM history
+       WHERE id NOT IN (
+         SELECT id FROM (
+           SELECT id,
+                  ROW_NUMBER() OVER (PARTITION BY user_id, movie_code ORDER BY watched_at DESC, rowid DESC) AS rn
+           FROM history
+         ) WHERE rn = 1
+       )`
+    )
+    .run();
+  return Number(res.changes || 0);
 }
 
 export function getWatchHistory(userId: number, limit = 15): WatchHistoryEntry[] {
@@ -13554,6 +13561,13 @@ export function isGroupMemberVerified(chatId: string | number, userId: number): 
     .prepare("SELECT 1 FROM group_verified_members WHERE chat_id = ? AND user_id = ?")
     .get(String(chatId), userId);
   return Boolean(row);
+}
+
+export function revokeGroupMemberVerified(chatId: string | number, userId: number): void {
+  if (!Number.isInteger(userId) || userId <= 0) return;
+  getDb()
+    .prepare("DELETE FROM group_verified_members WHERE chat_id = ? AND user_id = ?")
+    .run(String(chatId), userId);
 }
 
 export function revokeUserBotMembership(userId: number): void {

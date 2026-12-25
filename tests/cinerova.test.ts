@@ -5339,7 +5339,8 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("approveChatJoinRequest"), "Bot must call approveChatJoinRequest");
     assert.ok(tgSrc.includes("declineChatJoinRequest"), "Bot must call declineChatJoinRequest");
     assert.ok(tgSrc.includes("Do NOT auto-unmute on /start grp_"), "Bot must not auto-unmute before manual Tasdiqlash press");
-    assert.ok(tgSrc.includes("sentToDm"), "Group warning must try sending privately to DM first");
+    assert.ok(tgSrc.includes("hasUserStartedBot(userId)"), "Group Tasdiqlash must strictly verify /start in bot");
+    assert.ok(!tgSrc.includes("sentToDm"), "Group gate warning must stay INSIDE the group instead of diverting to DM");
   });
 
   it("60. Neytral tugmalar (faqat kök/qizil), yagona İmkomiyatlar tugmasi, aniq janr aniqlagich (AI+lug‘at) va bot içidagi YouTube proxy platformasi", async () => {
@@ -5450,6 +5451,88 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("adm_jr_guide"));
     assert.ok(tgSrc.includes("Franşizalardagi yöq qismlar"));
     assert.ok(tgSrc.includes("${i + 1}. <code>${escapeHtml(g.code)}</code>"));
+  });
+
+  it("62. Tarixda har filmdan bittadan qolişi, eski kino karta/videosini öçiriş, guruh + Zayafka qat’iy /start tekşiruvi va guruh içidagi jonli öyinlar", async () => {
+    const dbMod = await import("../server/database.ts");
+    const ggMod = await import("../server/groupGames.ts");
+
+    // 1. Watch history keeps strictly 1 latest entry per (user_id, movie_code)
+    const hUid = 88442211;
+    dbMod.recordWatchHistory(hUid, "390", "Xalk 1", "kino");
+    dbMod.recordWatchHistory(hUid, "390", "Xalk 2", "kino");
+    dbMod.recordWatchHistory(hUid, "390", "Xalk 3", "kino");
+    const rows = dbMod.getWatchHistory(hUid, 20).filter((r) => r.movieCode === "390");
+    assert.equal(rows.length, 1, "Watch history must keep only 1 latest row per movie_code");
+    assert.equal(rows[0].movieTitle, "Xalk 3");
+
+    // Dedupe helper handles legacy duplicate rows safely
+    const rawDb = dbMod.getDb();
+    rawDb.prepare("INSERT INTO history (id, user_id, movie_code, movie_title, category_id, watched_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+      "hist_old_391",
+      hUid,
+      "391",
+      "Eski",
+      "kino",
+      1000
+    );
+    rawDb.prepare("INSERT INTO history (id, user_id, movie_code, movie_title, category_id, watched_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+      "hist_new_391",
+      hUid,
+      "391",
+      "Yangi",
+      "kino",
+      2000
+    );
+    const removed = dbMod.dedupeWatchHistoryRows();
+    assert.ok(removed >= 1);
+    const rows391 = dbMod.getWatchHistory(hUid, 20).filter((r) => r.movieCode === "391");
+    assert.equal(rows391.length, 1);
+    assert.equal(rows391[0].movieTitle, "Yangi");
+
+    // 2. Group member verification revoke on leave/rejoin
+    assert.equal(typeof dbMod.revokeGroupMemberVerified, "function");
+    dbMod.revokeGroupMemberVerified(-100123456, 777111);
+
+    // 3. In-group playable Kino Viktorinasi
+    const qSession = ggMod.startGroupQuizSession(-100555);
+    const qCorrectIdx = qSession.question.correctIndex;
+    const qWrongIdx = (qCorrectIdx + 1) % 4;
+    assert.equal(ggMod.answerGroupQuiz(qSession.id, 1, "Ali", qCorrectIdx).status, "correct");
+    assert.equal(ggMod.answerGroupQuiz(qSession.id, 1, "Ali", qWrongIdx).status, "already");
+    assert.equal(ggMod.answerGroupQuiz(qSession.id, 2, "Vali", qWrongIdx).status, "wrong");
+    assert.equal(qSession.scores.get(1)?.score, 10);
+    assert.equal(qSession.scores.get(2)?.score, 0);
+    const qMsg = ggMod.renderGroupQuizMessage(qSession, (s) => s);
+    assert.ok(qMsg.text.includes("Guruh Kino Viktorinasi"));
+    assert.ok(qMsg.inline_keyboard.flat().some((b) => b.callback_data === `gq:n:${qSession.id}`));
+    const adv = ggMod.advanceGroupQuiz(qSession.id);
+    assert.equal(adv?.answeredUserIds.size, 0);
+
+    // 4. In-group playable 2-player X va O (Tic-Tac-Toe)
+    const xo = ggMod.startGroupXoGame(-100555, { id: 10, name: "Xon" });
+    assert.equal(ggMod.playGroupXoMove(xo.id, 20, "Vali", 0).status, "not_your_turn");
+    assert.equal(ggMod.playGroupXoMove(xo.id, 10, "Xon", 0).status, "ok"); // X at 0
+    assert.equal(ggMod.playGroupXoMove(xo.id, 10, "Xon", 1).status, "not_your_turn");
+    assert.equal(ggMod.playGroupXoMove(xo.id, 20, "Vali", 3).status, "ok"); // O at 3
+    assert.equal(ggMod.playGroupXoMove(xo.id, 30, "Mehmon", 4).status, "spectator");
+    assert.equal(ggMod.playGroupXoMove(xo.id, 10, "Xon", 1).status, "ok"); // X at 1
+    assert.equal(ggMod.playGroupXoMove(xo.id, 20, "Vali", 4).status, "ok"); // O at 4
+    const winRes = ggMod.playGroupXoMove(xo.id, 10, "Xon", 2); // X wins top row
+    assert.equal(winRes.status, "ok");
+    assert.equal(winRes.game?.winner, "X");
+    assert.ok(ggMod.renderGroupXoMessage(xo, (s) => s).text.includes("Ğolib"));
+
+    // 5. Telegram wiring checks
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("activeMovieCardMsgIds"), "Previous movie card must be tracked and deleted");
+    assert.ok(tgSrc.includes("activeMovieVideoMsgIds"), "Previous movie video must be tracked and deleted");
+    assert.ok(tgSrc.includes("jr:verify:"), "Zayafka /start verification callback must exist");
+    assert.ok(tgSrc.includes("gq:new") && tgSrc.includes("gx:new"), "In-group game callbacks must exist");
+    assert.ok(tgSrc.includes("/start arena") || tgSrc.includes('"arena"'), "Arena deep-link must exist");
+    assert.ok(tgSrc.includes("adm_jr_ok:") && tgSrc.includes("adm_jr_all:approve"), "Manual join-request approvals must exist");
+    assert.ok(tgSrc.includes("revokeGroupMemberVerified"), "Group leave/rejoin must revoke verification");
+    assert.ok(tgSrc.includes("2 kişilik") && !tgSrc.includes("2 kiŞi"), "Uzbek typo kiŞi must be fixed");
   });
 });
 

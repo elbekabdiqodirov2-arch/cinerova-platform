@@ -221,6 +221,7 @@ import {
   markGroupMemberVerified,
   markUserStartedBot,
   replaceMovieVideo,
+  revokeGroupMemberVerified,
   toggleGroupGate,
   upsertGroupGate,
   type BatchEpisodeInputItem,
@@ -306,6 +307,15 @@ import {
   identifyMediaWithGemini,
   removeTempDirSafe,
 } from "./mediaTools.ts";
+import {
+  advanceGroupQuiz,
+  answerGroupQuiz,
+  playGroupXoMove,
+  renderGroupQuizMessage,
+  renderGroupXoMessage,
+  startGroupQuizSession,
+  startGroupXoGame,
+} from "./groupGames.ts";
 import { DEFAULT_UZBEK_BANK_METHODS } from "../src/data/kinoSeed.ts";
 import type {
   AdminPermissions,
@@ -478,6 +488,34 @@ const pendingHiddenUploadTarget = new Map<
 
 // Single active catalog/movie window tracker per (bot, chat) so old windows auto-close when a new one opens
 const activeCatalogWindowMsgIds = new Map<string, number>();
+const activeMovieCardMsgIds = new Map<string, number>();
+const activeMovieVideoMsgIds = new Map<string, number>();
+
+function deletePreviousTrackedMessage(
+  store: Map<string, number>,
+  token: string,
+  chatId: number
+): void {
+  const key = `${token.slice(0, 12)}:${chatId}`;
+  const prevMsgId = store.get(key);
+  if (prevMsgId) {
+    void callTelegramWithToken(token, "deleteMessage", {
+      chat_id: chatId,
+      message_id: prevMsgId,
+    }).catch(() => undefined);
+    store.delete(key);
+  }
+}
+
+function recordTrackedMessage(
+  store: Map<string, number>,
+  token: string,
+  chatId: number,
+  messageId?: number
+): void {
+  if (!messageId) return;
+  store.set(`${token.slice(0, 12)}:${chatId}`, messageId);
+}
 
 export async function sendTrackedCatalogMessage(
   token: string,
@@ -485,19 +523,9 @@ export async function sendTrackedCatalogMessage(
   method: "sendMessage" | "sendPhoto",
   payload: Record<string, unknown>
 ): Promise<{ message_id?: number } | null> {
-  const key = `${token.slice(0, 12)}:${chatId}`;
-  const prevMsgId = activeCatalogWindowMsgIds.get(key);
-  if (prevMsgId) {
-    void callTelegramWithToken(token, "deleteMessage", {
-      chat_id: chatId,
-      message_id: prevMsgId,
-    }).catch(() => undefined);
-    activeCatalogWindowMsgIds.delete(key);
-  }
+  deletePreviousTrackedMessage(activeCatalogWindowMsgIds, token, chatId);
   const sent = await callTelegramWithToken<{ message_id?: number }>(token, method, payload);
-  if (sent?.message_id) {
-    activeCatalogWindowMsgIds.set(key, sent.message_id);
-  }
+  recordTrackedMessage(activeCatalogWindowMsgIds, token, chatId, sent?.message_id);
   return sent ?? null;
 }
 
@@ -1918,6 +1946,17 @@ async function sendLocalPhoto(
   caption: string,
   replyMarkup?: Record<string, unknown>
 ): Promise<boolean> {
+  const res = await sendLocalPhotoGetId(token, chatId, assetPath, caption, replyMarkup);
+  return res.ok;
+}
+
+async function sendLocalPhotoGetId(
+  token: string,
+  chatId: number,
+  assetPath: string,
+  caption: string,
+  replyMarkup?: Record<string, unknown>
+): Promise<{ ok: boolean; messageId?: number }> {
   try {
     const fileBuffer = fs.readFileSync(assetPath);
     const converted = convertTelegramPayloadToNewUzbek("sendPhoto", {
@@ -1940,10 +1979,10 @@ async function sendLocalPhoto(
       method: "POST",
       body: form,
     });
-    const parsed = (await resp.json()) as TelegramApiResponse<unknown>;
-    return Boolean(parsed.ok);
+    const parsed = (await resp.json()) as TelegramApiResponse<{ message_id?: number }>;
+    return { ok: Boolean(parsed.ok), messageId: parsed.result?.message_id };
   } catch {
-    return false;
+    return { ok: false };
   }
 }
 
@@ -2794,15 +2833,19 @@ async function sendMoviePreviewCard(
 
   const replyMarkup = { inline_keyboard: inlineRows };
 
+  // Delete previous movie preview card so chat history stays clean when switching movies/parts!
+  deletePreviousTrackedMessage(activeMovieCardMsgIds, token, chatId);
+
   if (movie.posterFileId) {
     try {
-      await callTelegramWithToken(token, "sendPhoto", {
+      const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendPhoto", {
         chat_id: chatId,
         photo: movie.posterFileId,
         caption,
         parse_mode: "HTML",
         reply_markup: replyMarkup,
       });
+      recordTrackedMessage(activeMovieCardMsgIds, token, chatId, sent?.message_id);
       return;
     } catch {
       // Fallback if poster file_id belongs to another bot
@@ -2811,32 +2854,37 @@ async function sendMoviePreviewCard(
 
   const posterPath = resolveSafeAssetFile(movie.posterUrl);
   if (posterPath) {
-    const ok = await sendLocalPhoto(token, chatId, posterPath, caption, replyMarkup);
-    if (ok) return;
+    const sentLocal = await sendLocalPhotoGetId(token, chatId, posterPath, caption, replyMarkup);
+    if (sentLocal.ok) {
+      recordTrackedMessage(activeMovieCardMsgIds, token, chatId, sentLocal.messageId);
+      return;
+    }
   }
 
   const safePosterUrl = sanitizeHttpUrl(movie.posterUrl);
   if (safePosterUrl) {
     try {
-      await callTelegramWithToken(token, "sendPhoto", {
+      const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendPhoto", {
         chat_id: chatId,
         photo: safePosterUrl,
         caption,
         parse_mode: "HTML",
         reply_markup: replyMarkup,
       });
+      recordTrackedMessage(activeMovieCardMsgIds, token, chatId, sent?.message_id);
       return;
     } catch {
       // Fallback to text
     }
   }
 
-  await callTelegramWithToken(token, "sendMessage", {
+  const sentTxt = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
     chat_id: chatId,
     text: caption,
     parse_mode: "HTML",
     reply_markup: replyMarkup,
   });
+  recordTrackedMessage(activeMovieCardMsgIds, token, chatId, sentTxt?.message_id);
 }
 
 async function playMovieOrEpisodeVideo(
@@ -2956,15 +3004,19 @@ async function playMovieOrEpisodeVideo(
 
   const replyMarkup = { inline_keyboard: inlineRows };
 
+  // Delete previous movie video message so switching to another movie/part never piles up old videos!
+  deletePreviousTrackedMessage(activeMovieVideoMsgIds, token, chatId);
+
   if (fileId) {
     try {
-      await callTelegramWithToken(token, "sendVideo", {
+      const sentVid = await callTelegramWithToken<{ message_id?: number }>(token, "sendVideo", {
         chat_id: chatId,
         video: fileId,
         caption,
         parse_mode: "HTML",
         reply_markup: replyMarkup,
       });
+      recordTrackedMessage(activeMovieVideoMsgIds, token, chatId, sentVid?.message_id);
       await sendAdIfEligible(token, chatId, userTier);
       return;
     } catch {
@@ -2972,7 +3024,7 @@ async function playMovieOrEpisodeVideo(
     }
   }
 
-  await callTelegramWithToken(token, "sendMessage", {
+  const sentMsg = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
     chat_id: chatId,
     text: safeVideoUrl
       ? `${caption}\n\n▶️ Tomosha qilish uchun yuqoridagi brauzer havolasini oching.`
@@ -2980,6 +3032,7 @@ async function playMovieOrEpisodeVideo(
     parse_mode: "HTML",
     reply_markup: replyMarkup,
   });
+  recordTrackedMessage(activeMovieVideoMsgIds, token, chatId, sentMsg?.message_id);
   await sendAdIfEligible(token, chatId, userTier);
 }
 
@@ -4298,7 +4351,41 @@ async function handleChatJoinRequestUpdate(
 
   if (chatCfg.mode === "off") return;
 
+  const userStartedBot = hasUserStartedBot(rUser.id);
+  const botHandle = getPrimaryBotUsernameClean();
+  const dmChatId = req.user_chat_id || rUser.id;
+
   if (chatCfg.mode === "auto") {
+    // STRICT: Even in AUTO mode, do NOT approve until user has started the bot!
+    if (!userStartedBot) {
+      const saved = upsertPendingJoinRequest({
+        chatId: rChat.id,
+        userId: rUser.id,
+        firstName: rUser.first_name || "Foydalanuvçi",
+        username: rUser.username,
+        bio: req.bio,
+        inviteLink: req.invite_link?.invite_link,
+      });
+      scheduleCloudSync();
+      void callTelegramWithToken(token, "sendMessage", {
+        chat_id: dmChatId,
+        text: [
+          `🔒 <b>«${escapeHtml(title)}»</b> ga zayafkangiz qabul qilindi!`,
+          "",
+          "Qöşilişni tasdiqlaş uçun avval botga kirib <b>/start</b> bosing, söngra pastdagi <b>«✅ Tasdiqlaş»</b> tugmasini bosing:",
+        ].join("\n"),
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🤖 Botga kirib /start bosing", url: `https://t.me/${botHandle}?start=jr_${saved.id}` }],
+            [{ text: "✅ Tasdiqlaş", callback_data: `jr:verify:${saved.id}` }],
+          ],
+        },
+      }).catch(() => undefined);
+      logToFile("INFO", `Join request waiting for bot /start (auto mode): ${rUser.id} -> ${title}`);
+      return;
+    }
+
     try {
       await callTelegramWithToken(token, "approveChatJoinRequest", {
         chat_id: rChat.id,
@@ -4307,7 +4394,6 @@ async function handleChatJoinRequestUpdate(
       incrementJoinRequestCounter(rChat.id, "auto");
       scheduleCloudSync();
       if (chatCfg.welcomeDm) {
-        const dmChatId = req.user_chat_id || rUser.id;
         void callTelegramWithToken(token, "sendMessage", {
           chat_id: dmChatId,
           text: `🎉 Xuş kelibsiz, <b>${escapeHtml(rUser.first_name || "döst")}</b>!\n«<b>${escapeHtml(title)}</b>» ga sörovingiz avtomatik qabul qilindi.`,
@@ -4324,7 +4410,7 @@ async function handleChatJoinRequestUpdate(
     return;
   }
 
-  // Manual approval mode
+  // Manual approval mode — also prompts user to /start the bot if they haven't yet!
   const saved = upsertPendingJoinRequest({
     chatId: rChat.id,
     userId: rUser.id,
@@ -4335,9 +4421,30 @@ async function handleChatJoinRequestUpdate(
   });
   scheduleCloudSync();
 
+  if (!userStartedBot) {
+    void callTelegramWithToken(token, "sendMessage", {
+      chat_id: dmChatId,
+      text: [
+        `📨 <b>«${escapeHtml(title)}»</b> ga zayafkangiz yuborildi!`,
+        "",
+        "Admin qabul qilişi uçun avval botga kirib <b>/start</b> bosing, söngra <b>«✅ Tasdiqlaş»</b> tugmasini bosing:",
+      ].join("\n"),
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "🤖 Botga kirib /start bosing", url: `https://t.me/${botHandle}?start=jr_${saved.id}` }],
+          [{ text: "✅ Tasdiqlaş", callback_data: `jr:verify:${saved.id}` }],
+        ],
+      },
+    }).catch(() => undefined);
+  }
+
   const targets = getMainBotImportApprovalTargets();
   const handle = rUser.username ? `@${rUser.username}` : `ID: ${rUser.id}`;
   const icon = rawType === "channel" ? "📢" : "👥";
+  const startBadge = userStartedBot
+    ? "✅ Botga <b>/start</b> bosgan"
+    : "⚠️ Botga hali <b>/start</b> bosmagan (qabul qiliş bloklangan)";
   for (const tid of targets) {
     void callTelegramWithToken(token, "sendMessage", {
       chat_id: tid,
@@ -4345,6 +4452,7 @@ async function handleChatJoinRequestUpdate(
         `📨 <b>Yangi zayafka!</b>`,
         `${icon} Chat: <b>${escapeHtml(title)}</b>`,
         `👤 Foydalanuvçi: <b>${escapeHtml(rUser.first_name || "Foydalanuvçi")}</b> (${escapeHtml(handle)})`,
+        `🤖 Holat: ${startBadge}`,
         req.bio ? `📝 Bio: <i>${escapeHtml(req.bio.slice(0, 120))}</i>` : "",
       ]
         .filter(Boolean)
@@ -9074,14 +9182,21 @@ export async function handleTelegramUpdate(
     const firstName = update.message.from?.first_name ?? "Foydalanuvchi";
     const username = update.message.from?.username;
 
-    // Group handling: group-only forced channels/groups + invite tracking + private-first warning + manual confirm
+    // Group handling: group-only forced channels/groups + invite tracking + IN-GROUP warning + strict /start + in-group games
     if (!isPersonalBot && (chatType === "group" || chatType === "supergroup")) {
-      // Track who invited whom when new members join the group
+      // Clear verification if a member leaves so re-joiners must re-verify!
+      const leftMember = (update.message as { left_chat_member?: { id?: number; is_bot?: boolean } }).left_chat_member;
+      if (leftMember?.id && !leftMember.is_bot) {
+        revokeGroupMemberVerified(chatId, leftMember.id);
+        return;
+      }
+      // Track who invited whom when new members join & reset verification for re-joiners
       if (Array.isArray(update.message.new_chat_members) && update.message.new_chat_members.length > 0) {
         const inviterId = update.message.from?.id ?? 0;
-        if (inviterId > 0 && !update.message.from?.is_bot) {
-          for (const nm of update.message.new_chat_members) {
-            if (nm && !nm.is_bot && nm.id && nm.id !== inviterId) {
+        for (const nm of update.message.new_chat_members) {
+          if (nm && !nm.is_bot && nm.id) {
+            revokeGroupMemberVerified(chatId, nm.id);
+            if (inviterId > 0 && !update.message.from?.is_bot && nm.id !== inviterId) {
               recordGroupInvite(chatId, inviterId, nm.id);
             }
           }
@@ -9104,8 +9219,60 @@ export async function handleTelegramUpdate(
         }
       }
 
-      // Group-admin quick commands (STRICTLY GROUP-ONLY; invisible in Telegram command menu!)
+      // In-Group Playable Games (/oyin, /oyinlar, /viktorina, /xo, /shaxmat)
       const gText = (update.message.text || update.message.caption || "").trim();
+      if (/^\/(?:oyin|oyinlar|game|games|viktorina|quiz|xo|shaxmat|saska)(?:@\w+)?\b/i.test(gText)) {
+        const botHandle = getPrimaryBotUsernameClean();
+        if (/^\/(?:viktorina|quiz)/i.test(gText)) {
+          const session = startGroupQuizSession(chatId);
+          const rendered = renderGroupQuizMessage(session, escapeHtml);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: rendered.text,
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: rendered.inline_keyboard },
+          }).catch(() => undefined);
+          return;
+        }
+        if (/^\/xo/i.test(gText)) {
+          const game = startGroupXoGame(chatId, { id: userId, name: firstName });
+          const rendered = renderGroupXoMessage(game, escapeHtml);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: rendered.text,
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: rendered.inline_keyboard },
+          }).catch(() => undefined);
+          return;
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "🎮 <b>Guruh öyinlari markazi</b>",
+            "",
+            "• <b>🧠 Kino Viktorinasi</b> — şu guruhning özida birga topişmoq öynang",
+            "• <b>❌⭕️ X va O</b> — guruhda 2 kişilik jonli öyin",
+            "• <b>🎲 Omad zari</b> — tasodifiy kubik taşlaş",
+            "• <b>♟ Şaxmat / Şaşka</b> — bot arenasida onlayn bellashing",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "🧠 Viktorina", callback_data: "gq:new" },
+                { text: "❌⭕️ X va O", callback_data: "gx:new" },
+              ],
+              [
+                { text: "🎲 Zar taşlaş", callback_data: "gg:dice" },
+                { text: "♟ Şaxmat / Şaşka", url: `https://t.me/${botHandle}?start=arena` },
+              ],
+            ],
+          },
+        }).catch(() => undefined);
+        return;
+      }
+
+      // Group-admin quick commands (STRICTLY GROUP-ONLY; invisible in Telegram command menu!)
       if (/^\/(?:majburiy(?:_del|_odam|_list)?|reklama|sokinish|jarima|qollanma|zayafka)(?:@\w+)?\b/i.test(gText)) {
         let isCmdAdmin = Boolean(resolveEffectiveStaff(userId, false, blueprint));
         if (!isCmdAdmin) {
@@ -9388,44 +9555,36 @@ export async function handleTelegramUpdate(
             .filter(Boolean)
             .join("\n");
 
-          // Private-first warning: if user already started the bot, send directly to DM so ZERO others see it!
-          let sentToDm = false;
-          if (hasUserStartedBot(userId)) {
-            const dmRes = await callTelegramWithToken(token, "sendMessage", {
-              chat_id: userId,
-              text: reqLines,
+          // ALWAYS send the compact warning INSIDE THE GROUP (tagging the user) with /start + ✅ Tasdiqlaş!
+          const shortText = [
+            `🔒 <a href="tg://user?id=${userId}">${escapeHtml(firstName)}</a>`,
+            evalRes.needBotStart ? "— avval botga kirib <b>/start</b> bosing" : "",
+            evalRes.missingTargets.length > 0
+              ? `• obuna böling: ${evalRes.missingTargets.map((t) => escapeHtml(t.targetTitle)).join(", ")}`
+              : "",
+            evalRes.minInvites > 0 && evalRes.currentInvites < evalRes.minInvites
+              ? `• odam qöşing: <b>${evalRes.currentInvites}/${evalRes.minInvites}</b>`
+              : "",
+            "→ söng <b>«✅ Tasdiqlaş»</b> tugmasini bosing.",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          const reminder = await callTelegramWithToken<{ message_id?: number }>(
+            token,
+            "sendMessage",
+            {
+              chat_id: chatId,
+              text: shortText,
               parse_mode: "HTML",
               reply_markup: { inline_keyboard: kbRows },
-            }).catch(() => null);
-            if (dmRes) sentToDm = true;
-          }
-          if (!sentToDm) {
-            const shortText = [
-              `🔒 <a href="tg://user?id=${userId}">${escapeHtml(firstName)}</a>`,
-              evalRes.minInvites > 0 && evalRes.currentInvites < evalRes.minInvites
-                ? `(${evalRes.currentInvites}/${evalRes.minInvites} odam)`
-                : "",
-              "→ şurtni bajarib «✅ Tasdiqlaş» bosing.",
-            ]
-              .filter(Boolean)
-              .join(" ");
-            const reminder = await callTelegramWithToken<{ message_id?: number }>(
-              token,
-              "sendMessage",
-              {
-                chat_id: chatId,
-                text: shortText,
-                parse_mode: "HTML",
-                reply_markup: { inline_keyboard: kbRows },
-              }
-            ).catch(() => null);
-            scheduleTelegramAutoDelete(
-              token,
-              chatId,
-              reminder?.message_id,
-              gSettings.warningTtlSec * 1000
-            );
-          }
+            }
+          ).catch(() => null);
+          scheduleTelegramAutoDelete(
+            token,
+            chatId,
+            reminder?.message_id,
+            Math.max(15, gSettings.warningTtlSec) * 1000
+          );
           return;
         }
       }
@@ -9463,27 +9622,28 @@ export async function handleTelegramUpdate(
       void notifyStaffNewSubscriber(token, userRecord, blueprint, referrerId);
     }
 
-    // Do NOT auto-unmute on /start grp_<chatId> — user must explicitly tap "✅ Tasdiqlaş"
+    // Do NOT auto-unmute on /start grp_<chatId> — user must go back to group and tap "✅ Tasdiqlaş"
     if (startGroupVerifyMatch?.[1] && !isPersonalBot) {
       const targetGroupId = Number(startGroupVerifyMatch[1]);
       const gate = getGroupGate(targetGroupId);
       const evalRes = await evaluateGroupMemberRequirements(token, targetGroupId, userId);
-      const botHandle = getPrimaryBotUsernameClean();
-      const kbRows = buildGroupWarningButtons(
-        targetGroupId,
-        userId,
-        botHandle,
-        evalRes.missingTargets,
-        false
-      );
-      kbRows.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
+      const grpUrl = gate?.username ? `https://t.me/${gate.username.replace(/^@/, "")}` : "";
+      const backRows: Array<Array<Record<string, string>>> = [];
+      for (const t of evalRes.missingTargets.slice(0, 4)) {
+        const u = t.inviteLink || (t.targetChatId.startsWith("@") ? `https://t.me/${t.targetChatId.slice(1)}` : "");
+        if (u) backRows.push([{ text: `${t.targetType === "group" ? "👥" : "📢"} ${t.targetTitle}`, url: u }]);
+      }
+      if (grpUrl) {
+        backRows.push([{ text: "↩️ Guruhga qaytiş (Tasdiqlaş uçun)", url: grpUrl }]);
+      }
+      backRows.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
       const reqLines = [
-        `👋 <b>Bot faollaştirildi!</b>`,
-        `«<b>${escapeHtml(gate?.title || "Guruh")}</b>» guruhidagi çeklovni olib taşlaş uçun qolgan şartlarni bajarib, pastdagi <b>«✅ Tasdiqlaş»</b> tugmasini bosing:`,
+        `✅ <b>Bot faollaştirildi!</b>`,
+        `Endi «<b>${escapeHtml(gate?.title || "Guruh")}</b>» guruhiga qaytib, u yerdagi <b>«✅ Tasdiqlaş»</b> tugmasini bosing — çeklov faqat şunda olib taşlanadi.`,
         evalRes.missingTargets.length > 0
-          ? `• Obuna böling: ${evalRes.missingTargets.map((t) => escapeHtml(t.targetTitle)).join(", ")}`
-          : "• Kanal/guruh obunalari: ✅",
-        evalRes.minInvites > 0
+          ? `\n• Qolgan obunalar: ${evalRes.missingTargets.map((t) => escapeHtml(t.targetTitle)).join(", ")}`
+          : "",
+        evalRes.minInvites > 0 && evalRes.currentInvites < evalRes.minInvites
           ? `• Odam qöşiş: <b>${evalRes.currentInvites}/${evalRes.minInvites}</b>`
           : "",
       ]
@@ -9493,8 +9653,55 @@ export async function handleTelegramUpdate(
         chat_id: chatId,
         text: reqLines,
         parse_mode: "HTML",
-        reply_markup: { inline_keyboard: kbRows },
+        reply_markup: { inline_keyboard: backRows },
       });
+      return;
+    }
+
+    // /start jr_<reqId> — user opened bot from a Join Request (Zayafka) prompt
+    const startJoinReqMatch = textRaw.match(/^\/start(?:@\w+)?\s+jr_(\d+)$/i);
+    if (startJoinReqMatch?.[1] && !isPersonalBot) {
+      const reqId = Number(startJoinReqMatch[1]);
+      const reqRow = getPendingJoinRequestById(reqId);
+      if (reqRow && reqRow.userId === userId && reqRow.status === "pending") {
+        const jCfg = getJoinRequestChat(reqRow.chatId);
+        if (jCfg?.mode === "auto") {
+          try {
+            await callTelegramWithToken(token, "approveChatJoinRequest", {
+              chat_id: reqRow.chatId,
+              user_id: reqRow.userId,
+            });
+            markJoinRequestDecided(reqId, "approved");
+            incrementJoinRequestCounter(reqRow.chatId, "auto");
+            scheduleCloudSync();
+            await callTelegramWithToken(token, "sendMessage", {
+              chat_id: chatId,
+              text: `🎉 <b>Tasdiqlandi!</b> «<b>${escapeHtml(jCfg.title)}</b>» ga zayafkangiz avtomatik qabul qilindi!`,
+              parse_mode: "HTML",
+            });
+            return;
+          } catch {
+            // Fall through to confirm button
+          }
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `✅ <b>Bot faollaştirildi!</b>\n«<b>${escapeHtml(jCfg?.title || "Kanal/Guruh")}</b>» zayafkangizni tasdiqlaş uçun pastdagi tugmani bosing:`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "✅ Tasdiqlaş", callback_data: `jr:verify:${reqId}` }],
+              [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+            ],
+          },
+        });
+        return;
+      }
+    }
+
+    // /start arena — deep link from group games menu
+    if (/^\/start(?:@\w+)?\s+arena$/i.test(textRaw)) {
+      await sendArenaMenu(token, chatId, userId, firstName, username);
       return;
     }
     const activeSponsorChannels = !isPersonalBot
@@ -14301,6 +14508,207 @@ export async function handleTelegramUpdate(
       return;
     }
 
+    // In-group playable game callbacks (Quiz, X va O, Dice)
+    if (data === "gg:dice") {
+      await callTelegramWithToken(token, "sendDice", { chat_id: chatId, emoji: "🎲" }).catch(() => undefined);
+      return;
+    }
+    if (data === "gq:new") {
+      const session = startGroupQuizSession(chatId);
+      const rendered = renderGroupQuizMessage(session, escapeHtml);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: rendered.text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: rendered.inline_keyboard },
+      }).catch(() => undefined);
+      return;
+    }
+    if (data.startsWith("gq:a:")) {
+      const parts = data.split(":");
+      const gId = parts[2] || "";
+      const optIdx = Number(parts[3] ?? -1);
+      const res = answerGroupQuiz(gId, userId, cq.from.first_name || "A’zo", optIdx);
+      if (res.status === "missing") {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Bu viktorina tugagan. Yangisini boşlang!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      if (res.status === "already") {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Bu savolga allaqaçon javob berdingiz!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      await callTelegramWithToken(token, "answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text:
+          res.status === "correct"
+            ? "✅ Töğri javob! +10 ball!"
+            : `❌ Xato! Töğri javob: ${res.correctOption || ""}`,
+        show_alert: true,
+      }).catch(() => undefined);
+      if (res.session && cq.message?.message_id) {
+        const rendered = renderGroupQuizMessage(res.session, escapeHtml);
+        await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: rendered.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: rendered.inline_keyboard },
+        }).catch(() => undefined);
+      }
+      return;
+    }
+    if (data.startsWith("gq:n:")) {
+      const gId = data.slice("gq:n:".length);
+      const session = advanceGroupQuiz(gId);
+      if (session && cq.message?.message_id) {
+        const rendered = renderGroupQuizMessage(session, escapeHtml);
+        await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: rendered.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: rendered.inline_keyboard },
+        }).catch(() => undefined);
+      }
+      return;
+    }
+    if (data === "gx:new") {
+      const game = startGroupXoGame(chatId, { id: userId, name: cq.from.first_name || "Öyinçi" });
+      const rendered = renderGroupXoMessage(game, escapeHtml);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: rendered.text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: rendered.inline_keyboard },
+      }).catch(() => undefined);
+      return;
+    }
+    if (data.startsWith("gx:m:")) {
+      const parts = data.split(":");
+      const gId = parts[2] || "";
+      const cellIdx = Number(parts[3] ?? -1);
+      const res = playGroupXoMove(gId, userId, cq.from.first_name || "Öyinçi", cellIdx);
+      if (res.status === "missing") {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Öyin topilmadi. Yangisini boşlang!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      if (res.status === "finished") {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Bu öyin tugagan! «🔄 Yana öynaş» ni bosing.",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      if (res.status === "occupied") {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Bu katak band!",
+        }).catch(() => undefined);
+        return;
+      }
+      if (res.status === "not_your_turn") {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Hozir raqibingizning navbati!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      if (res.status === "spectator") {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Bu öyinda 2 kişi band. Yangisini boşlang!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      if (res.game && cq.message?.message_id) {
+        const rendered = renderGroupXoMessage(res.game, escapeHtml);
+        await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: rendered.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: rendered.inline_keyboard },
+        }).catch(() => undefined);
+      }
+      return;
+    }
+
+    // Zayafka (Join Request) strict user confirmation callback
+    if (data.startsWith("jr:verify:")) {
+      const reqId = Number(data.slice("jr:verify:".length));
+      const reqRow = getPendingJoinRequestById(reqId);
+      if (!reqRow) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Bu zayafka topilmadi yoki allaqaçon körib çiqilgan.",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      if (reqRow.userId !== userId && !isStaff) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Bu tugma faqat zayafka yuborgan foydalanuvçi uçun!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      // STRICT: reject if user has NOT started the bot!
+      if (!hasUserStartedBot(reqRow.userId)) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "❌ Avval botga kirib /start bosing, söngra qayta «✅ Tasdiqlaş» tugmasini bosing!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      const jCfg = getJoinRequestChat(reqRow.chatId);
+      if (jCfg?.mode === "auto") {
+        try {
+          await callTelegramWithToken(token, "approveChatJoinRequest", {
+            chat_id: reqRow.chatId,
+            user_id: reqRow.userId,
+          });
+          markJoinRequestDecided(reqId, "approved");
+          incrementJoinRequestCounter(reqRow.chatId, "auto");
+          scheduleCloudSync();
+          await callTelegramWithToken(token, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text: "✅ Tasdiqlandi! Zayafkangiz qabul qilindi.",
+            show_alert: true,
+          }).catch(() => undefined);
+        } catch (err) {
+          await callTelegramWithToken(token, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text: `❌ ${err instanceof Error ? err.message : "Xatolik"}`.slice(0, 180),
+            show_alert: true,
+          }).catch(() => undefined);
+        }
+        return;
+      }
+      await callTelegramWithToken(token, "answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: "✅ Bot faollaştirildi! Zayafkangiz adminga tasdiqlaş uçun tayyor.",
+        show_alert: true,
+      }).catch(() => undefined);
+      return;
+    }
+
     if (data.startsWith("grp:verify:")) {
       const parts = data.split(":");
       const targetGroupId = Number(parts[2]);
@@ -14309,6 +14717,15 @@ export async function handleTelegramUpdate(
         await callTelegramWithToken(token, "answerCallbackQuery", {
           callback_query_id: cq.id,
           text: "⚠️ Bu tugma faqat ogohlantirilgan foydalanuvçi uçun!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      // STRICT: NEVER verify or unmute if user has NOT started the bot!
+      if (!hasUserStartedBot(userId)) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "❌ Bekor qilindi! Avval botga kirib /start bosing, söngra qayta «✅ Tasdiqlaş» tugmasini bosing.",
           show_alert: true,
         }).catch(() => undefined);
         return;
@@ -15895,6 +16312,15 @@ export async function handleTelegramUpdate(
         const reqId = Number(data.slice("adm_jr_ok:".length));
         const reqRow = getPendingJoinRequestById(reqId);
         if (reqRow && reqRow.status === "pending") {
+          // STRICT: Manual approval ALSO requires the user to have started the bot first!
+          if (!hasUserStartedBot(reqRow.userId)) {
+            await callTelegramWithToken(token, "answerCallbackQuery", {
+              callback_query_id: cq.id,
+              text: "❌ Bekor qilindi! Bu foydalanuvçi hali botga /start bosmagan. Avval botga /start bossin!",
+              show_alert: true,
+            }).catch(() => undefined);
+            return;
+          }
           try {
             await callTelegramWithToken(token, "approveChatJoinRequest", {
               chat_id: reqRow.chatId,
@@ -15942,7 +16368,12 @@ export async function handleTelegramUpdate(
       if (data === "adm_jr_all:approve" && !isPersonalBot && isTopStaff) {
         const pend = listPendingJoinRequests(undefined, 50);
         let okCount = 0;
+        let skippedNoStart = 0;
         for (const r of pend) {
+          if (!hasUserStartedBot(r.userId)) {
+            skippedNoStart++;
+            continue;
+          }
           try {
             await callTelegramWithToken(token, "approveChatJoinRequest", {
               chat_id: r.chatId,
@@ -15957,7 +16388,10 @@ export async function handleTelegramUpdate(
         scheduleCloudSync();
         await callTelegramWithToken(token, "answerCallbackQuery", {
           callback_query_id: cq.id,
-          text: `✅ ${okCount} ta zayafka qabul qilindi!`,
+          text:
+            skippedNoStart > 0
+              ? `✅ ${okCount} ta qabul qilindi. ⏳ ${skippedNoStart} ta botga /start bosmagani uçun kutmoqda.`
+              : `✅ ${okCount} ta zayafka qabul qilindi!`,
           show_alert: true,
         }).catch(() => undefined);
         await sendAdminJoinRequestsPanel(token, chatId);

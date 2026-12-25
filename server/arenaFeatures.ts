@@ -240,6 +240,10 @@ const QUIZ_BANK: ReadonlyArray<QuizQuestionDef> = [
   },
 ];
 
+export function getQuizQuestionBank(): ReadonlyArray<QuizQuestionDef> {
+  return QUIZ_BANK;
+}
+
 let quizSchemaReady = false;
 export function ensureArenaQuizSchema(): void {
   if (quizSchemaReady) return;
