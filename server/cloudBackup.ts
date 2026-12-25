@@ -16,7 +16,7 @@ const DB_DIR = path.resolve(WORKSPACE_ROOT, "database");
 const KEY_FILE = path.join(DB_DIR, ".bot_key");
 const SQLITE_MAGIC = Buffer.from("SQLite format 3\0", "utf8");
 const MAX_RESTORE_BYTES = 25 * 1024 * 1024;
-const CLOUD_SYNC_INTERVAL_MS = 3 * 60 * 1000;
+const CLOUD_SYNC_INTERVAL_MS = 45 * 1000;
 const DAILY_BACKUP_CHECK_MS = 30 * 60 * 1000;
 const SNAPSHOT_KEY_DB = "cinerova.db";
 const SNAPSHOT_KEY_BOTKEY = ".bot_key";
@@ -32,8 +32,11 @@ let lastCloudError: string | null = null;
 let lastTelegramBackupAt: number | null = null;
 let lastTelegramBackupDate: string | null = null;
 let cloudSyncTimer: NodeJS.Timeout | null = null;
+let cloudDebounceTimer: NodeJS.Timeout | null = null;
 let dailyBackupTimer: NodeJS.Timeout | null = null;
 let schedulersStarted = false;
+let cloudRestoreFailedOnBoot = false;
+let cloudHadNonEmptyData = false;
 
 export interface CloudBackupStatus {
   cloudConfigured: boolean;
@@ -134,7 +137,7 @@ function getOrCreatePool(): Pool | null {
     ssl: isLocal ? false : { rejectUnauthorized: false },
     max: 3,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 12_000,
+    connectionTimeoutMillis: 25_000,
   });
   pgPool.on("error", (err) => {
     lastCloudError = err.message;
@@ -356,75 +359,91 @@ export async function restoreDatabaseFromCloudIfConfigured(): Promise<{
   if (!pool) {
     return { restored: false, reason: "Invalid DATABASE_URL" };
   }
-  try {
-    await ensureSnapshotTable(pool);
-    const res = await pool.query<{
-      id: string;
-      payload: Buffer;
-      sha256: string;
-      size_bytes: number;
-    }>(
-      "SELECT id, payload, sha256, size_bytes FROM cinerova_snapshots WHERE id = ANY($1::text[])",
-      [[SNAPSHOT_KEY_DB, SNAPSHOT_KEY_BOTKEY]]
-    );
-    const dbRow = res.rows.find((r) => r.id === SNAPSHOT_KEY_DB);
-    const keyRow = res.rows.find((r) => r.id === SNAPSHOT_KEY_BOTKEY);
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await ensureSnapshotTable(pool);
+      const res = await pool.query<{
+        id: string;
+        payload: Buffer;
+        sha256: string;
+        size_bytes: number;
+      }>(
+        "SELECT id, payload, sha256, size_bytes FROM cinerova_snapshots WHERE id = ANY($1::text[])",
+        [[SNAPSHOT_KEY_DB, SNAPSHOT_KEY_BOTKEY]]
+      );
+      const dbRow = res.rows.find((r) => r.id === SNAPSHOT_KEY_DB);
+      const keyRow = res.rows.find((r) => r.id === SNAPSHOT_KEY_BOTKEY);
 
-    if (keyRow?.payload && keyRow.payload.length >= 32) {
-      try {
-        if (!fs.existsSync(DB_DIR)) {
-          fs.mkdirSync(DB_DIR, { recursive: true });
+      if (keyRow?.payload && keyRow.payload.length >= 32) {
+        try {
+          if (!fs.existsSync(DB_DIR)) {
+            fs.mkdirSync(DB_DIR, { recursive: true });
+          }
+          const keyHex = keyRow.payload.toString("utf-8").trim();
+          if (keyHex.length === 64 && !fs.existsSync(KEY_FILE)) {
+            fs.writeFileSync(KEY_FILE, keyHex, { mode: 0o600 });
+          }
+        } catch {
+          // ignore key restore failure
         }
-        const keyHex = keyRow.payload.toString("utf-8").trim();
-        if (keyHex.length === 64 && !fs.existsSync(KEY_FILE)) {
-          fs.writeFileSync(KEY_FILE, keyHex, { mode: 0o600 });
-        }
-      } catch {
-        // ignore key restore failure
+      }
+
+      if (!dbRow?.payload || dbRow.payload.length === 0) {
+        cloudRestoreFailedOnBoot = false;
+        console.log(
+          "[cloudBackup] No cloud snapshot found yet; will upload local database after boot."
+        );
+        return { restored: false, reason: "No cloud snapshot yet" };
+      }
+
+      const validation = validateSqliteBuffer(dbRow.payload);
+      if (!validation.ok) {
+        cloudRestoreFailedOnBoot = true;
+        lastCloudError = validation.error || "Invalid cloud snapshot";
+        console.error("[cloudBackup] Cloud snapshot rejected:", lastCloudError);
+        return { restored: false, reason: lastCloudError };
+      }
+
+      const dbPath = resolveDatabaseFilePathPublic();
+      const parent = path.dirname(dbPath);
+      if (!fs.existsSync(parent)) {
+        fs.mkdirSync(parent, { recursive: true });
+      }
+      const tmpTarget = `${dbPath}.cloudtmp`;
+      removeSqliteSidecars(dbPath);
+      fs.writeFileSync(tmpTarget, dbRow.payload);
+      fs.renameSync(tmpTarget, dbPath);
+
+      cloudRestoreFailedOnBoot = false;
+      if ((validation.usersCount ?? 0) > 0 || (validation.moviesCount ?? 0) > 0) {
+        cloudHadNonEmptyData = true;
+      }
+      lastSyncedSha256 = dbRow.sha256;
+      lastCloudSyncAt = Date.now();
+      lastCloudSizeBytes = dbRow.payload.length;
+      lastCloudError = null;
+      console.log(
+        `[cloudBackup] Restored database from PostgreSQL (${(dbRow.payload.length / 1024).toFixed(1)} KB, users=${validation.usersCount ?? 0}, movies=${validation.moviesCount ?? 0}).`
+      );
+      return {
+        restored: true,
+        reason: "Restored from PostgreSQL",
+        sizeBytes: dbRow.payload.length,
+      };
+    } catch (err) {
+      lastCloudError = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[cloudBackup] Cloud restore attempt ${attempt}/${maxAttempts} failed:`,
+        lastCloudError
+      );
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
       }
     }
-
-    if (!dbRow?.payload || dbRow.payload.length === 0) {
-      console.log(
-        "[cloudBackup] No cloud snapshot found yet; will upload local database after boot."
-      );
-      return { restored: false, reason: "No cloud snapshot yet" };
-    }
-
-    const validation = validateSqliteBuffer(dbRow.payload);
-    if (!validation.ok) {
-      lastCloudError = validation.error || "Invalid cloud snapshot";
-      console.error("[cloudBackup] Cloud snapshot rejected:", lastCloudError);
-      return { restored: false, reason: lastCloudError };
-    }
-
-    const dbPath = resolveDatabaseFilePathPublic();
-    const parent = path.dirname(dbPath);
-    if (!fs.existsSync(parent)) {
-      fs.mkdirSync(parent, { recursive: true });
-    }
-    const tmpTarget = `${dbPath}.cloudtmp`;
-    removeSqliteSidecars(dbPath);
-    fs.writeFileSync(tmpTarget, dbRow.payload);
-    fs.renameSync(tmpTarget, dbPath);
-
-    lastSyncedSha256 = dbRow.sha256;
-    lastCloudSyncAt = Date.now();
-    lastCloudSizeBytes = dbRow.payload.length;
-    lastCloudError = null;
-    console.log(
-      `[cloudBackup] Restored database from PostgreSQL (${(dbRow.payload.length / 1024).toFixed(1)} KB, users=${validation.usersCount ?? 0}, movies=${validation.moviesCount ?? 0}).`
-    );
-    return {
-      restored: true,
-      reason: "Restored from PostgreSQL",
-      sizeBytes: dbRow.payload.length,
-    };
-  } catch (err) {
-    lastCloudError = err instanceof Error ? err.message : String(err);
-    console.error("[cloudBackup] Cloud restore failed:", lastCloudError);
-    return { restored: false, reason: lastCloudError };
   }
+  cloudRestoreFailedOnBoot = true;
+  return { restored: false, reason: lastCloudError || "Cloud restore failed" };
 }
 
 export async function syncSnapshotToCloud(options?: {
@@ -445,6 +464,13 @@ export async function syncSnapshotToCloud(options?: {
   if (!pool) {
     return { synced: false, error: "Invalid DATABASE_URL" };
   }
+  if (cloudRestoreFailedOnBoot && !options?.force) {
+    return {
+      synced: false,
+      skipped: true,
+      error: "Cloud restore failed on boot; refusing to overwrite cloud snapshot.",
+    };
+  }
   isSyncing = true;
   let snapCleanup: (() => void) | null = null;
   try {
@@ -454,6 +480,36 @@ export async function syncSnapshotToCloud(options?: {
 
     if (!options?.force && snap.sha256 === lastSyncedSha256) {
       return { synced: false, skipped: true, sizeBytes: snap.sizeBytes };
+    }
+
+    // Anti-wipe guard: never overwrite a populated cloud DB with an empty local DB
+    const stats = readBackupStatsFromDb();
+    if (!options?.force && stats.users === 0 && stats.movies === 0) {
+      if (cloudHadNonEmptyData) {
+        return {
+          synced: false,
+          skipped: true,
+          error: "Anti-wipe guard: refused to overwrite cloud data with empty DB.",
+        };
+      }
+      const existingCloud = await pool.query<{ payload: Buffer }>(
+        "SELECT payload FROM cinerova_snapshots WHERE id = $1",
+        [SNAPSHOT_KEY_DB]
+      );
+      if (existingCloud.rows[0]?.payload) {
+        const cloudCheck = validateSqliteBuffer(existingCloud.rows[0].payload);
+        if (
+          cloudCheck.ok &&
+          ((cloudCheck.usersCount ?? 0) > 0 || (cloudCheck.moviesCount ?? 0) > 0)
+        ) {
+          cloudHadNonEmptyData = true;
+          return {
+            synced: false,
+            skipped: true,
+            error: "Anti-wipe guard: cloud snapshot has real data, local DB is empty.",
+          };
+        }
+      }
     }
 
     await pool.query(
@@ -483,12 +539,16 @@ export async function syncSnapshotToCloud(options?: {
       }
     }
 
+    if (stats.users > 0 || stats.movies > 0) {
+      cloudHadNonEmptyData = true;
+    }
+    cloudRestoreFailedOnBoot = false;
     lastSyncedSha256 = snap.sha256;
     lastCloudSyncAt = Date.now();
     lastCloudSizeBytes = snap.sizeBytes;
     lastCloudError = null;
     console.log(
-      `[cloudBackup] Synced database snapshot to PostgreSQL (${(snap.sizeBytes / 1024).toFixed(1)} KB).`
+      `[cloudBackup] Synced database snapshot to PostgreSQL (${(snap.sizeBytes / 1024).toFixed(1)} KB, users=${stats.users}, movies=${stats.movies}).`
     );
     return { synced: true, sizeBytes: snap.sizeBytes };
   } catch (err) {
@@ -739,7 +799,23 @@ export function startCloudBackupSchedulers(
   dailyBackupTimer.unref?.();
 }
 
+export function scheduleCloudSync(delayMs = 8_000): void {
+  if (!isCloudDbConfigured()) return;
+  if (process.env.NODE_ENV === "test") return;
+  if (process.execArgv.includes("--test")) return;
+  if (cloudDebounceTimer) return;
+  cloudDebounceTimer = setTimeout(() => {
+    cloudDebounceTimer = null;
+    void syncSnapshotToCloud();
+  }, Math.max(1000, delayMs));
+  cloudDebounceTimer.unref?.();
+}
+
 export async function closeCloudDbPool(): Promise<void> {
+  if (cloudDebounceTimer) {
+    clearTimeout(cloudDebounceTimer);
+    cloudDebounceTimer = null;
+  }
   if (cloudSyncTimer) {
     clearInterval(cloudSyncTimer);
     cloudSyncTimer = null;

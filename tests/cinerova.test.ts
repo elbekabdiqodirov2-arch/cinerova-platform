@@ -7,6 +7,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import {
+  addGroupForceTarget,
+  countAllPendingJoinRequests,
+  cycleJoinRequestChatMode,
+  getGroupControlSettings,
+  getGroupInviteCount,
+  listGroupForceTargets,
+  listPendingJoinRequests,
+  markJoinRequestDecided,
+  recordGroupInvite,
+  removeGroupForceTargetByRef,
+  resetGroupControlSchemaForTest,
+  updateGroupControlSettings,
+  upsertJoinRequestChat,
+  upsertPendingJoinRequest,
+} from "../server/groupControl.ts";
+import {
   addAuthorizedFounderId,
   addCampaign,
   addCategory,
@@ -4380,7 +4396,7 @@ describe("CINEROVA Platform Testlari", () => {
     // 5. Source wiring checks in server/telegram.ts
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
     assert.ok(tgSrc.includes("hidden:upload_pick"), "/maxfiy must keep in-section upload picker");
-    assert.ok(tgSrc.includes("kanalga a’zo böling"), "Group gate prompt must say kanalga a’zo böling");
+    assert.ok(tgSrc.includes("✅ Tasdiqlaş"), "Group gate prompt must require manual Tasdiqlaş");
     assert.ok(tgSrc.includes("sendTrackedCatalogMessage"), "Catalog menus must reuse single active window");
     assert.ok(tgSrc.includes("adm:backup_start"), "Backup channel START button must exist");
     assert.ok(tgSrc.includes("muteBlockedUserAcrossGroups"), "Blocking bot must revoke & re-mute across groups");
@@ -5268,6 +5284,85 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("eng:poll_menu"), "Telegram bot must wire Watch-Together Polls");
     assert.ok(tgSrc.includes("eng:subs"), "Telegram bot must wire Subscriptions");
     assert.ok(tgSrc.includes("deleteMessage") && tgSrc.includes("IMMEDIATELY (0ms)"), "Videos must delete immediately from chat");
+  });
+
+  it("59. Bulut baza himoyasi (anti-wipe/retry), faqat guruh uçun majburiy kanal/guruh + odam qöşiş, qölda Tasdiqlaş va Zayafka (avto/qölda)", () => {
+    resetGroupControlSchemaForTest();
+    const gId = "-100999888777";
+    const chId = "-100555444333";
+
+    // 1. Group-only forced targets (Group -> Channel & Group -> Group)
+    addGroupForceTarget({
+      groupChatId: gId,
+      targetChatId: "@cinerova_test_ch",
+      targetTitle: "CINEROVA Kanal",
+      targetType: "channel",
+    });
+    addGroupForceTarget({
+      groupChatId: gId,
+      targetChatId: "@cinerova_test_grp",
+      targetTitle: "CINEROVA Muhokama",
+      targetType: "group",
+    });
+    const targets = listGroupForceTargets(gId);
+    assert.equal(targets.length, 2);
+    assert.equal(targets.some((t) => t.targetType === "channel"), true);
+    assert.equal(targets.some((t) => t.targetType === "group"), true);
+    assert.equal(removeGroupForceTargetByRef(gId, "https://t.me/cinerova_test_grp"), true);
+    assert.equal(listGroupForceTargets(gId).length, 1);
+
+    // 2. Group settings & invite tracking (self & duplicates ignored)
+    const cfg = updateGroupControlSettings(gId, { minInvites: 3, warningTtlSec: 8 });
+    assert.equal(cfg.minInvites, 3);
+    assert.equal(cfg.warningTtlSec, 8);
+    assert.equal(recordGroupInvite(gId, 111, 222), true);
+    assert.equal(recordGroupInvite(gId, 111, 222), false); // duplicate ignored
+    assert.equal(recordGroupInvite(gId, 111, 111), false); // self-invite ignored
+    assert.equal(recordGroupInvite(gId, 111, 333), true);
+    assert.equal(getGroupInviteCount(gId, 111), 2);
+    assert.equal(getGroupControlSettings(gId).requireBotStart, true);
+
+    // 3. Join requests (channel & group, manual -> auto -> off -> manual)
+    const jrCh = upsertJoinRequestChat({
+      chatId: chId,
+      title: "Yangi Kanal",
+      chatType: "channel",
+    });
+    assert.equal(jrCh.mode, "manual");
+    const jrAuto = cycleJoinRequestChatMode(chId);
+    assert.equal(jrAuto?.mode, "auto");
+    const jrOff = cycleJoinRequestChatMode(chId);
+    assert.equal(jrOff?.mode, "off");
+    const jrManual = cycleJoinRequestChatMode(chId);
+    assert.equal(jrManual?.mode, "manual");
+
+    const pend = upsertPendingJoinRequest({
+      chatId: chId,
+      userId: 777001,
+      firstName: "Hasan",
+      username: "hasan_uz",
+    });
+    assert.equal(countAllPendingJoinRequests(), 1);
+    assert.equal(listPendingJoinRequests(chId).length, 1);
+    const decided = markJoinRequestDecided(pend.id, "approved");
+    assert.equal(decided?.status, "approved");
+    assert.equal(countAllPendingJoinRequests(), 0);
+
+    // 4. Static wiring checks
+    const backupSrc = fs.readFileSync(path.join(process.cwd(), "server/cloudBackup.ts"), "utf8");
+    assert.ok(backupSrc.includes("Anti-wipe guard"), "cloudBackup must guard against overwriting non-empty cloud DB");
+    assert.ok(backupSrc.includes("scheduleCloudSync"), "cloudBackup must export debounced scheduleCloudSync");
+    assert.ok(backupSrc.includes("maxAttempts = 3"), "cloudBackup must retry cold-start restore");
+
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    const jrUpdateMatches = tgSrc.match(/"chat_join_request"/g) ?? [];
+    assert.ok(jrUpdateMatches.length >= 3, `Expected chat_join_request in all 3 allowed_updates, got ${jrUpdateMatches.length}`);
+    assert.ok(tgSrc.includes("adm:join_reqs"), "Admin panel must include Zayafkalar button");
+    assert.ok(tgSrc.includes("adm_grp_cfg:"), "Admin panel must include group detail config");
+    assert.ok(tgSrc.includes("approveChatJoinRequest"), "Bot must call approveChatJoinRequest");
+    assert.ok(tgSrc.includes("declineChatJoinRequest"), "Bot must call declineChatJoinRequest");
+    assert.ok(tgSrc.includes("Do NOT auto-unmute on /start grp_"), "Bot must not auto-unmute before manual Tasdiqlash press");
+    assert.ok(tgSrc.includes("sentToDm"), "Group warning must try sending privately to DM first");
   });
 });
 
