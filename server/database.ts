@@ -1717,12 +1717,12 @@ function runMigrations(db: DatabaseSync): void {
     });
   }
 
-  // Automatic catalog cleanup, Uzbek title normalization, multi-part franchise grouping, and strict series season/episode placement
-  const cleanGroupV6 = getSettingJson<boolean>(db, "migration_catalog_clean_group_v6", false);
-  if (!cleanGroupV6) {
+  // Automatic catalog cleanup, Uzbek title normalization, multi-part franchise grouping (incl. Avatar), import-spam description & SEO genre cleanup
+  const cleanGroupV7 = getSettingJson<boolean>(db, "migration_catalog_clean_group_v7", false);
+  if (!cleanGroupV7) {
     try {
       reorganizeAndCleanCatalog(db);
-      setSettingJson(db, "migration_catalog_clean_group_v6", true);
+      setSettingJson(db, "migration_catalog_clean_group_v7", true);
     } catch {
       // Never block DB startup on cleanup migration
     }
@@ -10628,7 +10628,183 @@ const KNOWN_MOVIE_FRANCHISE_PARTS: Array<{
       { partNumber: 2, title: "Möjizakor ayol 1984", year: 2020, keywords: ["1984", "mojizakor ayol 2", "wonder woman 2"] },
     ],
   },
+  {
+    baseKey: "avatar",
+    baseTitle: "Avatar",
+    parts: [
+      { partNumber: 1, title: "Avatar", year: 2009, keywords: ["avatar 1", "avatar (2009)"] },
+      { partNumber: 2, title: "Avatar 2: Suv yöli", year: 2022, keywords: ["suv yoli", "suvyoli", "way of water", "avatar 2", "avatar2"] },
+      { partNumber: 3, title: "Avatar 3: Olov va kul", year: 2025, keywords: ["olov va kul", "fire and ash", "avatar 3", "avatar3"] },
+    ],
+  },
+  {
+    baseKey: "garri potter",
+    baseTitle: "Garri Potter",
+    parts: [
+      { partNumber: 1, title: "Garri Potter va hikmatlar toşi", year: 2001, keywords: ["hikmatlar toshi", "faylasuf", "sorcerer", "philosopher"] },
+      { partNumber: 2, title: "Garri Potter va maxfiy hujra", year: 2002, keywords: ["maxfiy hujra", "chamber of secrets"] },
+      { partNumber: 3, title: "Garri Potter va Azkaban mahbusi", year: 2004, keywords: ["azkaban"] },
+      { partNumber: 4, title: "Garri Potter va alanga kubogi", year: 2005, keywords: ["alanga kubogi", "goblet of fire"] },
+      { partNumber: 5, title: "Garri Potter va Feniks ordeni", year: 2007, keywords: ["feniks", "phoenix"] },
+      { partNumber: 6, title: "Garri Potter va qon-qarindosh shahzoda", year: 2009, keywords: ["shahzoda", "half-blood", "half blood"] },
+      { partNumber: 7, title: "Garri Potter va ajal tuhfalari 1", year: 2010, keywords: ["ajal tuhfalari 1", "deathly hallows 1"] },
+      { partNumber: 8, title: "Garri Potter va ajal tuhfalari 2", year: 2011, keywords: ["ajal tuhfalari 2", "deathly hallows 2"] },
+    ],
+  },
+  {
+    baseKey: "karib dengizi qaroqchilari",
+    baseTitle: "Karib dengizi qaroqçilari",
+    parts: [
+      { partNumber: 1, title: "Karib dengizi qaroqçilari: Qora marvarid la’nati", year: 2003, keywords: ["qora marvarid", "black pearl"] },
+      { partNumber: 2, title: "Karib dengizi qaroqçilari: Murdalar sandig‘i", year: 2006, keywords: ["murdalar sandigi", "dead man"] },
+      { partNumber: 3, title: "Karib dengizi qaroqçilari: Dunyo çekkasida", year: 2007, keywords: ["dunyo chekkasi", "worlds end"] },
+      { partNumber: 4, title: "Karib dengizi qaroqçilari: Noma’lum sohilda", year: 2011, keywords: ["nomalum sohil", "stranger tides"] },
+      { partNumber: 5, title: "Karib dengizi qaroqçilari: Murdalar ertak aytmaydi", year: 2017, keywords: ["ertak aytmaydi", "dead men tell"] },
+    ],
+  },
+  {
+    baseKey: "transformerlar",
+    baseTitle: "Transformerlar",
+    parts: [
+      { partNumber: 1, title: "Transformerlar", year: 2007, keywords: ["transformerlar 1", "transformers 1"] },
+      { partNumber: 2, title: "Transformerlar 2: Mağlublar qasosi", year: 2009, keywords: ["qasosi", "revenge of the fallen", "transformerlar 2"] },
+      { partNumber: 3, title: "Transformerlar 3: Oyning qorong‘u tomoni", year: 2011, keywords: ["oyning qorongu", "dark of the moon", "transformerlar 3"] },
+      { partNumber: 4, title: "Transformerlar 4: Qirğin davri", year: 2014, keywords: ["qirgin davri", "age of extinction", "transformerlar 4"] },
+      { partNumber: 5, title: "Transformerlar 5: Sönggi ritsar", year: 2017, keywords: ["songgi ritsar", "last knight", "transformerlar 5"] },
+    ],
+  },
+  {
+    baseKey: "matritsa",
+    baseTitle: "Matritsa",
+    parts: [
+      { partNumber: 1, title: "Matritsa", year: 1999, keywords: ["matritsa 1", "matrix 1"] },
+      { partNumber: 2, title: "Matritsa 2: Qayta yuklaş", year: 2003, keywords: ["reloaded", "matritsa 2"] },
+      { partNumber: 3, title: "Matritsa 3: Inqilob", year: 2003, keywords: ["revolutions", "matritsa 3"] },
+      { partNumber: 4, title: "Matritsa 4: Tiriliş", year: 2021, keywords: ["resurrections", "matritsa 4"] },
+    ],
+  },
+  {
+    baseKey: "jon uik",
+    baseTitle: "Jon Uik",
+    parts: [
+      { partNumber: 1, title: "Jon Uik", year: 2014, keywords: ["jon uik 1", "john wick 1"] },
+      { partNumber: 2, title: "Jon Uik 2", year: 2017, keywords: ["jon uik 2", "john wick 2"] },
+      { partNumber: 3, title: "Jon Uik 3: Parabellum", year: 2019, keywords: ["parabellum", "jon uik 3", "john wick 3"] },
+      { partNumber: 4, title: "Jon Uik 4", year: 2023, keywords: ["jon uik 4", "john wick 4"] },
+    ],
+  },
+  {
+    baseKey: "taksi",
+    baseTitle: "Taksi",
+    parts: [
+      { partNumber: 1, title: "Taksi", year: 1998, keywords: ["taksi 1", "taxi 1"] },
+      { partNumber: 2, title: "Taksi 2", year: 2000, keywords: ["taksi 2", "taxi 2"] },
+      { partNumber: 3, title: "Taksi 3", year: 2003, keywords: ["taksi 3", "taxi 3"] },
+      { partNumber: 4, title: "Taksi 4", year: 2007, keywords: ["taksi 4", "taxi 4"] },
+      { partNumber: 5, title: "Taksi 5", year: 2018, keywords: ["taksi 5", "taxi 5"] },
+    ],
+  },
+  {
+    baseKey: "songgi bahodir",
+    baseTitle: "Sönggi bahodir",
+    parts: [
+      { partNumber: 1, title: "Sönggi bahodir", year: 2017, keywords: ["songgi bahodir 1"] },
+      { partNumber: 2, title: "Sönggi bahodir 2: Yovuzlik ildizi", year: 2021, keywords: ["ildiz", "songgi bahodir 2"] },
+      { partNumber: 3, title: "Sönggi bahodir 3: Zulmat elçisi", year: 2021, keywords: ["zulmat", "songgi bahodir 3"] },
+    ],
+  },
+  {
+    baseKey: "uyda yolgiz",
+    baseTitle: "Uyda yolğiz",
+    parts: [
+      { partNumber: 1, title: "Uyda yolğiz", year: 1990, keywords: ["uyda yolgiz 1", "home alone 1"] },
+      { partNumber: 2, title: "Uyda yolğiz 2: Nyu-Yorkda yöqolgan", year: 1992, keywords: ["nyu-york", "new york", "uyda yolgiz 2"] },
+      { partNumber: 3, title: "Uyda yolğiz 3", year: 1997, keywords: ["uyda yolgiz 3", "home alone 3"] },
+    ],
+  },
+  {
+    baseKey: "uzuklar hukmdori",
+    baseTitle: "Uzuklar hukmdori",
+    parts: [
+      { partNumber: 1, title: "Uzuklar hukmdori: Uzuk birodarligi", year: 2001, keywords: ["birodarligi", "fellowship"] },
+      { partNumber: 2, title: "Uzuklar hukmdori: Ikki qal’a", year: 2002, keywords: ["ikki qala", "two towers"] },
+      { partNumber: 3, title: "Uzuklar hukmdori: Qirolning qaytişi", year: 2003, keywords: ["qirolning qaytishi", "return of the king"] },
+    ],
+  },
+  {
+    baseKey: "shrek",
+    baseTitle: "Şrek",
+    parts: [
+      { partNumber: 1, title: "Şrek", year: 2001, keywords: ["shrek 1"] },
+      { partNumber: 2, title: "Şrek 2", year: 2004, keywords: ["shrek 2"] },
+      { partNumber: 3, title: "Şrek 3", year: 2007, keywords: ["shrek 3"] },
+      { partNumber: 4, title: "Şrek abadiy", year: 2010, keywords: ["shrek 4", "forever after", "abadiy"] },
+    ],
+  },
+  {
+    baseKey: "muzlik davri",
+    baseTitle: "Muzlik davri",
+    parts: [
+      { partNumber: 1, title: "Muzlik davri", year: 2002, keywords: ["muzlik davri 1", "ice age 1"] },
+      { partNumber: 2, title: "Muzlik davri 2: Issiqlik", year: 2006, keywords: ["muzlik davri 2", "meltdown"] },
+      { partNumber: 3, title: "Muzlik davri 3: Dinozavrlar asri", year: 2009, keywords: ["dinozavr", "muzlik davri 3"] },
+      { partNumber: 4, title: "Muzlik davri 4: Qit’alar siljişi", year: 2012, keywords: ["qitalar", "muzlik davri 4"] },
+      { partNumber: 5, title: "Muzlik davri 5: Töknaşuv muqarrar", year: 2016, keywords: ["toknashuv", "muzlik davri 5"] },
+    ],
+  },
+  {
+    baseKey: "forsaj",
+    baseTitle: "Forsaj",
+    parts: [
+      { partNumber: 1, title: "Forsaj", year: 2001, keywords: ["forsaj 1"] },
+      { partNumber: 2, title: "Forsaj 2", year: 2003, keywords: ["forsaj 2"] },
+      { partNumber: 3, title: "Forsaj 3: Tokio drifti", year: 2006, keywords: ["tokio", "forsaj 3"] },
+      { partNumber: 4, title: "Forsaj 4", year: 2009, keywords: ["forsaj 4"] },
+      { partNumber: 5, title: "Forsaj 5", year: 2011, keywords: ["forsaj 5"] },
+      { partNumber: 6, title: "Forsaj 6", year: 2013, keywords: ["forsaj 6"] },
+      { partNumber: 7, title: "Forsaj 7", year: 2015, keywords: ["forsaj 7"] },
+      { partNumber: 8, title: "Forsaj 8", year: 2017, keywords: ["forsaj 8"] },
+      { partNumber: 9, title: "Forsaj 9", year: 2021, keywords: ["forsaj 9"] },
+      { partNumber: 10, title: "Forsaj 10", year: 2023, keywords: ["forsaj 10", "fast x"] },
+    ],
+  },
 ];
+
+export const KNOWN_FRANCHISE_CHECKLIST = KNOWN_MOVIE_FRANCHISE_PARTS;
+
+export function sanitizeMovieGenre(rawGenre?: string | null): string {
+  const g = String(rawGenre || "").trim();
+  if (!g) return "Kino";
+  // Strip raw YouTube/channel SEO tags like "KINO OZBEK TILIDA VAQT, ФИЛЬМ ВРЕМЯ СМОТРЕТЬ"
+  const badNoiseRe =
+    /(?:ozbek\s+tilida|o['‘’`]zbek\s+tilida|uzbek\s+tilida|смотреть|фильм|онлайн|бесплатно|в\s+хорошем|hd\s*720|1080p|kino\s+uz|tarjima\s+kino|скачать|премьера\s+года|yangi\s+kino)/iu;
+  const cleanedParts = g
+    .split(/[,/|·;]+/)
+    .map((p) => p.trim())
+    .filter((p) => {
+      if (p.length < 3 || p.length > 28) return false;
+      if (badNoiseRe.test(p)) return false;
+      if (/[А-Яа-яЁё]{3,}/.test(p)) return false;
+      if (p.length > 6 && p === p.toUpperCase()) return false;
+      return true;
+    });
+  const finalParts = cleanedParts
+    .filter((p) => !/^(?:kino|film|serial|video|full|hd)$/i.test(p))
+    .slice(0, 2);
+  if (finalParts.length === 0) return "Kino";
+  return finalParts.join(", ");
+}
+
+export function stripImportSpamDescription(rawDesc?: string | null): string {
+  const d = String(rawDesc || "").trim();
+  if (!d) return "";
+  return d
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/kanalidan\s+import\s+qilindi/iu.test(line))
+    .join("\n")
+    .trim();
+}
 
 function findKnownFranchise(baseTitle: string) {
   const norm = normalizeTitleKey(baseTitle);
@@ -12084,17 +12260,26 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
         Math.floor(isSeries ? fromCombined.season || fromTitle.season || 1 : 1)
       );
 
+      const origDesc = String(row.description || "");
+      const cleanedDesc = stripImportSpamDescription(origDesc);
+      const origGenre = String(row.genre || "");
+      const cleanedGenre = sanitizeMovieGenre(origGenre);
+
       if (cleanTitle && cleanTitle !== rawTitle) {
-        db.prepare("UPDATE movies SET title = ?, category_id = ?, updated_at = ? WHERE id = ?").run(
+        db.prepare("UPDATE movies SET title = ?, category_id = ?, description = ?, genre = ?, updated_at = ? WHERE id = ?").run(
           cleanTitle,
           smartCat,
+          cleanedDesc,
+          cleanedGenre,
           now,
           id
         );
         stats.cleanedTitles += 1;
-      } else if (smartCat !== origCat) {
-        db.prepare("UPDATE movies SET category_id = ?, updated_at = ? WHERE id = ?").run(
+      } else if (smartCat !== origCat || cleanedDesc !== origDesc || cleanedGenre !== origGenre) {
+        db.prepare("UPDATE movies SET category_id = ?, description = ?, genre = ?, updated_at = ? WHERE id = ?").run(
           smartCat,
+          cleanedDesc,
+          cleanedGenre,
           now,
           id
         );

@@ -1707,8 +1707,8 @@ describe("CINEROVA Platform Testlari", () => {
       telegramFileId: "VID_TR_6",
       fileUniqueId: "uniq_tr_6",
     });
-    assert.notEqual(t0.movie.id, t1.movie.id);
-    // Universal sequel grouping ("hammasida shu ko'rinishda"): Transformerlar 1 & 6 merge under Transformerlar
+    // Universal franchise & sequel grouping: Transformerlar: Muqaddima, 1 & 6 merge under Transformerlar
+    assert.equal(t0.movie.id, t1.movie.id);
     assert.equal(t1.movie.id, t6.movie.id);
     assert.equal(getMovies(true).find((m) => m.id === t1.movie.id)?.title, "Transformerlar");
     assert.equal(t0.movie.categoryId, "kino");
@@ -5015,9 +5015,9 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(resolvedQ3);
     assert.equal(resolvedQ3!.id, qRows[0].id);
 
-    // 3. Boot migration bumped to v6 & forwarded channel video import calls scheduleImportedMediaCleanup
+    // 3. Boot migration bumped to v7 & forwarded channel video import calls scheduleImportedMediaCleanup
     const dbSrc = fs.readFileSync(path.join(process.cwd(), "server/database.ts"), "utf8");
-    assert.ok(dbSrc.includes("migration_catalog_clean_group_v6"));
+    assert.ok(dbSrc.includes("migration_catalog_clean_group_v7"));
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
     const cleanupCalls = tgSrc.match(/scheduleImportedMediaCleanup\(/g) ?? [];
     assert.ok(cleanupCalls.length >= 11, `Expected >=11 cleanup calls (incl. channel forward imported + duplicate), got ${cleanupCalls.length}`);
@@ -5181,4 +5181,93 @@ describe("CINEROVA Platform Testlari", () => {
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
     assert.ok(tgSrc.includes("💬 Muhokama"), "Telegram movie card must include Muhokama button");
   });
+
+  it("58. Darhol video öçiriş, Avatar + Avatar: Suv yöli birlaşişi, 'kanalidan import qilindi' va SEO janr tozalanişi, Yetişmayotgan kinolar, Sirli sovğa, Ovoz beriş va Obunalar", async () => {
+    const {
+      sanitizeMovieGenre,
+      stripImportSpamDescription,
+      smartUpsertMovieOrPart,
+      reorganizeAndCleanCatalog,
+      getMovies,
+      getEpisodes,
+    } = await import("../server/database.ts");
+    const {
+      claimDailyGiftBox,
+      createWatchPoll,
+      castWatchPollVote,
+      toggleMovieSubscription,
+      toggleGenreSubscription,
+      listSubscribersForNewMedia,
+      buildMissingMoviesReport,
+    } = await import("../server/engagement.ts");
+
+    // 1. SEO genre & import-spam description cleanup (Screenshot 590)
+    assert.equal(sanitizeMovieGenre("KINO OZBEK TILIDA VAQT, ФИЛЬМ ВРЕМЯ СМОТРЕТЬ"), "Kino");
+    assert.equal(sanitizeMovieGenre("Fantastika, Sarguzasht"), "Fantastika, Sarguzasht");
+    assert.equal(stripImportSpamDescription("Vaqt — CİNEROVA Kino olami kanalidan import qilindi."), "");
+    assert.equal(
+      stripImportSpamDescription("Ajoyib film.\nVaqt — CİNEROVA Kino olami kanalidan import qilindi."),
+      "Ajoyib film."
+    );
+
+    // 2. Avatar + Avatar: Suv yöli merge into ONE franchise (Screenshot 591)
+    smartUpsertMovieOrPart({
+      rawTitleOrCaption: "Avatar",
+      categoryId: "kino",
+      year: 2009,
+      genre: "Fantastika",
+      telegramFileId: "av1_file_58",
+      fileUniqueId: "av1_uniq_58",
+    });
+    smartUpsertMovieOrPart({
+      rawTitleOrCaption: "Avatar: Suv yöli",
+      categoryId: "kino",
+      year: 2022,
+      genre: "Fantastika",
+      telegramFileId: "av2_file_58",
+      fileUniqueId: "av2_uniq_58",
+    });
+    reorganizeAndCleanCatalog();
+    const avatarRows = getMovies(false).filter((m) => m.title.toLowerCase().startsWith("avatar"));
+    assert.equal(avatarRows.length, 1, `Avatar and Avatar: Suv yöli must merge into 1 franchise, got ${avatarRows.map((m) => m.title).join(", ")}`);
+    assert.ok(getEpisodes(avatarRows[0].id, true).length >= 2, "Merged Avatar must contain both parts");
+
+    // 3. Daily Mystery Gift Box (1x per day)
+    const giftUid = 880_000_581;
+    const dec25 = Date.UTC(2026, 11, 25, 12);
+    const firstGift = claimDailyGiftBox(giftUid, "Ali", dec25);
+    assert.equal(firstGift.alreadyClaimed, false);
+    assert.ok(firstGift.boxTitleUz.includes("Yangi yil"));
+    const secondGift = claimDailyGiftBox(giftUid, "Ali", dec25);
+    assert.equal(secondGift.alreadyClaimed, true);
+
+    // 4. Watch-Together Poll + live voting
+    const poll = createWatchPoll({ creatorId: giftUid, creatorName: "Ali", movieCodes: [avatarRows[0].code] });
+    assert.ok(poll && poll.options.length >= 2);
+    const voted = castWatchPollVote(poll.id, giftUid + 1, poll.options[0].movieCode);
+    assert.ok(voted && voted.totalVotes === 1 && voted.options[0].votes === 1);
+
+    // 5. Movie & genre subscriptions
+    assert.equal(toggleMovieSubscription(giftUid, avatarRows[0].code), true);
+    assert.equal(toggleGenreSubscription(giftUid, "fantastika"), true);
+    const subs = listSubscribersForNewMedia(avatarRows[0], true);
+    assert.ok(subs.includes(giftUid));
+
+    // 6. Staff Missing Movies Report detects Avatar 3 missing
+    const missing = buildMissingMoviesReport();
+    assert.ok(
+      missing.franchiseMissing.some((f) => f.franchiseTitle === "Avatar"),
+      "Missing report should flag Avatar 3: Olov va kul as missing"
+    );
+
+    // 7. Instant 0ms video deletion & no import-spam generator in telegram.ts
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.equal(tgSrc.includes("kanalidan import qilindi."), false, "No code may generate 'kanalidan import qilindi' anymore");
+    assert.ok(tgSrc.includes("adm:missing_movies"), "Admin panel must include Yetişmayotgan kinolar button");
+    assert.ok(tgSrc.includes("eng:gift"), "Telegram bot must wire daily Gift Box");
+    assert.ok(tgSrc.includes("eng:poll_menu"), "Telegram bot must wire Watch-Together Polls");
+    assert.ok(tgSrc.includes("eng:subs"), "Telegram bot must wire Subscriptions");
+    assert.ok(tgSrc.includes("deleteMessage") && tgSrc.includes("IMMEDIATELY (0ms)"), "Videos must delete immediately from chat");
+  });
 });
+

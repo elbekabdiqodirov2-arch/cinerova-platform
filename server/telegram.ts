@@ -166,8 +166,10 @@ import {
   syncPersonalBotMovieToMain,
   rewriteBotMentionsAndLinks,
   sanitizeHttpUrl,
+  sanitizeMovieGenre,
   saveSupportRoute,
   searchCatalogMovies,
+  stripImportSpamDescription,
   setCategoryHidden,
   setChannelScanCheckpoint,
   setFounderElevation,
@@ -225,6 +227,21 @@ import {
   type ContestParticipant,
   type ContestRecord,
 } from "./database.ts";
+import {
+  buildMissingMoviesReport,
+  castWatchPollVote,
+  claimDailyGiftBox,
+  createWatchPoll,
+  getDailyGiftBoxTitle,
+  getUserSubscriptions,
+  getWatchPollView,
+  isSubscribedToMovie,
+  listSubscribersForNewMedia,
+  SUBSCRIPTION_GENRES,
+  toggleGenreSubscription,
+  toggleMovieSubscription,
+  type WatchPollView,
+} from "./engagement.ts";
 import {
   checkImportedSequelsOnInternet,
   classifyAndNormalizeUploadedMedia,
@@ -754,11 +771,80 @@ function scheduleImportedMediaCleanup(
   chatId: number,
   messageId: number | undefined,
   chatType?: string,
-  delayMs = 1500
+  _delayMs = 0
 ): void {
   if (!messageId) return;
   if (chatType && chatType !== "private") return;
-  scheduleTelegramAutoDelete(token, chatId, messageId, delayMs);
+  // Delete uploaded/forwarded video from private chat history IMMEDIATELY (0ms)!
+  void callTelegramWithToken(token, "deleteMessage", {
+    chat_id: chatId,
+    message_id: messageId,
+  }).catch(() => {
+    // One short retry in case Telegram momentarily rate-limits a burst
+    scheduleTelegramAutoDelete(token, chatId, messageId, 1200);
+  });
+}
+
+function renderWatchPollMessage(
+  poll: WatchPollView,
+  botHandle?: string
+): { text: string; reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> } } {
+  const handle = (botHandle || getPrimaryBotUsernameClean() || "CINEROVA_Bot").replace(/^@/, "");
+  const lines = [
+    `👥 <b>Birgalikda köriş — qaysi filmni tanlaymiz?</b>`,
+    `<i>${escapeHtml(poll.creatorName)} so‘rovnoma yaratdi · Jami ovozlar: ${poll.totalVotes}</i>`,
+    "",
+  ];
+  const rows: Array<Array<Record<string, unknown>>> = [];
+  for (const opt of poll.options) {
+    const pct = poll.totalVotes > 0 ? Math.round((opt.votes / poll.totalVotes) * 100) : 0;
+    const filled = Math.round(pct / 20);
+    const bar = "▓".repeat(filled) + "░".repeat(Math.max(0, 5 - filled));
+    lines.push(`🎬 <b>${escapeHtml(opt.title)}</b> (${opt.year}) — ${opt.votes} ovoz (${pct}%) ${bar}`);
+    rows.push([
+      {
+        text: `👍 ${opt.title} (${opt.votes})`,
+        callback_data: `vote:${poll.id}:${opt.movieCode}`,
+      },
+    ]);
+  }
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(
+    `https://t.me/${handle}?start=poll_${poll.id}`
+  )}&text=${encodeURIComponent("🍿 Bugun keçasiga qaysi filmni birga köramiz? Ovoz bering!")}`;
+  rows.push([{ text: "📤 Döstlarga yuboriş (ovoz yig‘iş)", url: shareUrl }]);
+  rows.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
+  return {
+    text: lines.join("\n"),
+    reply_markup: { inline_keyboard: rows },
+  };
+}
+
+async function notifySubscribersForNewMedia(
+  token: string,
+  movie: MovieItem,
+  isNewEpisode: boolean,
+  epLabel?: string
+): Promise<void> {
+  try {
+    const userIds = listSubscribersForNewMedia(movie, isNewEpisode).slice(0, 60);
+    if (userIds.length === 0) return;
+    const text = isNewEpisode
+      ? `🔔 <b>Yangi qism qöşildi!</b>\n\n🎬 <b>${escapeHtml(movie.title)}</b>${epLabel ? ` — ${escapeHtml(epLabel)}` : ""}\nKod: <code>${escapeHtml(movie.code)}</code>`
+      : `🔔 <b>Sevimli janringizda yangi film!</b>\n\n🎬 <b>${escapeHtml(movie.title)}</b> (${movie.year})\n🎭 ${escapeHtml(sanitizeMovieGenre(movie.genre))} · Kod: <code>${escapeHtml(movie.code)}</code>`;
+    const reply_markup = {
+      inline_keyboard: [[{ text: "▶️ Tomosha qilish", callback_data: `movie:${movie.code}` }]],
+    };
+    for (const uid of userIds) {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: uid,
+        text,
+        parse_mode: "HTML",
+        reply_markup,
+      }).catch(() => undefined);
+    }
+  } catch {
+    // Non-blocking
+  }
 }
 
 export function normalizeBroadcastButtonUrl(
@@ -2478,23 +2564,25 @@ export function buildMovieInfoCaption(
     }
   }
 
+  const cleanGenreLabel = sanitizeMovieGenre(movie.genre);
   const headerLines = [
     `🎬 <b>${escapeHtml(displayTitle)}</b> (${categoryLabel} · Kod: ${escapeHtml(episode ? episode.code : movie.code)})`,
     ...(episodeInfoLine ? [episodeInfoLine] : []),
     "",
-    `🎭 Janr: ${escapeHtml(movie.genre)}`,
+    `🎭 Janr: ${escapeHtml(cleanGenreLabel)}`,
     `📅 Yil: ${movie.year} · ⏱ ${episode ? episode.durationMin : movie.durationMin} daq`,
     `💎 Sifat: ${escapeHtml(movie.quality)} · ${accessBadge}`,
     `🗣 Til: ${escapeHtml(movie.language)}`,
   ];
   const header = headerLines.join("\n");
   const remainingBudget = Math.max(120, 1020 - header.length - 2);
+  const cleanDescRaw = stripImportSpamDescription(movie.description);
   const formattedDesc = formatDescriptionWithBotHandle(
-    movie.description,
+    cleanDescRaw,
     botHandle,
     remainingBudget
   );
-  return `${header}\n\n${formattedDesc}`;
+  return formattedDesc ? `${header}\n\n${formattedDesc}` : header;
 }
 
 async function sendMoviePreviewCard(
@@ -2577,6 +2665,17 @@ async function sendMoviePreviewCard(
     }
   }
   inlineRows.push(shareRow);
+  const isAlertOn = isSubscribedToMovie(userRec.id, movie.code);
+  inlineRows.push([
+    {
+      text: isAlertOn ? "🔕 Eslatmani öçiriş" : "🔔 Yangi qism eslatmasi",
+      callback_data: `sub_mv:${movie.code}`,
+    },
+    {
+      text: "👥 Ovoz beriş",
+      callback_data: `poll_new:${movie.code}`,
+    },
+  ]);
   inlineRows.push([
     { text: "⬅️ Orqaga", callback_data: "nav:back" },
     { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
@@ -3459,8 +3558,14 @@ export function buildCatalogCategoriesPayload(): {
     { text: `🆕 Yangilar (${recentCount})`, callback_data: "cat:recent_3d" },
     { text: `🔥 Eng maşhurlar (${popularCount})`, callback_data: "cat:popular_month" },
   ]);
+  const giftTitle = getDailyGiftBoxTitle();
   catButtons.push([
-    { text: "🎯 Rasm / Video orqali kino topiş", callback_data: "media:find" },
+    { text: giftTitle.shortLabelUz, callback_data: "eng:gift" },
+    { text: "👥 Ovoz beriş", callback_data: "eng:poll_menu" },
+  ]);
+  catButtons.push([
+    { text: "🔔 Obunalarim", callback_data: "eng:subs" },
+    { text: "🎯 Rasm / Video topiş", callback_data: "media:find" },
   ]);
   catButtons.push([
     { text: "⬅️ Orqaga", callback_data: "nav:back" },
@@ -5142,6 +5247,9 @@ export function buildAdminHomePayload(
     rows.push([
       { text: "➕ Kino / Qism qöşiş", callback_data: "adm:add_movie" },
       { text: "🗂 Katalog vositalari", callback_data: "adm:catalog_tools" },
+    ]);
+    rows.push([
+      { text: "📋 Yetişmayotgan kinolar", callback_data: "adm:missing_movies" },
     ]);
   }
   if (effectiveRole === "founder" || effectiveRole === "owner") {
@@ -7569,7 +7677,7 @@ function tryChannelImport(params: {
     forceCategoryId: hasSerialSignal && resolvedCat === "serial" ? "serial" : undefined,
     targetSeason: hasPart ? epHint.season : undefined,
     targetEpisodeNumber: hasPart && epHint.episodeNumber > 0 ? epHint.episodeNumber : undefined,
-    genre: parsedCap?.genre || parsedCombined.genre || "Premyera",
+    genre: sanitizeMovieGenre(parsedCap?.genre || parsedCombined.genre || "Premyera"),
     year: parsedCap?.year || parsedCombined.year || new Date().getFullYear(),
     language: parsedCap?.language || parsedCombined.language,
     quality: parsedCap?.quality || parsedCombined.quality,
@@ -7578,8 +7686,7 @@ function tryChannelImport(params: {
     fileUniqueId: params.video.file_unique_id,
     fileName: params.video.file_name,
     caption: params.caption,
-    description:
-      parsedCap?.description || `${title} — ${matched.name} kanalidan import qilindi.`,
+    description: stripImportSpamDescription(parsedCap?.description || ""),
     actorName: params.actorName,
     aiDetectedSeries: hasSerialSignal,
     seriesConfidence: hasSerialSignal ? "high" : undefined,
@@ -7595,6 +7702,12 @@ function tryChannelImport(params: {
   const mainTok = getBotToken();
   if (mainTok) {
     void maybeAutoExportMovieToBackup(mainTok, res.movie, res.episode).catch(() => undefined);
+    void notifySubscribersForNewMedia(
+      mainTok,
+      res.movie,
+      Boolean(res.episode),
+      res.episode ? `${res.episode.episodeNumber}-qism` : undefined
+    ).catch(() => undefined);
   }
   return { status: "imported", movie: res.movie };
 }
@@ -8482,6 +8595,7 @@ export async function handleTelegramUpdate(
 
     const textRaw = update.message.text?.trim() ?? "";
     const startGroupVerifyMatch = textRaw.match(/^\/start(?:@\w+)?\s+grp_(-?\d+)$/i);
+    const startPollMatch = textRaw.match(/^\/start(?:@\w+)?\s+poll_(p[a-f0-9]+)$/i);
     const startMaxfiyMatch = textRaw.match(/^\/start(?:@\w+)?\s+maxfiy$/i);
     const startHiddenWatchMatch = textRaw.match(/^\/start(?:@\w+)?\s+hw_(q\d+)$/i);
     const startContestRefMatch = textRaw.match(/^\/start(?:@\w+)?\s+c_(\d+)$/i);
@@ -9770,8 +9884,11 @@ export async function handleTelegramUpdate(
         (chosenCatId === "auto" ||
           Boolean(chosenCatId) ||
           caption.includes("|") ||
-          /(?:nomi|janr|yil|qism|fasl)\s*[:=-]/i.test(caption) ||
+          /(?:nomi|janr|yil|qism|fasl|mavsum)\s*[:=-]|\b\d{1,3}\s*-?\s*(?:qism|fasl|mavsum)\b/i.test(caption) ||
           curMode === "admin_add_movie");
+
+      // Delete uploaded/forwarded video from chat history IMMEDIATELY (before slow AI calls!)
+      scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 0);
 
       // If video uploaded WITH caption (or pipe/structured metadata), AI classifies & saves immediately!
       if (caption && hasStructuredOrAutoSave) {
@@ -9846,7 +9963,12 @@ export async function handleTelegramUpdate(
         pendingAdminVideo.delete(userId);
         pendingAdminPosterFileId.delete(userId);
         userDialogModes.set(mKey, "admin_add_movie");
-        scheduleImportedMediaCleanup(token, chatId, update.message.message_id, update.message.chat?.type, 1500);
+        void notifySubscribersForNewMedia(
+          token,
+          result.movie,
+          Boolean(result.episode),
+          result.episode ? `${result.episode.episodeNumber}-qism` : undefined
+        ).catch(() => undefined);
         await sendMovieSaveResultWithSerialGuard({
           token,
           chatId,
@@ -10109,6 +10231,81 @@ export async function handleTelegramUpdate(
     if (/^\/(?:oyin|oyinlar|games|arena|shaxmat|saxmat|şaxmat|shashka|saska|şaşka|chat|çat|suhbat)(?:@\w+)?$/i.test(textRaw)) {
       userDialogModes.set(mKey, "idle");
       await sendArenaMenu(token, chatId, userId, firstName, username);
+      return;
+    }
+
+    // /sovga — Daily seasonal/holiday mystery gift box
+    if (/^\/(?:sovga|gift|quti)(?:@\w+)?$/i.test(textRaw)) {
+      const gift = claimDailyGiftBox(userId, firstName);
+      const kb: Array<Array<Record<string, unknown>>> = [];
+      if (gift.recommendedMovie) {
+        kb.push([{ text: `▶️ ${gift.recommendedMovie.title} köriş`, callback_data: `movie:${gift.recommendedMovie.code}` }]);
+      }
+      kb.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `<b>${escapeHtml(gift.boxTitleUz)}</b>\n\n<b>${escapeHtml(gift.rewardTitleUz)}</b>\n${escapeHtml(gift.rewardBodyUz)}`,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: kb },
+      });
+      return;
+    }
+
+    // /ovoz [kod1 kod2 kod3] — Create watch-together poll for friends
+    const pollCmdMatch = textRaw.match(/^\/(?:ovoz|poll)(?:@\w+)?(?:\s+(.+))?$/i);
+    if (pollCmdMatch || startPollMatch) {
+      if (startPollMatch?.[1]) {
+        const pv = getWatchPollView(startPollMatch[1]);
+        if (pv) {
+          const msg = renderWatchPollMessage(pv, blueprint?.botUsername);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: msg.text,
+            parse_mode: "HTML",
+            reply_markup: msg.reply_markup,
+          });
+          return;
+        }
+      }
+      const rawCodes = (pollCmdMatch?.[1] || "").split(/[\s,;]+/).filter(Boolean);
+      const created = createWatchPoll({ creatorId: userId, creatorName: firstName, movieCodes: rawCodes });
+      if (!created) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "👥 So‘rovnoma uçun katalogda kamida 2 ta film bölişi kerak.\nMasalan: <code>/ovoz 1 2 3</code>",
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      const msg = renderWatchPollMessage(created, blueprint?.botUsername);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: msg.text,
+        parse_mode: "HTML",
+        reply_markup: msg.reply_markup,
+      });
+      return;
+    }
+
+    // /obuna — Manage new-episode & favorite genre notifications
+    if (/^\/(?:obuna|eslatma|subs)(?:@\w+)?$/i.test(textRaw)) {
+      const subs = getUserSubscriptions(userId);
+      const gRows: Array<Array<Record<string, string>>> = [];
+      for (let i = 0; i < SUBSCRIPTION_GENRES.length; i += 2) {
+        gRows.push(
+          SUBSCRIPTION_GENRES.slice(i, i + 2).map((g) => ({
+            text: `${subs.genreKeys.includes(g.key) ? "✅ " : "🔔 "}${g.labelUz}`,
+            callback_data: `sub_gn:${g.key}`,
+          }))
+        );
+      }
+      gRows.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `🔔 <b>Bildirişnomalar va obunalar</b>\n\nSevimli janringizni belgilang — yangi film qöşilsa bot darhol xabar beradi!\nFaol film eslatmalari: <b>${subs.movieCodes.length}</b> ta`,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: gRows },
+      });
       return;
     }
 
@@ -13189,6 +13386,114 @@ export async function handleTelegramUpdate(
       return;
     }
 
+    if (data === "eng:gift") {
+      const gift = claimDailyGiftBox(userId, cq.from.first_name || "A’zo");
+      const kb: Array<Array<Record<string, unknown>>> = [];
+      if (gift.recommendedMovie) {
+        kb.push([{ text: `▶️ ${gift.recommendedMovie.title} köriş`, callback_data: `movie:${gift.recommendedMovie.code}` }]);
+      }
+      kb.push([{ text: "⬅️ Katalog", callback_data: "menu:catalog" }]);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: `<b>${escapeHtml(gift.boxTitleUz)}</b>\n\n<b>${escapeHtml(gift.rewardTitleUz)}</b>\n${escapeHtml(gift.rewardBodyUz)}`,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: kb },
+      });
+      return;
+    }
+
+    if (data === "eng:poll_menu" || data.startsWith("poll_new:")) {
+      const seedCode = data.startsWith("poll_new:") ? data.slice("poll_new:".length) : "";
+      const created = createWatchPoll({
+        creatorId: userId,
+        creatorName: cq.from.first_name || "A’zo",
+        movieCodes: seedCode ? [seedCode] : [],
+      });
+      if (!created) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "👥 So‘rovnoma uçun katalogda kamida 2 ta film bölişi kerak.",
+        });
+        return;
+      }
+      const msg = renderWatchPollMessage(created, blueprint?.botUsername);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: msg.text,
+        parse_mode: "HTML",
+        reply_markup: msg.reply_markup,
+      });
+      return;
+    }
+
+    if (data.startsWith("vote:")) {
+      const parts = data.split(":");
+      const pollId = parts[1] || "";
+      const mvCode = parts[2] || "";
+      const updated = castWatchPollVote(pollId, userId, mvCode);
+      if (updated) {
+        const msg = renderWatchPollMessage(updated, blueprint?.botUsername);
+        if (cq.message?.message_id) {
+          await callTelegramWithToken(token, "editMessageText", {
+            chat_id: chatId,
+            message_id: cq.message.message_id,
+            text: msg.text,
+            parse_mode: "HTML",
+            reply_markup: msg.reply_markup,
+          }).catch(() => undefined);
+        }
+      }
+      return;
+    }
+
+    if (data === "eng:subs" || data.startsWith("sub_gn:")) {
+      if (data.startsWith("sub_gn:")) {
+        toggleGenreSubscription(userId, data.slice("sub_gn:".length));
+      }
+      const subs = getUserSubscriptions(userId);
+      const gRows: Array<Array<Record<string, string>>> = [];
+      for (let i = 0; i < SUBSCRIPTION_GENRES.length; i += 2) {
+        gRows.push(
+          SUBSCRIPTION_GENRES.slice(i, i + 2).map((g) => ({
+            text: `${subs.genreKeys.includes(g.key) ? "✅ " : "🔔 "}${g.labelUz}`,
+            callback_data: `sub_gn:${g.key}`,
+          }))
+        );
+      }
+      gRows.push([{ text: "⬅️ Katalog", callback_data: "menu:catalog" }]);
+      const subText = `🔔 <b>Bildirişnomalar va obunalar</b>\n\nSevimli janringizni belgilang — yangi film qöşilsa bot darhol xabar beradi!\nFaol film eslatmalari: <b>${subs.movieCodes.length}</b> ta`;
+      if (data.startsWith("sub_gn:") && cq.message?.message_id) {
+        await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: subText,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: gRows },
+        }).catch(() => undefined);
+      } else {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: subText,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: gRows },
+        });
+      }
+      return;
+    }
+
+    if (data.startsWith("sub_mv:")) {
+      const mvCode = data.slice("sub_mv:".length);
+      const nowSub = toggleMovieSubscription(userId, mvCode);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: nowSub
+          ? `🔔 <b>Eslatma yoqildi!</b>\n#${escapeHtml(mvCode)} ga yangi qism qöşilsa darhol xabar beramiz.`
+          : `🔕 #${escapeHtml(mvCode)} uçun eslatma öçirildi.`,
+        parse_mode: "HTML",
+      });
+      return;
+    }
+
     if (data === "menu:premieres") {
       pushUserNavRoute(mKey, { kind: "recent", page: 1 });
       await sendRecentMoviesMenu(token, chatId, 1, blueprint?.botUsername);
@@ -15399,6 +15704,56 @@ export async function handleTelegramUpdate(
           void runBackupChannelExport(token, chatId).catch(() => undefined);
           return;
         }
+      }
+      if (data === "adm:missing_movies" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
+        const rep = buildMissingMoviesReport();
+        const sections: string[] = ["📋 <b>Botga yetişmayotgan kinolar röyxati</b>"];
+        if (rep.episodeGaps.length > 0) {
+          sections.push(
+            "\n<b>📺 Qismlari yetişmayotgan seriallar/kinolar:</b>\n" +
+              rep.episodeGaps
+                .map((g) => `• <code>${escapeHtml(g.code)}</code> ${escapeHtml(g.title)} — ${escapeHtml(g.missingSummary)}`)
+                .join("\n")
+          );
+        }
+        if (rep.franchiseMissing.length > 0) {
+          sections.push(
+            "\n<b>🎬 Françizalardagi yöq qismlar:</b>\n" +
+              rep.franchiseMissing
+                .map((f) => `• <b>${escapeHtml(f.franchiseTitle)}:</b> ${escapeHtml(f.missingParts.slice(0, 4).join(", "))}${f.missingParts.length > 4 ? ` (+${f.missingParts.length - 4})` : ""}`)
+                .join("\n")
+          );
+        }
+        if (rep.requestedMissing.length > 0) {
+          sections.push(
+            "\n<b>🙋 Foydalanuvçilar söralgan (yetişmayotgan):</b>\n" +
+              rep.requestedMissing
+                .map((r) => `• ${escapeHtml(r.title)}${r.count > 1 ? ` (${r.count}×)` : ""}`)
+                .join("\n")
+          );
+        }
+        if (
+          rep.episodeGaps.length === 0 &&
+          rep.franchiseMissing.length === 0 &&
+          rep.requestedMissing.length === 0
+        ) {
+          sections.push("\n✅ Hozirça yetişmayotgan kinolar yoki böş qismlar aniqlanmadi!");
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: sections.join("\n").slice(0, 3900),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "🔄 Yangilaş", callback_data: "adm:missing_movies" },
+                { text: "🔍 Qismlar böşliği", callback_data: "adm:gaps" },
+              ],
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
       }
       if (data === "adm:gaps" && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
         const multiPart = getMovies(true).filter(
