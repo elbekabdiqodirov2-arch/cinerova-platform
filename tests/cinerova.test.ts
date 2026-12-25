@@ -4766,25 +4766,27 @@ describe("CINEROVA Platform Testlari", () => {
       false
     );
 
-    // 2. Reply keyboard has clean base 5 rows with NO downloader or music buttons
+    // 2. Reply keyboard has clean base 6 rows with ✨ İmkoniyatlar in Main Menu & NO downloader/music buttons
     const userKb = buildMainReplyKeyboard(false, false);
     assert.deepEqual(
-      userKb.keyboard.slice(0, 5).map((r) => r.map((b) => b.text)),
+      userKb.keyboard.slice(0, 6).map((r) => r.map((b) => b.text)),
       [
         ["🎬 Katalog", "🔎 Qidiriş"],
         ["❤️ Sevimlilar", "📜 Köriş tarixi"],
         ["👑 Premium", "👤 Profil va Aloqa"],
         ["🤖 AI Yordamçi", "📊 Statistika"],
         ["♟ Öyinlar va Çat", "🤖 Şaxsiy bot oçiş"],
+        ["✨ İmkoniyatlar"],
       ]
     );
     const flatLabels = userKb.keyboard.flat().map((b) => b.text);
     assert.equal(flatLabels.some((t) => /Yuklab oliş|Qöşiq topiş/i.test(t)), false);
 
-    // 3. Extra features consolidated cleanly into ONE ✨ İmkomiyatlar hub + ▶️ YouTube button inside 🎬 Katalog
+    // 3. Katalog must NOT duplicate İmkoniyatlar or YouTube (both live inside main-menu ✨ İmkoniyatlar!)
     const catPayload = buildCatalogCategoriesPayload();
-    assert.match(catPayload.text, /İmkomiyatlar/i);
-    assert.ok(catPayload.inline_keyboard.flat().some((b) => b.callback_data === "eng:hub"));
+    const catBtns = catPayload.inline_keyboard.flat();
+    assert.equal(catBtns.some((b) => b.callback_data === "eng:hub"), false);
+    assert.equal(catBtns.some((b) => /youtube/i.test(String(b.text || ""))), false);
 
     // 4. telegram.ts handles forwarded Telegram stories explicitly & has no downloader/music flows
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
@@ -5372,6 +5374,82 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("eng:hub"));
     assert.ok(tgSrc.includes("lookupAccurateMovieMetadataOnInternet"));
     assert.ok(tgSrc.includes("/youtube"));
+  });
+
+  it("61. Kino-Pasport, köriş xatçöpi, guruhda yopiq buyruqlar, anti-reklama/sökiniş/18+ (5 odam jarima), Zayafka qöllanmasi va raqamlangan Yetişmayotgan kinolar", async () => {
+    const engMod = await import("../server/engagement.ts");
+    const gcMod = await import("../server/groupControl.ts");
+    const dbMod = await import("../server/database.ts");
+
+    // 1. Kino-Pasport level progression
+    assert.equal(engMod.resolveKinoLevel(0).levelTitleUz, "Tomoşaçi");
+    assert.equal(engMod.resolveKinoLevel(10).levelTitleUz, "Kinoman");
+    assert.equal(engMod.resolveKinoLevel(50).levelTitleUz, "Rejissyor");
+    assert.equal(engMod.resolveKinoLevel(100).levelTitleUz, "Afsona");
+    const uid = 99554411;
+    dbMod.recordWatchHistory(uid, "9901", "Test Film 1", "kino");
+    const pp = engMod.getKinoPassport(uid);
+    assert.ok(pp.totalWatched >= 1);
+    assert.ok(engMod.getMonthlyViewerLeaderboard(10).length >= 1);
+
+    // 2. Watch bookmarks ("Qaysi daqiqada töxtadim?")
+    const parsed = engMod.parseBookmarkInputText("1-fasl, 4-qism · 23:15");
+    assert.equal(parsed?.season, 1);
+    assert.equal(parsed?.episode, 4);
+    assert.equal(parsed?.timestampText, "23:15");
+    engMod.saveWatchBookmark({
+      userId: uid,
+      movieCode: "9901",
+      movieTitle: "Test Serial",
+      season: 1,
+      episode: 4,
+      timestampText: "23:15",
+    });
+    const bm = engMod.getWatchBookmark(uid, "9901");
+    assert.equal(bm?.timestampText, "23:15");
+    assert.equal(bm?.episode, 4);
+    assert.equal(engMod.deleteWatchBookmark(uid, "9901"), true);
+
+    // 3. Anti-ad, anti-swear, 18+ classifier & 5-invite fine tracker
+    assert.equal(
+      gcMod.classifyGroupMessageViolation("18+ porno kanal", { antiAdEnabled: true, antiSwearEnabled: true }),
+      "nsfw"
+    );
+    assert.equal(
+      gcMod.classifyGroupMessageViolation("sen ablah iflos", { antiAdEnabled: true, antiSwearEnabled: true }),
+      "swear"
+    );
+    assert.equal(
+      gcMod.classifyGroupMessageViolation("Kanalga kiring https://t.me/test", { antiAdEnabled: true, antiSwearEnabled: true }),
+      "ad"
+    );
+    const gid = -100777888999;
+    const fineUid = 77665544;
+    gcMod.issueGroupPenalty({ groupChatId: gid, userId: fineUid, reason: "18+", requiredInvites: 5 });
+    assert.equal(gcMod.evaluateGroupPenaltyStatus(gid, fineUid).remainingInvites, 5);
+    gcMod.recordGroupInvite(gid, fineUid, 111111);
+    gcMod.recordGroupInvite(gid, fineUid, 222222);
+    assert.equal(gcMod.evaluateGroupPenaltyStatus(gid, fineUid).remainingInvites, 3);
+    assert.equal(gcMod.clearGroupPenalty(gid, fineUid), true);
+    assert.equal(gcMod.evaluateGroupPenaltyStatus(gid, fineUid).hasPenalty, false);
+
+    // 4. Guides & normalized Missing Movies spelling
+    assert.ok(gcMod.buildGroupSetupGuideHtml("CINEROVA_Bot", "Test").includes("ZAYAFKA"));
+    assert.ok(gcMod.buildJoinRequestGuideHtml().includes("Request Admin Approval"));
+    assert.equal(engMod.normalizeDisplayUzbekSpelling("Françizalardagi Noto'g'ri burilish"), "Franşizalardagi Notöğri buriliş");
+
+    // 5. Telegram wiring: hidden group commands, clean YouTube (no Bloksiz, no arrow), numbered missing movies
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes('scope: { type: "all_group_chats" }'));
+    assert.ok(tgSrc.includes('text: "🟥 YouTube"'));
+    assert.equal(tgSrc.includes("YouTube (Bloksiz)"), false);
+    assert.ok(tgSrc.includes("grp:fine_check:"));
+    assert.ok(tgSrc.includes("eng:passport"));
+    assert.ok(tgSrc.includes("eng:bookmarks"));
+    assert.ok(tgSrc.includes("bm:open:"));
+    assert.ok(tgSrc.includes("adm_jr_guide"));
+    assert.ok(tgSrc.includes("Franşizalardagi yöq qismlar"));
+    assert.ok(tgSrc.includes("${i + 1}. <code>${escapeHtml(g.code)}</code>"));
   });
 });
 

@@ -69,6 +69,18 @@ export function ensureEngagementSchema(): void {
       created_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, genre_key)
     );
+
+    CREATE TABLE IF NOT EXISTS watch_bookmarks (
+      user_id INTEGER NOT NULL,
+      movie_code TEXT NOT NULL,
+      movie_title TEXT NOT NULL,
+      season INTEGER NOT NULL DEFAULT 1,
+      episode INTEGER NOT NULL DEFAULT 1,
+      timestamp_text TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, movie_code)
+    );
+    CREATE INDEX IF NOT EXISTS idx_wb_user_time ON watch_bookmarks(user_id, updated_at DESC);
   `);
   engagementReady = true;
 }
@@ -469,6 +481,339 @@ export function listSubscribersForNewMedia(movie: MovieItem, isNewEpisode: boole
   return Array.from(recipients).filter((id) => Number.isFinite(id) && id > 0);
 }
 
+// ===== «Kino-Pasport» (Levels, Badges & Monthly Top Viewers) =====
+export interface KinoPassportInfo {
+  userId: number;
+  totalWatched: number;
+  monthlyWatched: number;
+  monthlyRank: number | null;
+  levelKey: "tomoshachi" | "kinoman" | "rejissyor" | "afsona";
+  levelTitleUz: string;
+  levelBadge: string;
+  nextLevelTarget: number | null;
+  nextLevelTitleUz: string | null;
+  progressPercent: number;
+  monthKey: string;
+}
+
+export interface MonthlyViewerRankItem {
+  rank: number;
+  userId: number;
+  displayName: string;
+  watchedCount: number;
+  levelBadge: string;
+}
+
+export function resolveKinoLevel(totalWatched: number): {
+  levelKey: "tomoshachi" | "kinoman" | "rejissyor" | "afsona";
+  levelTitleUz: string;
+  levelBadge: string;
+  nextLevelTarget: number | null;
+  nextLevelTitleUz: string | null;
+  progressPercent: number;
+} {
+  const n = Math.max(0, Math.floor(totalWatched));
+  if (n >= 100) {
+    return {
+      levelKey: "afsona",
+      levelTitleUz: "Afsona",
+      levelBadge: "🏆",
+      nextLevelTarget: null,
+      nextLevelTitleUz: null,
+      progressPercent: 100,
+    };
+  }
+  if (n >= 50) {
+    return {
+      levelKey: "rejissyor",
+      levelTitleUz: "Rejissyor",
+      levelBadge: "🎥",
+      nextLevelTarget: 100,
+      nextLevelTitleUz: "Afsona",
+      progressPercent: Math.round(((n - 50) / 50) * 100),
+    };
+  }
+  if (n >= 10) {
+    return {
+      levelKey: "kinoman",
+      levelTitleUz: "Kinoman",
+      levelBadge: "🍿",
+      nextLevelTarget: 50,
+      nextLevelTitleUz: "Rejissyor",
+      progressPercent: Math.round(((n - 10) / 40) * 100),
+    };
+  }
+  return {
+    levelKey: "tomoshachi",
+    levelTitleUz: "Tomoşaçi",
+    levelBadge: "🎬",
+    nextLevelTarget: 10,
+    nextLevelTitleUz: "Kinoman",
+    progressPercent: Math.round((n / 10) * 100),
+  };
+}
+
+export function getTashkentMonthStartMs(dateMs: number = Date.now()): {
+  monthKey: string;
+  startMs: number;
+} {
+  const shifted = new Date(dateMs + 5 * 3600_000);
+  const y = shifted.getUTCFullYear();
+  const m = shifted.getUTCMonth();
+  const monthKey = `${y}-${String(m + 1).padStart(2, "0")}`;
+  const startUtcMs = Date.UTC(y, m, 1, 0, 0, 0) - 5 * 3600_000;
+  return { monthKey, startMs: startUtcMs };
+}
+
+export function getKinoPassport(userId: number, dateMs: number = Date.now()): KinoPassportInfo {
+  const db = getDb();
+  const { monthKey, startMs } = getTashkentMonthStartMs(dateMs);
+
+  let totalWatched = 0;
+  let monthlyWatched = 0;
+  let monthlyRank: number | null = null;
+  try {
+    const tRow = db
+      .prepare("SELECT COUNT(*) AS cnt FROM history WHERE user_id = ?")
+      .get(userId) as { cnt?: number } | undefined;
+    totalWatched = Number(tRow?.cnt || 0);
+
+    const mRow = db
+      .prepare("SELECT COUNT(*) AS cnt FROM history WHERE user_id = ? AND watched_at >= ?")
+      .get(userId, startMs) as { cnt?: number } | undefined;
+    monthlyWatched = Number(mRow?.cnt || 0);
+
+    if (monthlyWatched > 0) {
+      const rankRow = db
+        .prepare(
+          `SELECT COUNT(*) AS ahead FROM (
+             SELECT user_id, COUNT(*) AS cnt
+             FROM history
+             WHERE watched_at >= ?
+             GROUP BY user_id
+             HAVING cnt > ?
+           )`
+        )
+        .get(startMs, monthlyWatched) as { ahead?: number } | undefined;
+      monthlyRank = Number(rankRow?.ahead || 0) + 1;
+    }
+  } catch {
+    // Safe fallback if history table isn't initialized yet
+  }
+
+  const lvl = resolveKinoLevel(totalWatched);
+  return {
+    userId,
+    totalWatched,
+    monthlyWatched,
+    monthlyRank,
+    ...lvl,
+    monthKey,
+  };
+}
+
+export function getMonthlyViewerLeaderboard(
+  limit = 10,
+  dateMs: number = Date.now()
+): MonthlyViewerRankItem[] {
+  const db = getDb();
+  const { startMs } = getTashkentMonthStartMs(dateMs);
+  const safeLimit = Math.min(20, Math.max(1, Math.floor(limit)));
+  try {
+    const rows = db
+      .prepare(
+        `SELECT h.user_id, COUNT(*) AS cnt,
+                (SELECT COUNT(*) FROM history h2 WHERE h2.user_id = h.user_id) AS total_cnt,
+                u.first_name, u.username
+         FROM history h
+         LEFT JOIN users u ON u.id = h.user_id
+         WHERE h.watched_at >= ?
+         GROUP BY h.user_id
+         ORDER BY cnt DESC, total_cnt DESC
+         LIMIT ?`
+      )
+      .all(startMs, safeLimit) as Array<{
+        user_id: number;
+        cnt: number;
+        total_cnt: number;
+        first_name?: string | null;
+        username?: string | null;
+      }>;
+    return rows.map((r, idx) => {
+      const lvl = resolveKinoLevel(Number(r.total_cnt || 0));
+      const cleanName = (r.first_name || "").trim() || (r.username ? `@${r.username}` : `A’zo #${r.user_id}`);
+      return {
+        rank: idx + 1,
+        userId: Number(r.user_id),
+        displayName: cleanName.slice(0, 32),
+        watchedCount: Number(r.cnt || 0),
+        levelBadge: lvl.levelBadge,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+// ===== «Qaysi daqiqada töxtadim?» (Watch Bookmarks) =====
+export interface WatchBookmarkItem {
+  userId: number;
+  movieCode: string;
+  movieTitle: string;
+  season: number;
+  episode: number;
+  timestampText: string;
+  updatedAt: number;
+}
+
+export function parseBookmarkInputText(raw: string): {
+  season?: number;
+  episode?: number;
+  timestampText: string;
+} | null {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+
+  let season: number | undefined;
+  let episode: number | undefined;
+  const sMatch = s.match(/(\d{1,2})\s*[- ]?\s*(?:fasl|mavsum|season|\bs\b)/i);
+  if (sMatch?.[1]) season = Math.max(1, Number(sMatch[1]));
+  const eMatch = s.match(/(\d{1,3})\s*[- ]?\s*(?:qism|seriya|ep(?:isode)?|\be\b)/i);
+  if (eMatch?.[1]) episode = Math.max(1, Number(eMatch[1]));
+
+  const timeMatch = s.match(/\b(\d{1,2}:\d{2}(?::\d{2})?)\b/);
+  if (timeMatch?.[1]) {
+    return { season, episode, timestampText: timeMatch[1] };
+  }
+  const minMatch = s.match(/\b(\d{1,3})\s*(?:daq(?:iqa)?|min(?:ut)?|m)\b/i);
+  if (minMatch?.[1]) {
+    const totalMin = Math.max(0, Number(minMatch[1]));
+    const hh = Math.floor(totalMin / 60);
+    const mm = totalMin % 60;
+    return {
+      season,
+      episode,
+      timestampText: hh > 0 ? `${hh}:${String(mm).padStart(2, "0")}:00` : `${mm}:00`,
+    };
+  }
+  if (/^\d{1,3}$/.test(s)) {
+    const totalMin = Number(s);
+    const hh = Math.floor(totalMin / 60);
+    const mm = totalMin % 60;
+    return {
+      season,
+      episode,
+      timestampText: hh > 0 ? `${hh}:${String(mm).padStart(2, "0")}:00` : `${mm}:00`,
+    };
+  }
+  return {
+    season,
+    episode,
+    timestampText: s.slice(0, 40),
+  };
+}
+
+export function saveWatchBookmark(input: {
+  userId: number;
+  movieCode: string;
+  movieTitle: string;
+  season?: number;
+  episode?: number;
+  timestampText: string;
+}): WatchBookmarkItem {
+  ensureEngagementSchema();
+  const db = getDb();
+  const code = String(input.movieCode || "").trim();
+  const title = String(input.movieTitle || `Kod #${code}`).trim().slice(0, 120);
+  const season = Math.max(1, Math.min(99, Math.floor(input.season || 1)));
+  const episode = Math.max(1, Math.min(999, Math.floor(input.episode || 1)));
+  const tsText = String(input.timestampText || "00:00").trim().slice(0, 40);
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO watch_bookmarks (user_id, movie_code, movie_title, season, episode, timestamp_text, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, movie_code) DO UPDATE SET
+      movie_title = excluded.movie_title,
+      season = excluded.season,
+      episode = excluded.episode,
+      timestamp_text = excluded.timestamp_text,
+      updated_at = excluded.updated_at
+  `).run(input.userId, code, title, season, episode, tsText, now);
+  return {
+    userId: input.userId,
+    movieCode: code,
+    movieTitle: title,
+    season,
+    episode,
+    timestampText: tsText,
+    updatedAt: now,
+  };
+}
+
+export function getWatchBookmark(userId: number, movieCode: string): WatchBookmarkItem | null {
+  ensureEngagementSchema();
+  const row = getDb()
+    .prepare("SELECT * FROM watch_bookmarks WHERE user_id = ? AND LOWER(movie_code) = LOWER(?)")
+    .get(userId, movieCode.trim()) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    userId: Number(row.user_id),
+    movieCode: String(row.movie_code),
+    movieTitle: String(row.movie_title),
+    season: Number(row.season || 1),
+    episode: Number(row.episode || 1),
+    timestampText: String(row.timestamp_text || "00:00"),
+    updatedAt: Number(row.updated_at || 0),
+  };
+}
+
+export function listWatchBookmarks(userId: number, limit = 15): WatchBookmarkItem[] {
+  ensureEngagementSchema();
+  const safeLimit = Math.min(30, Math.max(1, Math.floor(limit)));
+  const rows = getDb()
+    .prepare("SELECT * FROM watch_bookmarks WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?")
+    .all(userId, safeLimit) as Array<Record<string, unknown>>;
+  return rows.map((row) => ({
+    userId: Number(row.user_id),
+    movieCode: String(row.movie_code),
+    movieTitle: String(row.movie_title),
+    season: Number(row.season || 1),
+    episode: Number(row.episode || 1),
+    timestampText: String(row.timestamp_text || "00:00"),
+    updatedAt: Number(row.updated_at || 0),
+  }));
+}
+
+export function deleteWatchBookmark(userId: number, movieCode: string): boolean {
+  ensureEngagementSchema();
+  const res = getDb()
+    .prepare("DELETE FROM watch_bookmarks WHERE user_id = ? AND LOWER(movie_code) = LOWER(?)")
+    .run(userId, movieCode.trim());
+  return Number(res.changes || 0) > 0;
+}
+
+export function normalizeDisplayUzbekSpelling(raw: string): string {
+  return String(raw || "")
+    .replace(/Françiza/g, "Franşiza")
+    .replace(/françiza/g, "franşiza")
+    .replace(/\bNoto['‘’`]?g['‘’`]?ri\b/g, "Notöğri")
+    .replace(/\bnoto['‘’`]?g['‘’`]?ri\b/g, "notöğri")
+    .replace(/\bO['‘’`]?rgimchak\b/g, "Örgimçak")
+    .replace(/\bo['‘’`]?rgimchak\b/g, "örgimçak")
+    .replace(/\bTaxtlar o['‘’`]?yini\b/g, "Taxtlar öyini")
+    .replace(/\bo['‘’`]?yini\b/g, "öyini")
+    .replace(/\bSo['‘’`]?nggi\b/g, "Sönggi")
+    .replace(/\bso['‘’`]?nggi\b/g, "sönggi")
+    .replace(/ch/g, "ç")
+    .replace(/Ch/g, "Ç")
+    .replace(/sh/g, "ş")
+    .replace(/Sh/g, "Ş")
+    .replace(/O['‘’`]/g, "Ö")
+    .replace(/o['‘’`]/g, "ö")
+    .replace(/G['‘’`]/g, "Ğ")
+    .replace(/g['‘’`]/g, "ğ");
+}
+
 // ===== Staff-only Missing Movies & Franchise Gaps Report =====
 export interface MissingMoviesReport {
   episodeGaps: Array<{ code: string; title: string; missingSummary: string }>;
@@ -479,20 +824,29 @@ export interface MissingMoviesReport {
 export function buildMissingMoviesReport(): MissingMoviesReport {
   const allPub = getMovies(false);
 
-  // 1. Episode / part number gaps in existing multi-part titles
+  // 1. Episode / part number gaps in existing multi-part titles (filter corrupted season numbers > 20)
   const episodeGaps: Array<{ code: string; title: string; missingSummary: string }> = [];
   for (const m of allPub) {
     const eps = getEpisodes(m.id, true);
     if (eps.length < 2) continue;
     const gap = analyzeSeriesGaps(m.id);
-    if (gap.allMissingCount > 0) {
-      const summary = gap.seasons
-        .filter((s) => s.missingNumbers.length > 0)
-        .map((s) => `${s.title}: ${s.missingNumbers.slice(0, 8).join(", ")}${s.missingNumbers.length > 8 ? "…" : ""}`)
+    const validSeasons = gap.seasons.filter(
+      (s) =>
+        s.seasonNumber >= 1 &&
+        s.seasonNumber <= 20 &&
+        s.missingNumbers.length > 0 &&
+        s.maxEpisodeNumber <= 200
+    );
+    if (validSeasons.length > 0) {
+      const summary = validSeasons
+        .map(
+          (s) =>
+            `${s.seasonNumber}-mavsum: ${s.missingNumbers.slice(0, 6).join(", ")}${s.missingNumbers.length > 6 ? `… (+${s.missingNumbers.length - 6})` : ""}`
+        )
         .join(" | ");
       episodeGaps.push({
         code: m.code,
-        title: m.title,
+        title: normalizeDisplayUzbekSpelling(m.title),
         missingSummary: summary,
       });
     }
@@ -553,7 +907,15 @@ export function buildMissingMoviesReport(): MissingMoviesReport {
 
   return {
     episodeGaps: episodeGaps.slice(0, 15),
-    franchiseMissing: franchiseMissing.slice(0, 12),
-    requestedMissing: Array.from(reqMap.values()).sort((a, b) => b.count - a.count).slice(0, 12),
+    franchiseMissing: franchiseMissing
+      .map((f) => ({
+        franchiseTitle: normalizeDisplayUzbekSpelling(f.franchiseTitle),
+        missingParts: f.missingParts.map((p) => normalizeDisplayUzbekSpelling(p)),
+      }))
+      .slice(0, 12),
+    requestedMissing: Array.from(reqMap.values())
+      .map((r) => ({ title: normalizeDisplayUzbekSpelling(r.title), count: r.count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12),
   };
 }

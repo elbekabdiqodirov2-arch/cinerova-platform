@@ -20,8 +20,23 @@ export interface GroupControlSettings {
   minInvites: number;
   requireBotStart: boolean;
   warningTtlSec: number;
+  antiAdEnabled: boolean;
+  antiSwearEnabled: boolean;
+  nsfwFineInvites: number;
   updatedAt: number;
 }
+
+export interface GroupPenaltyRecord {
+  groupChatId: string;
+  userId: number;
+  reason: string;
+  requiredInvites: number;
+  invitesAtPenalty: number;
+  active: boolean;
+  createdAt: number;
+}
+
+export type GroupViolationType = "nsfw" | "swear" | "ad" | null;
 
 export interface JoinRequestChat {
   chatId: string;
@@ -71,8 +86,23 @@ export function ensureGroupControlSchema(): void {
       min_invites INTEGER NOT NULL DEFAULT 0,
       require_bot_start INTEGER NOT NULL DEFAULT 1,
       warning_ttl_sec INTEGER NOT NULL DEFAULT 10,
+      anti_ad_enabled INTEGER NOT NULL DEFAULT 1,
+      anti_swear_enabled INTEGER NOT NULL DEFAULT 1,
+      nsfw_fine_invites INTEGER NOT NULL DEFAULT 5,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS group_penalties (
+      group_chat_id TEXT NOT NULL,
+      user_id INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      required_invites INTEGER NOT NULL DEFAULT 5,
+      invites_at_penalty INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (group_chat_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_gp_active ON group_penalties(group_chat_id, active);
 
     CREATE TABLE IF NOT EXISTS group_member_invites (
       group_chat_id TEXT NOT NULL,
@@ -111,6 +141,18 @@ export function ensureGroupControlSchema(): void {
     );
     CREATE INDEX IF NOT EXISTS idx_pjr_status ON pending_join_requests(status, chat_id);
   `);
+  // Safe idempotent column additions for pre-existing databases
+  for (const sql of [
+    "ALTER TABLE group_control_settings ADD COLUMN anti_ad_enabled INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE group_control_settings ADD COLUMN anti_swear_enabled INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE group_control_settings ADD COLUMN nsfw_fine_invites INTEGER NOT NULL DEFAULT 5",
+  ]) {
+    try {
+      db.exec(sql);
+    } catch {
+      // Already exists
+    }
+  }
   groupControlReady = true;
 }
 
@@ -232,6 +274,9 @@ export function getGroupControlSettings(groupChatId: string | number): GroupCont
       minInvites: 0,
       requireBotStart: true,
       warningTtlSec: 10,
+      antiAdEnabled: true,
+      antiSwearEnabled: true,
+      nsfwFineInvites: 5,
       updatedAt: 0,
     };
   }
@@ -240,13 +285,23 @@ export function getGroupControlSettings(groupChatId: string | number): GroupCont
     minInvites: Math.max(0, Number(row.min_invites || 0)),
     requireBotStart: Number(row.require_bot_start ?? 1) === 1,
     warningTtlSec: Math.min(60, Math.max(5, Number(row.warning_ttl_sec || 10))),
+    antiAdEnabled: Number(row.anti_ad_enabled ?? 1) === 1,
+    antiSwearEnabled: Number(row.anti_swear_enabled ?? 1) === 1,
+    nsfwFineInvites: Math.max(0, Math.min(50, Number(row.nsfw_fine_invites ?? 5))),
     updatedAt: Number(row.updated_at || 0),
   };
 }
 
 export function updateGroupControlSettings(
   groupChatId: string | number,
-  patch: Partial<{ minInvites: number; requireBotStart: boolean; warningTtlSec: number }>
+  patch: Partial<{
+    minInvites: number;
+    requireBotStart: boolean;
+    warningTtlSec: number;
+    antiAdEnabled: boolean;
+    antiSwearEnabled: boolean;
+    nsfwFineInvites: number;
+  }>
 ): GroupControlSettings {
   ensureGroupControlSchema();
   const db = getDb();
@@ -263,17 +318,243 @@ export function updateGroupControlSettings(
     typeof patch.warningTtlSec === "number"
       ? Math.max(5, Math.min(60, Math.floor(patch.warningTtlSec)))
       : current.warningTtlSec;
+  const antiAdEnabled =
+    typeof patch.antiAdEnabled === "boolean" ? patch.antiAdEnabled : current.antiAdEnabled;
+  const antiSwearEnabled =
+    typeof patch.antiSwearEnabled === "boolean" ? patch.antiSwearEnabled : current.antiSwearEnabled;
+  const nsfwFineInvites =
+    typeof patch.nsfwFineInvites === "number"
+      ? Math.max(0, Math.min(50, Math.floor(patch.nsfwFineInvites)))
+      : current.nsfwFineInvites;
   const now = Date.now();
   db.prepare(`
-    INSERT INTO group_control_settings (group_chat_id, min_invites, require_bot_start, warning_ttl_sec, updated_at)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO group_control_settings (
+      group_chat_id, min_invites, require_bot_start, warning_ttl_sec,
+      anti_ad_enabled, anti_swear_enabled, nsfw_fine_invites, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(group_chat_id) DO UPDATE SET
       min_invites = excluded.min_invites,
       require_bot_start = excluded.require_bot_start,
       warning_ttl_sec = excluded.warning_ttl_sec,
+      anti_ad_enabled = excluded.anti_ad_enabled,
+      anti_swear_enabled = excluded.anti_swear_enabled,
+      nsfw_fine_invites = excluded.nsfw_fine_invites,
       updated_at = excluded.updated_at
-  `).run(String(groupChatId), minInvites, requireBotStart ? 1 : 0, warningTtlSec, now);
+  `).run(
+    String(groupChatId),
+    minInvites,
+    requireBotStart ? 1 : 0,
+    warningTtlSec,
+    antiAdEnabled ? 1 : 0,
+    antiSwearEnabled ? 1 : 0,
+    nsfwFineInvites,
+    now
+  );
   return getGroupControlSettings(groupChatId);
+}
+
+// ===== 18+ PENALTY (JARIMA: +5 ODAM QÖŞİŞ) =====
+
+export function issueGroupPenalty(input: {
+  groupChatId: string | number;
+  userId: number;
+  reason: string;
+  requiredInvites?: number;
+}): GroupPenaltyRecord {
+  ensureGroupControlSchema();
+  const db = getDb();
+  const gid = String(input.groupChatId);
+  const currentInvites = getGroupInviteCount(gid, input.userId);
+  const reqInv = Math.max(1, Math.min(50, Math.floor(input.requiredInvites ?? 5)));
+  const existing = getActiveGroupPenalty(gid, input.userId);
+  const baseInvites = existing ? existing.invitesAtPenalty : currentInvites;
+  const totalReq = existing ? Math.min(50, existing.requiredInvites + reqInv) : reqInv;
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO group_penalties (group_chat_id, user_id, reason, required_invites, invites_at_penalty, active, created_at)
+    VALUES (?, ?, ?, ?, ?, 1, ?)
+    ON CONFLICT(group_chat_id, user_id) DO UPDATE SET
+      reason = excluded.reason,
+      required_invites = excluded.required_invites,
+      invites_at_penalty = excluded.invites_at_penalty,
+      active = 1,
+      created_at = excluded.created_at
+  `).run(gid, input.userId, input.reason.slice(0, 120), totalReq, baseInvites, now);
+  return {
+    groupChatId: gid,
+    userId: input.userId,
+    reason: input.reason.slice(0, 120),
+    requiredInvites: totalReq,
+    invitesAtPenalty: baseInvites,
+    active: true,
+    createdAt: now,
+  };
+}
+
+export function getActiveGroupPenalty(
+  groupChatId: string | number,
+  userId: number
+): GroupPenaltyRecord | null {
+  ensureGroupControlSchema();
+  const row = getDb()
+    .prepare("SELECT * FROM group_penalties WHERE group_chat_id = ? AND user_id = ? AND active = 1")
+    .get(String(groupChatId), userId) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    groupChatId: String(row.group_chat_id),
+    userId: Number(row.user_id),
+    reason: String(row.reason || "18+ / qoidabuzarlik"),
+    requiredInvites: Number(row.required_invites || 5),
+    invitesAtPenalty: Number(row.invites_at_penalty || 0),
+    active: Number(row.active || 0) === 1,
+    createdAt: Number(row.created_at || 0),
+  };
+}
+
+export function evaluateGroupPenaltyStatus(
+  groupChatId: string | number,
+  userId: number
+): {
+  hasPenalty: boolean;
+  reason: string;
+  addedSincePenalty: number;
+  requiredInvites: number;
+  remainingInvites: number;
+} {
+  const penalty = getActiveGroupPenalty(groupChatId, userId);
+  if (!penalty) {
+    return {
+      hasPenalty: false,
+      reason: "",
+      addedSincePenalty: 0,
+      requiredInvites: 0,
+      remainingInvites: 0,
+    };
+  }
+  const currentInvites = getGroupInviteCount(groupChatId, userId);
+  const added = Math.max(0, currentInvites - penalty.invitesAtPenalty);
+  const remaining = Math.max(0, penalty.requiredInvites - added);
+  return {
+    hasPenalty: true,
+    reason: penalty.reason,
+    addedSincePenalty: added,
+    requiredInvites: penalty.requiredInvites,
+    remainingInvites: remaining,
+  };
+}
+
+export function clearGroupPenalty(groupChatId: string | number, userId: number): boolean {
+  ensureGroupControlSchema();
+  const res = getDb()
+    .prepare("UPDATE group_penalties SET active = 0 WHERE group_chat_id = ? AND user_id = ?")
+    .run(String(groupChatId), userId);
+  return Number(res.changes || 0) > 0;
+}
+
+// ===== ANTI-AD / ANTI-SWEAR / 18+ CLASSIFIER =====
+const NSFW_PATTERNS: RegExp[] = [
+  /\b(?:porno?|xxx|18\+|hentai|sex(?:y)?|seks|intim|eskort|escort|fahi[sş]a|jalab|qanj[iı]q|sik(?:ay|iş|ish|tim)?|am(?:ç|ch)ik|q[oö]toq|kotak|yeb(?:at|a|u)?|hu[iy]|pizd|bl[ya]t|eblan|pidor|gandon|shluha|шлюха|порно|секс|хуй|пизд|ебан|бляд|блят|пидор|гандон)\b/i,
+  /(?:sikish|sikiş|qotoq|yotoqxona\s*18|ochiq\s*video\s*18|18\+\s*kanal|18\+\s*video|18\+\s*rasm)/i,
+];
+
+const SWEAR_PATTERNS: RegExp[] = [
+  /\b(?:it\s*balasi|mol\s*farosat|axmoq|ahmoq|jinni|telba|la['‘’]?nati|haromi|xaromi|ablah|itvachcha|itvaçça|iflos|maraz|yaramas|kazzob|suka|сука|дебил|идиот|урод|тварь|мразь|дурак|лох)\b/i,
+];
+
+const AD_PATTERNS: RegExp[] = [
+  /(?:https?:\/\/|t\.me\/|telegram\.me\/|tg:\/\/|@[a-zA-Z][a-zA-Z0-9_]{4,})/i,
+  /(?:reklama|obuna\s+b[oö]ling|kanalga\s+kiring|guruhga\s+q[oö][sş]iling|pul\s+işlaş|pul\s+ishlash|stavka|kazino|1xbet|mostbet|kredit\s+beramiz|sotiladi|arzon\s+narxda|подпишись|заработок|казино|реклама)/i,
+];
+
+export function classifyGroupMessageViolation(
+  text: string,
+  opts: { antiAdEnabled: boolean; antiSwearEnabled: boolean; hasExternalForward?: boolean }
+): GroupViolationType {
+  const clean = String(text || "").trim();
+  const normalized = clean
+    .toLowerCase()
+    .replace(/[ö]/g, "o")
+    .replace(/[ğ]/g, "g")
+    .replace(/[ş]/g, "sh")
+    .replace(/[ç]/g, "ch");
+
+  if (opts.antiSwearEnabled) {
+    if (NSFW_PATTERNS.some((re) => re.test(clean) || re.test(normalized))) {
+      return "nsfw";
+    }
+    if (SWEAR_PATTERNS.some((re) => re.test(clean) || re.test(normalized))) {
+      return "swear";
+    }
+  }
+  if (opts.antiAdEnabled) {
+    if (opts.hasExternalForward) return "ad";
+    if (AD_PATTERNS.some((re) => re.test(clean))) {
+      return "ad";
+    }
+  }
+  return null;
+}
+
+// ===== COMPLETE STEP-BY-STEP GUIDES (Group Setup + Zayafka) =====
+export function buildJoinRequestGuideHtml(): string {
+  return [
+    "📨 <b>ZAYAFKA (Qöşiliş sörovlari) — İpidan ignasigaça qöllanma</b>",
+    "",
+    "<b>1. Zayafka nima?</b>",
+    "Yopiq kanal yoki guruhga odamlar töğridan-töğri emas, balki <i>«Qöşiliş sörovi yuboriş»</i> tugmasi orqali kiradi. Bu kanalga obunaçi yiğib, bot orqali ularga xabar yuboriş va filtrlaş uçun eng samarali usul.",
+    "",
+    "<b>2. Telegram’da zayafka havolasini qanday yaratasiz?</b>",
+    "• Kanal yoki guruh sozlamalariga kiring → <b>Taklif havolalari</b> (Invite Links).",
+    "• <b>Yangi havola yaratiş</b> ni bosing.",
+    "• <b>«Qöşiliş sörovlarini tasdiqlaş»</b> (Request Admin Approval) kalitini yoqing.",
+    "• Havolani saqlang va reklama/tarmoqlarga tarqating.",
+    "",
+    "<b>3. Botni qanday ulaysiz?</b>",
+    "• Botni öşa kanal yoki guruhga <b>Admin</b> qiling.",
+    "• <b>«Foydalanuvçilarni qöşiş»</b> (Add Members / Invite Users) huquqini yoqing — bölmaganda bot zayafkani qabul qila olmaydi.",
+    "",
+    "<b>4. 3 xil rejimni boşqariuv paneldan tanlang:</b>",
+    "• <b>🤖 Avto</b> — har bir yangi zayafka 1 soniyada avtomatik qabul qilinadi va bot a’zoga xush kelibsiz xabarini yuboradi.",
+    "• <b>✋ Qölda</b> — har bir zayafka sizga botdan <code>✅ Qabul qiliş</code> / <code>❌ Rad etiş</code> tugmalari bilan keladi. Bir tugma bilan <i>«Hammasini qabul qiliş»</i> ham bor.",
+    "• <b>⏸ Öçirilgan</b> — bot zayafkalarga tegmaydi.",
+    "",
+    "<b>5. Qayerdan boşqariladi?</b>",
+    "Botdagi <b>🛡 Boşqaruv paneli → 👥 Guruh nazorati → 📨 Zayafkalar</b> bölimidan barcha kanal va guruhlarni alohida sozlaysiz.",
+  ].join("\n");
+}
+
+export function buildGroupSetupGuideHtml(botHandle: string, groupTitle?: string): string {
+  const safeBot = botHandle.replace(/^@/, "") || "CINEROVA_Bot";
+  return [
+    groupTitle
+      ? `🛡 <b>«${groupTitle}» guruhini boşqariuv qöllanmasi</b>`
+      : "🛡 <b>Guruhni bot bilan boşqariuv qöllanmasi</b>",
+    "",
+    "<i>Guruhlarda bot buyruqlari menyusi (<code>/</code>) yopiq — oddiy a’zolarga heç qanday buyruq körinmaydi.</i>",
+    "",
+    "<b>1. Guruh ↔ Kanal / Guruh (Majburiy obuna) ulaş:</b>",
+    "• Botni majburiy qilinadigan <b>kanal</b> yoki <b>guruhga</b> ham <b>Admin</b> qiling.",
+    "• Şu guruhda (yoki botdagi <b>🛡 Boşqaruv paneli → 👥 Guruh nazorati</b> da) quyidagilardan foydalaning:",
+    "  — <code>/majburiy @kanal_yoki_guruh</code> — majburiy obuna qöşiş (kanal yoki boşqa guruh).",
+    "  — <code>/majburiy_odam 3</code> — yozişdan oldin guruhga 3 ta odam qöşişni majburiy qiliş (<code>0</code> = öçiriş).",
+    "  — <code>/majburiy_list</code> — amaldagi barcha qoidalarni köriş.",
+    "  — <code>/majburiy_del @kanal</code> — qoidani öçiriş.",
+    "• A’zo şurtni bajargandan söng <b>«✅ Tasdiqlaş»</b> tugmasini bosmasa, çeklov olib taşlanmaydi.",
+    "• Ogohlantirişlar avvalo a’zoning <b>şaxsiy çati (DM)</b> ga boradi, boşqalarga xalaqit bermaydi.",
+    "",
+    "<b>2. Reklama, Sökiniş va 18+ Jarima nazorati (avtomatik yoqilgan):</b>",
+    "• <b>Reklama nazorati</b> — begona havola, kanal/guruh reklamalari va forward xabarlarni darhol öçiradi.",
+    "• <b>Sökiniş nazorati</b> — haqoratli sözlarni darhol öçiradi.",
+    "• <b>18+ jarimasi</b> — 18+ yoki oğir uyatsiz söz işlatgan a’zoning xabari öçiriladi, özi mute qilinadi va guruhga <b>5 ta yangi odam qöşiş</b> jarimasi beriladi. <i>Bot vakolatli xodimlari va guruh adminlariga bu qoidalar umuman daxl qilmaydi!</i>",
+    "• Yoqiş/öçiriş: botdagi <b>🛡 Boşqaruv paneli → 👥 Guruh nazorati</b> bölimida yoki guruhda <code>/reklama on|off</code>, <code>/sokinish on|off</code>, <code>/jarima 5</code>.",
+    "",
+    "<b>3. Zayafka (Qöşiliş sörovlari):</b>",
+    `• Avtomatik yoki qölda qabul qiliş uçun @${safeBot} → <b>🛡 Boşqaruv paneli → 👥 Guruh nazorati → 📨 Zayafkalar</b> bölimini oçing.`,
+    "• Qöllanmani guruhda qayta köriş (faqat adminlar uçun): <code>/qollanma</code>",
+    "",
+    buildJoinRequestGuideHtml(),
+  ].join("\n");
 }
 
 // ===== GROUP INVITE TRACKING (odam qöşiş) =====
