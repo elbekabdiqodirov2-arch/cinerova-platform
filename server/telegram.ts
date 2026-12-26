@@ -1205,7 +1205,7 @@ export async function syncTelegramMenuCommands(
       scope: { type: "all_private_chats" },
     }),
     callTelegramWithToken(token, "setMyCommands", {
-      commands: [],
+      commands: GROUP_BOT_COMMANDS,
       scope: { type: "all_group_chats" },
     }),
     callTelegramWithToken(token, "setMyCommands", {
@@ -7339,7 +7339,6 @@ async function sendWatchHistoryView(
   }
   inline.push([
     { text: "⬅️ Orqaga", callback_data: "nav:back" },
-    { text: "🗑 Tarixni tozalaş", callback_data: "clear_history" },
     { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
   ]);
 
@@ -9131,11 +9130,13 @@ export async function handleTelegramUpdate(
         chatType: gChat.type === "group" ? "group" : "supergroup",
       });
       if (status === "administrator") {
-        // Ensure zero slash commands appear in this group
+        // Show ONLY clean group menu commands (zero admin/Founder commands!)
         void callTelegramWithToken(token, "setMyCommands", {
-          commands: [],
+          commands: GROUP_BOT_COMMANDS,
           scope: { type: "chat", chat_id: gChat.id },
         }).catch(() => undefined);
+        // Send compact group menu card right inside the group so everyone sees how to use the bot!
+        void sendGroupMainMenuCard(token, gChat.id, gTitle).catch(() => undefined);
 
         const promoterId = update.my_chat_member.from?.id;
         const botHandle = getPrimaryBotUsernameClean();
@@ -9302,8 +9303,12 @@ export async function handleTelegramUpdate(
         }
       }
 
-      // In-Group Playable Games (/oyin, /oyinlar, /viktorina, /xo, /shaxmat)
+      // In-Group Menu & Help (/menu, /help, /yordam) + Playable Games (/oyin, /oyinlar, /viktorina, /xo, /shaxmat)
       const gText = (update.message.text || update.message.caption || "").trim();
+      if (/^\/(?:menu|menyu|help|yordam)(?:@\w+)?\b/i.test(gText)) {
+        await sendGroupMainMenuCard(token, chatId, update.message.chat.title || "Guruh");
+        return;
+      }
       if (/^\/(?:oyin|oyinlar|game|games|viktorina|quiz|xo|shaxmat|saska)(?:@\w+)?\b/i.test(gText)) {
         const botHandle = getPrimaryBotUsernameClean();
         if (/^\/(?:viktorina|quiz)/i.test(gText)) {
@@ -14652,7 +14657,39 @@ export async function handleTelegramUpdate(
       return;
     }
 
-    // In-group playable game callbacks (Quiz, X va O, Dice)
+    // Group menu guide callbacks (accessible inside group chats)
+    if (data === "grp:guide" || data === "grp:jr_guide") {
+      const botHandle = getPrimaryBotUsernameClean();
+      const guideHtml =
+        data === "grp:jr_guide"
+          ? buildJoinRequestGuideHtml()
+          : buildGroupSetupGuideHtml(
+              botHandle,
+              escapeHtml((cq.message?.chat as { title?: string } | undefined)?.title || "Guruh")
+            );
+      const dmRes = await callTelegramWithToken(token, "sendMessage", {
+        chat_id: userId,
+        text: guideHtml.slice(0, 4050),
+        parse_mode: "HTML",
+      }).catch(() => null);
+      if (dmRes) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "✅ Töliq qöllanma şaxsiy çatingizga yuborildi!",
+          show_alert: true,
+        }).catch(() => undefined);
+      } else {
+        const sentGrp = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: guideHtml.slice(0, 3900),
+          parse_mode: "HTML",
+        }).catch(() => null);
+        scheduleTelegramAutoDelete(token, chatId, sentGrp?.message_id, 45_000);
+      }
+      return;
+    }
+
+    // In-group playable game callbacks (Quiz, X va O, Dice) — edit existing card cleanly to prevent spam stacking!
     if (data === "gg:dice") {
       await callTelegramWithToken(token, "sendDice", { chat_id: chatId, emoji: "🎲" }).catch(() => undefined);
       return;
@@ -14660,6 +14697,24 @@ export async function handleTelegramUpdate(
     if (data === "gq:new") {
       const session = startGroupQuizSession(chatId);
       const rendered = renderGroupQuizMessage(session, escapeHtml);
+      const msgMarkup = (
+        cq.message as
+          | { reply_markup?: { inline_keyboard?: Array<Array<{ callback_data?: string }>> } }
+          | undefined
+      )?.reply_markup;
+      const isFromGameCard = Boolean(
+        msgMarkup?.inline_keyboard?.flat().some((b) => /^(?:gq:|gx:|gg:)/.test(String(b.callback_data || "")))
+      );
+      if (isFromGameCard && cq.message?.message_id) {
+        const edited = await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: rendered.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: rendered.inline_keyboard },
+        }).catch(() => null);
+        if (edited) return;
+      }
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
         text: rendered.text,
@@ -14727,6 +14782,24 @@ export async function handleTelegramUpdate(
     if (data === "gx:new") {
       const game = startGroupXoGame(chatId, { id: userId, name: cq.from.first_name || "Öyinçi" });
       const rendered = renderGroupXoMessage(game, escapeHtml);
+      const msgMarkup = (
+        cq.message as
+          | { reply_markup?: { inline_keyboard?: Array<Array<{ callback_data?: string }>> } }
+          | undefined
+      )?.reply_markup;
+      const isFromGameCard = Boolean(
+        msgMarkup?.inline_keyboard?.flat().some((b) => /^(?:gq:|gx:|gg:)/.test(String(b.callback_data || "")))
+      );
+      if (isFromGameCard && cq.message?.message_id) {
+        const edited = await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: rendered.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: rendered.inline_keyboard },
+        }).catch(() => null);
+        if (edited) return;
+      }
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
         text: rendered.text,
@@ -15865,20 +15938,22 @@ export async function handleTelegramUpdate(
         const histCnt = Number(
           (getDb().prepare("SELECT COUNT(*) AS c FROM history").get() as { c?: number } | undefined)?.c || 0
         );
+        const usersCnt = Number(
+          (getDb().prepare("SELECT COUNT(*) AS c FROM users").get() as { c?: number } | undefined)?.c || 0
+        );
         await callTelegramWithToken(token, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
           text: [
-            "⚠️ <b>TASDIQLAŞ — Botni bir karraga tozalaş</b>",
+            "⚠️ <b>TASDIQLAŞ — Botni 0 ga tozalaş</b>",
             "",
-            `• Köriş tarixi (${histCnt} ta) <b>hozir srazi öçiriladi</b>.`,
-            `• <b>${allMovies.length} ta</b> kino/serial <b>3 kunlik savatga</b> olinadi.`,
-            `• 3 kun içida qaytariş bosilmasa, avto-öçişdan <b>10 daqiqa oldin</b> töliq zaxira fayl va hisobot Founderga yuboriladi, keyin aktiv katalog butunlay tozalanadi.`,
-            `• Founder zaxira fayl bilan <b>istalgan vaqt</b> qayta tiklay oladi.`,
+            `• Kinolar (<b>${allMovies.length} ta</b>), qismlar va tarix (<b>${histCnt} ta</b>) <b>hozir srazi 0 ga tuşiriladi</b>.`,
+            `• Obunaçilar soni (<b>${usersCnt} ta</b>) va bot keşi ham <b>0 ga tozalanadi</b>.`,
+            `• Töliq zaxira <b>3 kunlik savat + doimiy Founder arxivida</b> saqlanadi (istalgan vaqt qayta tiklay olasiz).`,
           ].join("\n"),
           reply_markup: {
             inline_keyboard: [
-              [{ text: "🗑 HA, TOZALAŞ (3 kunlik savat)", callback_data: "fnd:trash_execute", style: "danger" }],
+              [{ text: "🗑 HA, HAMMASINI 0 GA TOZALAŞ", callback_data: "fnd:trash_execute", style: "danger" }],
               [{ text: "❌ Bekor qiliş", callback_data: "fnd:trash_hub" }],
             ],
           },
@@ -15887,23 +15962,35 @@ export async function handleTelegramUpdate(
       }
       if (data === "fnd:trash_execute") {
         const { batch, archive } = moveGlobalMoviesAndHistoryToTrash(userId);
-        scheduleCloudSync();
+        clearAllRuntimeCaches();
+        await syncSnapshotToCloud({ force: true, allowEmptyOverwrite: true }).catch(() => undefined);
+        const snap = getRecoveryArchiveSnapshot(archive.id);
+        if (snap) {
+          void sendTrashArchiveDocumentToFounder(
+            token,
+            chatId,
+            archive.id,
+            snap,
+            `🔐 Bot 0 ga tozalanishidan oldingi töliq zaxira (${batch.moviesCount} kino, ${batch.episodesCount} qism)`
+          );
+        }
         await callTelegramWithToken(token, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
           text: [
-            "🧹 <b>Bot tarixi tozalandi va 3 kunlik savat yoqildi!</b>",
+            "🧹 <b>Bot muvaffaqiyatli 0 ga tozalandi!</b>",
             "",
-            `• Tozalangan tarix: <b>${batch.historyCount} ta</b>`,
-            `• Savatdagi kinolar: <b>${batch.moviesCount} ta</b> (${batch.episodesCount} qism)`,
-            `• Qolgan muddat: <b>${formatRemainingTrashTimeUz(batch.purgeAt)}</b>`,
+            `• Aktiv kinolar: <b>0 ta</b> (savatda: ${batch.moviesCount} ta)`,
+            `• Aktiv obunaçilar: <b>0 ta</b>`,
+            `• Aktiv köriş tarixi: <b>0 ta</b> · Keş tozalandi`,
+            `• 3 kunlik savat muddati: <b>${formatRemainingTrashTimeUz(batch.purgeAt)}</b>`,
             `• Doimiy Founder zaxira ID: <code>${archive.id}</code>`,
             "",
-            "<i>Avto-öçişdan 10 daqiqa oldin töliq JSON zaxira va hisobot sizga yuboriladi.</i>",
+            "<i>Yangi kinolarni bemalol noldan qöşişingiz mumkin.</i>",
           ].join("\n"),
           reply_markup: {
             inline_keyboard: [
-              [{ text: "♻️ Tozalangan tarix va kinolarni qaytariş", callback_data: `fnd:restore_do:${batch.id}`, style: "primary" }],
+              [{ text: "♻️ Eski holatga qaytariş", callback_data: `fnd:restore_do:${batch.id}`, style: "primary" }],
               [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
             ],
           },
@@ -19976,6 +20063,43 @@ export async function initTelegramBotOnBoot(): Promise<void> {
     }, 1800_000);
   }
 
+  // One-time live clean reset requested by Founder (movies=0, subscribers=0, cache cleared; full snapshot preserved for Founder restore!)
+  const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.NODE_TEST_CONTEXT);
+  if (!isTestEnv) {
+    try {
+      const db = getDb();
+      const alreadyReset = db
+        .prepare("SELECT value_json FROM settings WHERE key = ?")
+        .get("migration_fresh_zero_reset_v1") as { value_json?: string } | undefined;
+      if (!alreadyReset) {
+        const founderId = getAuthorizedFounderIds()[0] || 8744954482;
+        const { batch, archive } = moveGlobalMoviesAndHistoryToTrash(founderId);
+        clearAllRuntimeCaches();
+        db.prepare(
+          "INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)"
+        ).run("migration_fresh_zero_reset_v1", "true");
+        void syncSnapshotToCloud({ force: true, allowEmptyOverwrite: true }).catch(() => undefined);
+        const bootToken = getBotToken();
+        if (bootToken && (batch.moviesCount > 0 || batch.historyCount > 0)) {
+          const snap = getRecoveryArchiveSnapshot(archive.id);
+          if (snap) {
+            setTimeout(() => {
+              void sendTrashArchiveDocumentToFounder(
+                bootToken,
+                founderId,
+                archive.id,
+                snap,
+                `🧹 Bot 0 ga tozalandi (${batch.moviesCount} kino, ${batch.episodesCount} qism zaxirada saqlandi).`
+              );
+            }, 6000);
+          }
+        }
+      }
+    } catch {
+      // Never block bot boot
+    }
+  }
+
   // Non-blocking catalog cleanup & AI Uzbek title normalization on boot when movies exist
   setTimeout(() => {
     if (getMovies(true).length > 0) {
@@ -20102,6 +20226,66 @@ async function sendTrashArchiveDocumentToFounder(
   }).catch(() => undefined);
 }
 
+const GROUP_BOT_COMMANDS: Array<{ command: string; description: string }> = [
+  { command: "menu", description: "Guruh menyusi va botdan foydalaniş" },
+  { command: "oyin", description: "Guruh öyinlari (Viktorina, X va O)" },
+  { command: "viktorina", description: "Kino Viktorinasini boşlaş" },
+  { command: "xo", description: "2 kişilik X va O öyini" },
+  { command: "qollanma", description: "Guruhni sozlaş qöllanmasi" },
+  { command: "zayafka", description: "Zayafka qöllanmasi" },
+];
+
+function clearAllRuntimeCaches(): void {
+  activeCatalogWindowMsgIds.clear();
+  activeMovieCardMsgIds.clear();
+  activeMovieVideoMsgIds.clear();
+  userNavStacks.clear();
+  userDialogModes.clear();
+  groupAdminCache.clear();
+}
+
+async function sendGroupMainMenuCard(
+  token: string,
+  chatId: number | string,
+  groupTitle = "Guruh"
+): Promise<void> {
+  const botHandle = getPrimaryBotUsernameClean();
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: [
+      `🎬 <b>${escapeHtml(groupTitle)} — Guruh Menyusi</b>`,
+      "",
+      "Botdan şu guruhda qanday foydalaniş mumkin:",
+      "• <b>/menu</b> — şu menyuni qayta oçiş",
+      "• <b>/oyin</b> — öyinlar markazi",
+      "• <b>/viktorina</b> — jonli Kino Viktorinasi",
+      "• <b>/xo</b> — 2 kişilik X va O öyini",
+      "• <b>/qollanma</b> — majburiy obuna, reklama va 18+ qoidalari",
+      "• <b>/zayafka</b> — Zayafka (qo‘şiliş so‘rovlari) qöllanmasi",
+      "",
+      "<i>Kinolar va şaxsiy kabinet uçun pastdagi «🎬 Kinolar botiga ötiş» tugmasini bosing.</i>",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "🧠 Viktorina", callback_data: "gq:new" },
+          { text: "❌⭕️ X va O", callback_data: "gx:new" },
+        ],
+        [
+          { text: "🎲 Omad zari", callback_data: "gg:dice" },
+          { text: "♟ Şaxmat / Şaşka", url: `https://t.me/${botHandle}?start=arena` },
+        ],
+        [
+          { text: "📖 Guruh qöllanmasi", callback_data: "grp:guide" },
+          { text: "📨 Zayafka qöllanmasi", callback_data: "grp:jr_guide" },
+        ],
+        [{ text: "🎬 Kinolar botiga ötiş", url: `https://t.me/${botHandle}` }],
+      ],
+    },
+  }).catch(() => undefined);
+}
+
 async function sendFounderTrashOrRestoreMenu(
   token: string,
   chatId: number,
@@ -20113,6 +20297,9 @@ async function sendFounderTrashOrRestoreMenu(
   const allMoviesCount = getMovies(false).length;
   const histCount = Number(
     (getDb().prepare("SELECT COUNT(*) AS c FROM history").get() as { c?: number } | undefined)?.c || 0
+  );
+  const usersCount = Number(
+    (getDb().prepare("SELECT COUNT(*) AS c FROM users").get() as { c?: number } | undefined)?.c || 0
   );
 
   if (mode === "restore") {
@@ -20153,9 +20340,10 @@ async function sendFounderTrashOrRestoreMenu(
   }
 
   const lines = [
-    "🧹 <b>Botni bir karraga tozalaş va 3 kunlik savat (Founder)</b>",
+    "🧹 <b>Botni 0 ga tozalaş va 3 kunlik savat (Founder)</b>",
     "",
     `• Aktiv kinolar: <b>${allMoviesCount} ta</b>`,
+    `• Aktiv obunaçilar: <b>${usersCount} ta</b>`,
     `• Aktiv köriş tarixi: <b>${histCount} ta</b>`,
   ];
   const kb: Array<Array<Record<string, string>>> = [];
@@ -20163,18 +20351,19 @@ async function sendFounderTrashOrRestoreMenu(
     lines.push(
       "",
       `⏳ <b>Faol 3 kunlik savat mavjud!</b>`,
-      `• Kinolar: <b>${active.moviesCount} ta</b> · Qismlar: <b>${active.episodesCount}</b> · Tarix: <b>${active.historyCount}</b>`,
+      `• Savatda: <b>${active.moviesCount} kino</b> · <b>${active.episodesCount} qism</b> · <b>${active.historyCount} tarix</b>`,
       `• Avto-öçişga qoldi: <b>${formatRemainingTrashTimeUz(active.purgeAt)}</b>`,
       "<i>Öçişdan 10 daqiqa oldin töliq JSON fayl va hisobot Founderga yuboriladi.</i>"
     );
-    kb.push([{ text: "♻️ Tozalangan tarix va kinolarni qaytariş", callback_data: `fnd:restore_do:${active.id}`, style: "primary" }]);
+    kb.push([{ text: "♻️ Eski holatga qaytariş", callback_data: `fnd:restore_do:${active.id}`, style: "primary" }]);
+    kb.push([{ text: "🧹 Yana 0 ga tozalaş (yangi ma’lumotlar)", callback_data: "fnd:trash_confirm", style: "danger" }]);
     kb.push([{ text: "📄 Hozir zaxira faylini oliş", callback_data: `fnd:trash_export:${active.id}` }]);
   } else {
     lines.push(
       "",
-      "Bir tugma bilan botning barcha tarixini tozalab, kinolarni <b>3 kunlik savatga</b> olishingiz mumkin. 3 kun içida qaytarmasangiz — avto-öçişdan 10 daqiqa oldin zaxira fayl sizga yuboriladi va aktiv katalog tozalanadi."
+      "Bir tugma bilan botdagi <b>barcha kinolar, qismlar, tarix, obunaçilar va keşni 0 ga</b> tuşirib, 3 kunlik savat + doimiy Founder arxivida saqlashingiz mumkin."
     );
-    kb.push([{ text: "🧹 Botni bir karraga tozalaş (3 kunlik savat)", callback_data: "fnd:trash_confirm", style: "danger" }]);
+    kb.push([{ text: "🧹 Botni 0 ga tozalaş", callback_data: "fnd:trash_confirm", style: "danger" }]);
   }
   kb.push([
     { text: "💾 Hozir zaxira saqlaş", callback_data: "fnd:trash_snapshot_now" },

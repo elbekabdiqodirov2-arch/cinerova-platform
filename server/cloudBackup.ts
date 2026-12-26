@@ -448,6 +448,7 @@ export async function restoreDatabaseFromCloudIfConfigured(): Promise<{
 
 export async function syncSnapshotToCloud(options?: {
   force?: boolean;
+  allowEmptyOverwrite?: boolean;
 }): Promise<{
   synced: boolean;
   skipped?: boolean;
@@ -482,9 +483,9 @@ export async function syncSnapshotToCloud(options?: {
       return { synced: false, skipped: true, sizeBytes: snap.sizeBytes };
     }
 
-    // Anti-wipe guard: never overwrite a populated cloud DB with an empty local DB
+    // Anti-wipe guard: never overwrite a populated cloud DB with an empty local DB unless Founder explicitly requested a zero reset
     const stats = readBackupStatsFromDb();
-    if (!options?.force && stats.users === 0 && stats.movies === 0) {
+    if (!options?.allowEmptyOverwrite && !options?.force && stats.users === 0 && stats.movies === 0) {
       if (cloudHadNonEmptyData) {
         return {
           synced: false,
@@ -510,6 +511,9 @@ export async function syncSnapshotToCloud(options?: {
           };
         }
       }
+    }
+    if (options?.allowEmptyOverwrite && stats.users === 0 && stats.movies === 0) {
+      cloudHadNonEmptyData = false;
     }
 
     await pool.query(

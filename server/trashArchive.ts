@@ -36,6 +36,8 @@ export interface TrashArchiveSnapshot {
   movies: Array<Record<string, unknown>>;
   episodes: Array<Record<string, unknown>>;
   history: Array<Record<string, unknown>>;
+  users?: Array<Record<string, unknown>>;
+  favorites?: Array<Record<string, unknown>>;
 }
 
 function ensureTrashTables(): void {
@@ -92,7 +94,7 @@ function mapBatchRow(r: Record<string, unknown>): TrashBatchSummary {
 }
 
 function insertRowsGeneric(
-  table: "movies" | "episodes" | "history",
+  table: "movies" | "episodes" | "history" | "users" | "favorites",
   rows: Array<Record<string, unknown>>
 ): number {
   if (!rows || rows.length === 0) return 0;
@@ -143,6 +145,7 @@ export function buildCompactUzbekReportText(
     `🎬 Kinolar/seriallar: ${snap.movies.length} ta`,
     `📺 Qismlar/epizodlar: ${snap.episodes.length} ta`,
     `📜 Köriş tarixi yozuvlari: ${snap.history.length} ta`,
+    Array.isArray(snap.users) ? `👥 Obunaçilar (foydalanuvçilar): ${snap.users.length} ta` : "",
     catLines ? `\nBölimlar böyiça:\n${catLines}` : "",
     sampleTitles ? `\nNamuna röyxat (dastlabki 15 ta):\n${sampleTitles}` : "",
   ]
@@ -334,6 +337,33 @@ export function saveFounderRecoveryArchive(
   };
 }
 
+function safeSelectAll(table: string): Array<Record<string, unknown>> {
+  try {
+    return getDb().prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>;
+  } catch {
+    return [];
+  }
+}
+
+function safeClearTable(table: string): void {
+  try {
+    getDb().prepare(`DELETE FROM ${table}`).run();
+  } catch {
+    // Table may not exist on older schemas
+  }
+}
+
+export function clearActiveCatalogAndSubscribersTables(): void {
+  safeClearTable("history");
+  safeClearTable("favorites");
+  safeClearTable("watch_bookmarks");
+  safeClearTable("movie_monthly_views");
+  safeClearTable("episodes");
+  safeClearTable("movies");
+  safeClearTable("users");
+  safeClearTable("bot_users");
+}
+
 export function moveGlobalMoviesAndHistoryToTrash(
   founderId: number,
   retentionMs = THREE_DAYS_MS
@@ -341,9 +371,11 @@ export function moveGlobalMoviesAndHistoryToTrash(
   ensureTrashTables();
   const db = getDb();
   const now = Date.now();
-  const movies = db.prepare("SELECT * FROM movies").all() as Array<Record<string, unknown>>;
-  const episodes = db.prepare("SELECT * FROM episodes").all() as Array<Record<string, unknown>>;
-  const history = db.prepare("SELECT * FROM history").all() as Array<Record<string, unknown>>;
+  const movies = safeSelectAll("movies");
+  const episodes = safeSelectAll("episodes");
+  const history = safeSelectAll("history");
+  const users = safeSelectAll("users");
+  const favorites = safeSelectAll("favorites");
   const snap: TrashArchiveSnapshot = {
     version: 1,
     scope: "global_catalog",
@@ -351,6 +383,8 @@ export function moveGlobalMoviesAndHistoryToTrash(
     movies,
     episodes,
     history,
+    users,
+    favorites,
   };
   const batchId = `gtr_${now}_${crypto.randomBytes(2).toString("hex")}`;
   let archive!: RecoveryArchiveSummary;
@@ -374,8 +408,9 @@ export function moveGlobalMoviesAndHistoryToTrash(
       "trashed",
       snap
     );
-    // Clear watch history immediately in one shot; movies are purged if not restored within 3 days!
-    db.prepare("DELETE FROM history").run();
+    // IMMEDIATELY zero out active movies, episodes, history, favorites, bookmarks, monthly views & subscribers (users)!
+    // Full snapshot stays in 3-day trash bin + permanent Founder archive!
+    clearActiveCatalogAndSubscribersTables();
   });
   return { batch: getTrashBatchSummary(batchId)!, archive };
 }
@@ -385,6 +420,7 @@ export function restoreFromGlobalTrashOrArchive(targetId: string): {
   moviesRestored: number;
   episodesRestored: number;
   historyRestored: number;
+  usersRestored?: number;
   sourceKind?: "batch" | "archive";
 } {
   ensureTrashTables();
@@ -405,10 +441,13 @@ export function restoreFromGlobalTrashOrArchive(targetId: string): {
   let moviesRestored = 0;
   let episodesRestored = 0;
   let historyRestored = 0;
+  let usersRestored = 0;
   withTransaction(db, () => {
+    usersRestored = insertRowsGeneric("users", snap.users || []);
     moviesRestored = insertRowsGeneric("movies", snap.movies || []);
     episodesRestored = insertRowsGeneric("episodes", snap.episodes || []);
     historyRestored = insertRowsGeneric("history", snap.history || []);
+    insertRowsGeneric("favorites", snap.favorites || []);
     if (batchRow) {
       db.prepare("UPDATE history_trash_batches SET status = 'restored', restored_at = ? WHERE id = ?").run(
         Date.now(),
@@ -421,6 +460,7 @@ export function restoreFromGlobalTrashOrArchive(targetId: string): {
     moviesRestored,
     episodesRestored,
     historyRestored,
+    usersRestored,
     sourceKind: batchRow ? "batch" : "archive",
   };
 }
@@ -431,6 +471,7 @@ export function restoreFromUploadedArchiveJson(rawJson: string): {
   moviesRestored: number;
   episodesRestored: number;
   historyRestored: number;
+  usersRestored?: number;
 } {
   ensureTrashTables();
   try {
@@ -438,7 +479,10 @@ export function restoreFromUploadedArchiveJson(rawJson: string): {
     if (
       !parsed ||
       typeof parsed !== "object" ||
-      (!Array.isArray(parsed.movies) && !Array.isArray(parsed.episodes) && !Array.isArray(parsed.history))
+      (!Array.isArray(parsed.movies) &&
+        !Array.isArray(parsed.episodes) &&
+        !Array.isArray(parsed.history) &&
+        !Array.isArray(parsed.users))
     ) {
       return {
         ok: false,
@@ -455,22 +499,27 @@ export function restoreFromUploadedArchiveJson(rawJson: string): {
       movies: Array.isArray(parsed.movies) ? parsed.movies : [],
       episodes: Array.isArray(parsed.episodes) ? parsed.episodes : [],
       history: Array.isArray(parsed.history) ? parsed.history : [],
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
     };
     const db = getDb();
     let moviesRestored = 0;
     let episodesRestored = 0;
     let historyRestored = 0;
+    let usersRestored = 0;
     withTransaction(db, () => {
+      usersRestored = insertRowsGeneric("users", snap.users || []);
       moviesRestored = insertRowsGeneric("movies", snap.movies);
       episodesRestored = insertRowsGeneric("episodes", snap.episodes);
       historyRestored = insertRowsGeneric("history", snap.history);
+      insertRowsGeneric("favorites", snap.favorites || []);
     });
     saveFounderRecoveryArchive(
       `Qölda yuklangan zaxira (${new Date().toISOString().slice(0, 10)})`,
       "manual",
       snap
     );
-    return { ok: true, moviesRestored, episodesRestored, historyRestored };
+    return { ok: true, moviesRestored, episodesRestored, historyRestored, usersRestored };
   } catch (err) {
     return {
       ok: false,
@@ -596,13 +645,9 @@ export async function processDueTrashBatches(deps: {
         snap
       );
       withTransaction(db, () => {
-        db.prepare("DELETE FROM history").run();
-        db.prepare("DELETE FROM episodes").run();
-        db.prepare("DELETE FROM movies").run();
-        db.prepare("UPDATE history_trash_batches SET status = 'purged', purged_at = ? WHERE id = ?").run(
-          now,
-          batch.id
-        );
+        db.prepare(
+          "UPDATE history_trash_batches SET status = 'purged', purged_at = ?, snapshot_json = '{}' WHERE id = ?"
+        ).run(now, batch.id);
       });
       for (const fid of founderIds) {
         try {

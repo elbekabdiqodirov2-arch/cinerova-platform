@@ -5625,5 +5625,49 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("founder_restore"), "Secret Founder restore command must exist");
     assert.ok(tgSrc.includes("imageBase64"), "Poster vision analysis must run during genre/category enrichment");
   });
+
+  it("64. Guruh menyusi (/menu va tugmalar), Tarixni tozalaş tugmasi olib taşlangani, kinolar+obunaçilarni 0 ga tuşiriş va cloud allowEmptyOverwrite", async () => {
+    const dbMod = await import("../server/database.ts");
+    const trashMod = await import("../server/trashArchive.ts");
+
+    // 1. Immediate 0-reset of movies & subscribers (users) + clean restore from archive
+    const rawDb = dbMod.getDb();
+    rawDb.prepare("INSERT OR IGNORE INTO users (id, first_name, joined_at) VALUES (?, ?, ?)").run(
+      555000111,
+      "SinovObuna",
+      Date.now()
+    );
+    const moviesBefore = dbMod.getMovies(false).length;
+    const usersBefore = Number((rawDb.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c);
+    assert.ok(usersBefore >= 1);
+
+    const { batch, archive } = trashMod.moveGlobalMoviesAndHistoryToTrash(8744954482, 3 * 24 * 3600_000);
+    assert.equal(dbMod.getMovies(false).length, 0, "Movies must immediately drop to 0");
+    assert.equal(Number((rawDb.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c), 0, "Subscribers must immediately drop to 0");
+    assert.equal(Number((rawDb.prepare("SELECT COUNT(*) AS c FROM history").get() as { c: number }).c), 0, "History must immediately drop to 0");
+
+    const restored = trashMod.restoreFromGlobalTrashOrArchive(batch.id);
+    assert.equal(restored.ok, true);
+    assert.equal(dbMod.getMovies(false).length, moviesBefore);
+    assert.equal(Number((rawDb.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c), usersBefore);
+    assert.ok(archive.id.startsWith("far_"));
+
+    // 2. Wiring checks
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.equal(tgSrc.includes('{ text: "🗑 Tarixni tozalaş", callback_data: "clear_history" }'), false, "clear_history button must be removed from watch history");
+    assert.ok(tgSrc.includes("GROUP_BOT_COMMANDS"), "Clean group commands menu must be configured");
+    assert.ok(tgSrc.includes("sendGroupMainMenuCard"), "Group /menu card must exist");
+    assert.ok(tgSrc.includes('data === "grp:guide"') && tgSrc.includes('data === "grp:jr_guide"'), "Group guide callbacks must exist");
+    assert.ok(tgSrc.includes("clearAllRuntimeCaches"), "Runtime cache clearer must exist");
+    assert.ok(tgSrc.includes("migration_fresh_zero_reset_v1"), "One-time fresh zero reset must exist");
+
+    // Ensure GROUP_BOT_COMMANDS does NOT leak private/Founder commands
+    const grpCmdBlock = tgSrc.slice(tgSrc.indexOf("const GROUP_BOT_COMMANDS"), tgSrc.indexOf("function clearAllRuntimeCaches"));
+    assert.equal(/founder|backup|restore|maxfiy/i.test(grpCmdBlock), false);
+
+    const backupSrc = fs.readFileSync(path.join(process.cwd(), "server/cloudBackup.ts"), "utf8");
+    assert.ok(backupSrc.includes("allowEmptyOverwrite"), "cloudBackup must support explicit Founder zero-reset sync");
+    assert.ok(backupSrc.includes("Anti-wipe guard"), "cloudBackup must keep anti-wipe guard for accidental empty DBs");
+  });
 });
 
