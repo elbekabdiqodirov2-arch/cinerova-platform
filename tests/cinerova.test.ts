@@ -5620,7 +5620,8 @@ describe("CINEROVA Platform Testlari", () => {
     // 5. Static wiring checks
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
     assert.ok(tgSrc.includes("if (!gate)"), "Any group must auto-register group gate instead of bypassing");
-    assert.ok(tgSrc.includes('callback_data: `watched:'), "Delivered video must include ✅ Kördim button");
+    assert.ok(tgSrc.includes("startAutoWatchSession"), "Delivered video must start automatic watch dwell tracking (no manual Kördim button)");
+    assert.equal(tgSrc.includes('text: "✅ Kördim"'), false, "Manual ✅ Kördim button must be removed from movie cards");
     assert.ok(tgSrc.includes("fnd:trash_hub") && tgSrc.includes("fnd:restore_list"), "Founder-only trash/restore buttons must exist");
     assert.ok(tgSrc.includes("founder_restore"), "Secret Founder restore command must exist");
     assert.ok(tgSrc.includes("imageBase64"), "Poster vision analysis must run during genre/category enrichment");
@@ -5668,6 +5669,64 @@ describe("CINEROVA Platform Testlari", () => {
     const backupSrc = fs.readFileSync(path.join(process.cwd(), "server/cloudBackup.ts"), "utf8");
     assert.ok(backupSrc.includes("allowEmptyOverwrite"), "cloudBackup must support explicit Founder zero-reset sync");
     assert.ok(backupSrc.includes("Anti-wipe guard"), "cloudBackup must keep anti-wipe guard for accidental empty DBs");
+  });
+
+  it("65. Kördim tugmasisiz avtomatik köriş hisobi (bounce/dwell/keyingi qism) va 30 ta guruh öyini katalogi (qoidalar, filtrlar, jonli öyinlar)", async () => {
+    const dbMod = await import("../server/database.ts");
+    const engMod = await import("../server/engagement.ts");
+    const gamesMod = await import("../server/groupGames.ts");
+
+    const rawDb = dbMod.getDb();
+    rawDb.prepare("DELETE FROM watch_sessions WHERE user_id = ?").run(777888999);
+    rawDb.prepare("DELETE FROM history WHERE user_id = ?").run(777888999);
+
+    const t0 = Date.now() - 60 * 60_000;
+    // 1. Quick bounce (<3 min switch to another movie) MUST NOT count!
+    dbMod.startAutoWatchSession(777888999, "B1", "Tez ötilgan", "kino", undefined, 90, t0);
+    dbMod.startAutoWatchSession(777888999, "B2", "Haqiqiy körilgan", "multfilm", undefined, 100, t0 + 90_000);
+    const bounceCheck = dbMod.processAutoWatchConfirmations(t0 + 40 * 60_000);
+    assert.ok(bounceCheck.confirmed >= 1);
+    const ppAfter = engMod.getKinoPassport(777888999, t0 + 41 * 60_000);
+    assert.equal(ppAfter.totalWatched, 1, "Only real dwelled movie should auto-count; quick bounce must be ignored");
+
+    // 2. Next episode after >=8 min auto-confirms movie!
+    const t2 = t0 + 45 * 60_000;
+    dbMod.startAutoWatchSession(777888999, "SER1", "Serial", "serial", "EP1", 40, t2);
+    const epSwitch = dbMod.startAutoWatchSession(777888999, "SER1", "Serial", "serial", "EP2", 40, t2 + 9 * 60_000);
+    assert.equal(epSwitch.autoConfirmedPrev, 1);
+    assert.equal(engMod.getKinoPassport(777888999, t2 + 10 * 60_000).totalWatched, 2);
+
+    // 3. 30-game catalog completeness + filters + detail rules
+    assert.equal(gamesMod.GROUP_GAME_CATALOG.length, 30, "Exactly 30 distinct group games must exist");
+    const uniqueIds = new Set(gamesMod.GROUP_GAME_CATALOG.map((g) => g.id));
+    assert.equal(uniqueIds.size, 30, "All 30 game IDs must be unique");
+    for (const g of gamesMod.GROUP_GAME_CATALOG) {
+      assert.ok(g.rules.length >= 2, `Game ${g.id} must have rules`);
+      assert.ok(g.playersLabel.length > 0 && g.conditions.length > 0, `Game ${g.id} must have player count & conditions`);
+    }
+    assert.ok(gamesMod.listGroupGamesByFilter("solo").length >= 4);
+    assert.ok(gamesMod.listGroupGamesByFilter("bot").length >= 5);
+    assert.ok(gamesMod.listGroupGamesByFilter("duo_trio").length >= 4);
+    assert.ok(gamesMod.listGroupGamesByFilter("quad").length >= 5);
+    assert.ok(gamesMod.listGroupGamesByFilter("coop").length >= 4);
+
+    const menuPage1 = gamesMod.renderGameCatalogMenu("all", 0, (s) => s, "CINEROVA_Bot");
+    assert.ok(menuPage1.text.includes("30 ta öyin") && menuPage1.inline_keyboard.length >= 5);
+    const detailCard = gamesMod.renderGameDetailCard("mafia_mini");
+    assert.ok(detailCard && detailCard.text.includes("4 kişi") && detailCard.text.includes("Qonun-qoidalar"));
+
+    // 4. Every non-xo_duel game starts cleanly & bot game handles a move
+    const esc = (s: string) => s;
+    for (const g of gamesMod.GROUP_GAME_CATALOG) {
+      if (g.id === "xo_duel") continue;
+      const started = gamesMod.startCatalogGameSession(g.id, -100123, { id: 1, name: "Ali" }, esc);
+      assert.ok(started && started.text.length > 10 && started.inline_keyboard.length >= 1, `Game ${g.id} must start cleanly`);
+    }
+    const xoBotCard = gamesMod.startCatalogGameSession("xo_bot", -100123, { id: 1, name: "Ali" }, esc)!;
+    const cbData = xoBotCard.inline_keyboard[0][0].callback_data;
+    const [, sid, cell] = cbData.split(":");
+    const moveRes = gamesMod.handleCatalogGameAction(sid, cell, { id: 1, name: "Ali" }, esc);
+    assert.ok(moveRes.card && moveRes.card.text.includes("X va O"));
   });
 });
 

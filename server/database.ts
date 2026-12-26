@@ -696,6 +696,19 @@ function initSchema(db: DatabaseSync): void {
       confirmed_at INTEGER
     );
 
+    CREATE TABLE IF NOT EXISTS watch_sessions (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      movie_code TEXT NOT NULL,
+      movie_title TEXT NOT NULL,
+      category_id TEXT NOT NULL DEFAULT 'kino',
+      episode_code TEXT,
+      started_at INTEGER NOT NULL,
+      expected_dwell_ms INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      confirmed_at INTEGER
+    );
+
     CREATE TABLE IF NOT EXISTS premium_plans (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -1759,6 +1772,26 @@ function runMigrations(db: DatabaseSync): void {
     } catch {
       // Safe fallback
     }
+  }
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS watch_sessions (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        movie_code TEXT NOT NULL,
+        movie_title TEXT NOT NULL,
+        category_id TEXT NOT NULL DEFAULT 'kino',
+        episode_code TEXT,
+        started_at INTEGER NOT NULL,
+        expected_dwell_ms INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        confirmed_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_watch_sessions_status ON watch_sessions(status, started_at);
+      CREATE INDEX IF NOT EXISTS idx_watch_sessions_user ON watch_sessions(user_id, status);
+    `);
+  } catch {
+    // Safe fallback
   }
 
   // Migration: re-classify animated movies (e.g. Hayvonlar şahri/Zootopia) into 'multfilm', clean 'Premyera' genres & dedupe repeated episode prefixes
@@ -4001,6 +4034,163 @@ export function confirmWatchHistory(
   }
   recordWatchHistory(userId, movieCode, movieTitle, categoryId, episodeCode, true);
   return { alreadyConfirmed: false };
+}
+
+export const AUTO_WATCH_BOUNCE_MS = 3 * 60_000; // <3 min switch to another movie = just browsing
+export const AUTO_WATCH_NEXT_EP_MS = 8 * 60_000; // >=8 min then next episode = real watch
+
+export function computeAutoWatchDwellMs(durationMinutes?: number | null): number {
+  const mins = Number(durationMinutes || 0);
+  if (!Number.isFinite(mins) || mins <= 0) {
+    return 15 * 60_000; // default 15 minutes when duration unknown
+  }
+  const targetMins = Math.min(40, Math.max(10, Math.round(mins * 0.25)));
+  return targetMins * 60_000;
+}
+
+export function startAutoWatchSession(
+  userId: number,
+  movieCode: string,
+  movieTitle: string,
+  categoryId = "kino",
+  episodeCode?: string,
+  durationMinutes?: number | null,
+  nowMs = Date.now()
+): { sessionId: string; expectedDwellMs: number; autoConfirmedPrev: number; bouncedPrev: number } {
+  const db = getDb();
+  let autoConfirmedPrev = 0;
+  let bouncedPrev = 0;
+
+  try {
+    const pendingRows = db
+      .prepare(
+        "SELECT id, movie_code, movie_title, category_id, episode_code, started_at, expected_dwell_ms FROM watch_sessions WHERE user_id = ? AND status = 'pending'"
+      )
+      .all(userId) as Array<{
+      id: string;
+      movie_code: string;
+      movie_title: string;
+      category_id: string;
+      episode_code: string | null;
+      started_at: number;
+      expected_dwell_ms: number;
+    }>;
+
+    for (const row of pendingRows) {
+      const elapsed = Math.max(0, nowMs - Number(row.started_at || 0));
+      const sameMovie = row.movie_code === movieCode;
+      const nextEp = sameMovie && (row.episode_code || "") !== (episodeCode || "");
+      if (elapsed >= Number(row.expected_dwell_ms || 900_000) || (nextEp && elapsed >= AUTO_WATCH_NEXT_EP_MS)) {
+        db.prepare("UPDATE watch_sessions SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(
+          nowMs,
+          row.id
+        );
+        confirmWatchHistory(
+          userId,
+          row.movie_code,
+          row.movie_title,
+          row.category_id || "kino",
+          row.episode_code || undefined
+        );
+        autoConfirmedPrev++;
+      } else if (!sameMovie && elapsed < AUTO_WATCH_BOUNCE_MS) {
+        db.prepare("UPDATE watch_sessions SET status = 'bounced' WHERE id = ?").run(row.id);
+        bouncedPrev++;
+      } else if (sameMovie && !nextEp) {
+        // Re-opened exact same video — refresh timer cleanly
+        db.prepare("UPDATE watch_sessions SET status = 'bounced' WHERE id = ?").run(row.id);
+      }
+    }
+  } catch {
+    // Safe fallback if table isn't ready
+  }
+
+  const expectedDwellMs = computeAutoWatchDwellMs(durationMinutes);
+  const sessionId = `ws-${nowMs}-${Math.floor(Math.random() * 100000)}`;
+  try {
+    const alreadyConfirmed = db
+      .prepare(
+        "SELECT confirmed_watch FROM history WHERE user_id = ? AND movie_code = ? ORDER BY watched_at DESC LIMIT 1"
+      )
+      .get(userId, movieCode) as { confirmed_watch?: number } | undefined;
+    if (Number(alreadyConfirmed?.confirmed_watch || 0) !== 1) {
+      db.prepare(
+        `INSERT INTO watch_sessions
+          (id, user_id, movie_code, movie_title, category_id, episode_code, started_at, expected_dwell_ms, status, confirmed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL)`
+      ).run(sessionId, userId, movieCode, movieTitle, categoryId, episodeCode ?? null, nowMs, expectedDwellMs);
+    }
+  } catch {
+    // Safe fallback
+  }
+  return { sessionId, expectedDwellMs, autoConfirmedPrev, bouncedPrev };
+}
+
+export function processAutoWatchConfirmations(nowMs = Date.now()): {
+  confirmed: number;
+  sessionsCleaned: number;
+} {
+  const db = getDb();
+  let confirmed = 0;
+  let sessionsCleaned = 0;
+  try {
+    const dueRows = db
+      .prepare(
+        `SELECT id, user_id, movie_code, movie_title, category_id, episode_code
+         FROM watch_sessions
+         WHERE status = 'pending' AND (? - started_at) >= expected_dwell_ms`
+      )
+      .all(nowMs) as Array<{
+      id: string;
+      user_id: number;
+      movie_code: string;
+      movie_title: string;
+      category_id: string;
+      episode_code: string | null;
+    }>;
+
+    for (const row of dueRows) {
+      db.prepare("UPDATE watch_sessions SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(
+        nowMs,
+        row.id
+      );
+      const res = confirmWatchHistory(
+        Number(row.user_id),
+        row.movie_code,
+        row.movie_title,
+        row.category_id || "kino",
+        row.episode_code || undefined
+      );
+      if (!res.alreadyConfirmed) {
+        confirmed++;
+      }
+    }
+
+    // Prune old settled sessions (> 14 days) so DB stays tiny
+    const pruneRes = db
+      .prepare("DELETE FROM watch_sessions WHERE status IN ('confirmed', 'bounced') AND started_at < ?")
+      .run(nowMs - 14 * 86_400_000);
+    sessionsCleaned = Number(pruneRes.changes || 0);
+  } catch {
+    // Safe fallback
+  }
+  return { confirmed, sessionsCleaned };
+}
+
+export function getPendingWatchSessionCount(userId?: number): number {
+  const db = getDb();
+  try {
+    const row = userId
+      ? (db
+          .prepare("SELECT COUNT(*) AS cnt FROM watch_sessions WHERE user_id = ? AND status = 'pending'")
+          .get(userId) as { cnt?: number } | undefined)
+      : (db
+          .prepare("SELECT COUNT(*) AS cnt FROM watch_sessions WHERE status = 'pending'")
+          .get() as { cnt?: number } | undefined);
+    return Number(row?.cnt || 0);
+  } catch {
+    return 0;
+  }
 }
 
 export function dedupeWatchHistoryRows(): number {

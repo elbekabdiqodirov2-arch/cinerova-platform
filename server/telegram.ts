@@ -146,7 +146,9 @@ import {
   dedupeRepeatedTitlePrefix,
   inferAccurateMovieGenre,
   isCartoonOrMultfilmText,
+  processAutoWatchConfirmations,
   recordWatchHistory,
+  startAutoWatchSession,
   redactFounderMetadataForViewer,
   redeemReferralsForBotExtension,
   removeAuthorizedFounderId,
@@ -331,11 +333,16 @@ import {
 import {
   advanceGroupQuiz,
   answerGroupQuiz,
+  handleCatalogGameAction,
   playGroupXoMove,
+  renderGameCatalogMenu,
+  renderGameDetailCard,
   renderGroupQuizMessage,
   renderGroupXoMessage,
+  startCatalogGameSession,
   startGroupQuizSession,
   startGroupXoGame,
+  type GroupGameFilter,
 } from "./groupGames.ts";
 import { DEFAULT_UZBEK_BANK_METHODS } from "../src/data/kinoSeed.ts";
 import type {
@@ -3040,10 +3047,6 @@ async function playMovieOrEpisodeVideo(
   }
   inlineRows.push([
     {
-      text: "✅ Kördim",
-      callback_data: `watched:${movie.code}${epHit?.episode.code ? `:${epHit.episode.code}` : ""}`,
-    },
-    {
       text: userRec.favoriteCodes.includes(movie.code)
         ? "💔 Sevimlilardan olish"
         : "❤️ Sevimlilarga saqlash",
@@ -3073,8 +3076,17 @@ async function playMovieOrEpisodeVideo(
         parse_mode: "HTML",
         reply_markup: replyMarkup,
       });
-      // Record watch history ONLY after video delivery actually succeeds (never counted as confirmed Kino-Pasport watch until user taps "✅ Kördim")!
+      // Record watch history & start automatic real-watch session (NO manual "Kördim" button needed!).
+      // Quick bounces (<3 min switch to another movie) are ignored; real dwell or next-episode watch auto-confirms into Kino-Pasport & rating.
       recordWatchHistory(userRec.id, movie.code, movie.title, movie.categoryId, epHit?.episode.code, false);
+      startAutoWatchSession(
+        userRec.id,
+        movie.code,
+        movie.title,
+        movie.categoryId,
+        epHit?.episode.code,
+        epHit?.episode.durationMin || movie.durationMin
+      );
       recordTrackedMessage(activeMovieVideoMsgIds, token, chatId, sentVid?.message_id);
       await sendAdIfEligible(token, chatId, userTier);
       return;
@@ -3093,6 +3105,14 @@ async function playMovieOrEpisodeVideo(
   });
   if (safeVideoUrl) {
     recordWatchHistory(userRec.id, movie.code, movie.title, movie.categoryId, epHit?.episode.code, false);
+    startAutoWatchSession(
+      userRec.id,
+      movie.code,
+      movie.title,
+      movie.categoryId,
+      epHit?.episode.code,
+      epHit?.episode.durationMin || movie.durationMin
+    );
   }
   recordTrackedMessage(activeMovieVideoMsgIds, token, chatId, sentMsg?.message_id);
   await sendAdIfEligible(token, chatId, userTier);
@@ -9333,29 +9353,12 @@ export async function handleTelegramUpdate(
           }).catch(() => undefined);
           return;
         }
+        const catalogCard = renderGameCatalogMenu("all", 0, escapeHtml, botHandle);
         await callTelegramWithToken(token, "sendMessage", {
           chat_id: chatId,
-          text: [
-            "🎮 <b>Guruh öyinlari markazi</b>",
-            "",
-            "• <b>🧠 Kino Viktorinasi</b> — şu guruhning özida birga topişmoq öynang",
-            "• <b>❌⭕️ X va O</b> — guruhda 2 kişilik jonli öyin",
-            "• <b>🎲 Omad zari</b> — tasodifiy kubik taşlaş",
-            "• <b>♟ Şaxmat / Şaşka</b> — bot arenasida onlayn bellashing",
-          ].join("\n"),
+          text: catalogCard.text,
           parse_mode: "HTML",
-          reply_markup: {
-            inline_keyboard: [
-              [
-                { text: "🧠 Viktorina", callback_data: "gq:new" },
-                { text: "❌⭕️ X va O", callback_data: "gx:new" },
-              ],
-              [
-                { text: "🎲 Zar taşlaş", callback_data: "gg:dice" },
-                { text: "♟ Şaxmat / Şaşka", url: `https://t.me/${botHandle}?start=arena` },
-              ],
-            ],
-          },
+          reply_markup: { inline_keyboard: catalogCard.inline_keyboard },
         }).catch(() => undefined);
         return;
       }
@@ -14689,6 +14692,130 @@ export async function handleTelegramUpdate(
       return;
     }
 
+    // In-group 30-game catalog & live multi-player / solo / bot engines
+    if (data.startsWith("gc:f:")) {
+      const parts = data.split(":");
+      const filter = (parts[2] || "all") as GroupGameFilter;
+      const page = Number(parts[3] || 0);
+      const botHandle = getPrimaryBotUsernameClean();
+      const card = renderGameCatalogMenu(filter, page, escapeHtml, botHandle);
+      if (cq.message?.message_id) {
+        const edited = await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: card.inline_keyboard },
+        }).catch(() => null);
+        if (edited) return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: card.text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: card.inline_keyboard },
+      }).catch(() => undefined);
+      return;
+    }
+    if (data.startsWith("gc:i:")) {
+      const gameId = data.slice("gc:i:".length);
+      const card = renderGameDetailCard(gameId);
+      if (!card) return;
+      if (cq.message?.message_id) {
+        const edited = await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: card.inline_keyboard },
+        }).catch(() => null);
+        if (edited) return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: card.text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: card.inline_keyboard },
+      }).catch(() => undefined);
+      return;
+    }
+    if (data.startsWith("gc:s:")) {
+      const gameId = data.slice("gc:s:".length);
+      if (gameId === "xo_duel") {
+        const game = startGroupXoGame(chatId, { id: userId, name: cq.from.first_name || "Öyinçi" });
+        const rendered = renderGroupXoMessage(game, escapeHtml);
+        if (cq.message?.message_id) {
+          const edited = await callTelegramWithToken(token, "editMessageText", {
+            chat_id: chatId,
+            message_id: cq.message.message_id,
+            text: rendered.text,
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: rendered.inline_keyboard },
+          }).catch(() => null);
+          if (edited) return;
+        }
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: rendered.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: rendered.inline_keyboard },
+        }).catch(() => undefined);
+        return;
+      }
+      const card = startCatalogGameSession(
+        gameId,
+        chatId,
+        { id: userId, name: cq.from.first_name || "Öyinçi" },
+        escapeHtml
+      );
+      if (!card) return;
+      if (cq.message?.message_id) {
+        const edited = await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: card.inline_keyboard },
+        }).catch(() => null);
+        if (edited) return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: card.text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: card.inline_keyboard },
+      }).catch(() => undefined);
+      return;
+    }
+    if (data.startsWith("gx2:")) {
+      const parts = data.split(":");
+      const sId = parts[1] || "";
+      const arg = parts.slice(2).join(":");
+      const res = handleCatalogGameAction(
+        sId,
+        arg,
+        { id: userId, name: cq.from.first_name || "Öyinçi" },
+        escapeHtml
+      );
+      if (res.alert) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: res.alert,
+          show_alert: true,
+        }).catch(() => undefined);
+      }
+      if (res.card && cq.message?.message_id) {
+        await callTelegramWithToken(token, "editMessageText", {
+          chat_id: chatId,
+          message_id: cq.message.message_id,
+          text: res.card.text,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: res.card.inline_keyboard },
+        }).catch(() => undefined);
+      }
+      return;
+    }
+
     // In-group playable game callbacks (Quiz, X va O, Dice) — edit existing card cleanly to prevent spam stacking!
     if (data === "gg:dice") {
       await callTelegramWithToken(token, "sendDice", { chat_id: chatId, emoji: "🎲" }).catch(() => undefined);
@@ -15077,7 +15204,7 @@ export async function handleTelegramUpdate(
           lines.push(`${medal} ${item.levelBadge} ${escapeHtml(item.displayName)} — <b>${item.watchedCount} ta</b>`);
         });
       } else {
-        lines.push("", "<i>Faqat videoni körgandan söng <b>«✅ Kördim»</b> tugmasini bosgan haqiqiy tomoşaçilar şu röyxatga qöşiladi.</i>");
+        lines.push("", "<i>Bot haqiqiy körişlarni avtomatik hisoblaydi (tez ötib ketilganlar kirmaydi).</i>");
       }
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
@@ -15856,24 +15983,10 @@ export async function handleTelegramUpdate(
     }
 
     if (data.startsWith("watched:")) {
-      const [, mvCode, epCode] = data.split(":");
-      const epResolved = epCode ? getEpisodeByCode(epCode) : null;
-      const movie = epResolved?.movie || getMovieByCode(mvCode || "", false);
-      if (!movie) {
-        await callTelegramWithToken(token, "answerCallbackQuery", {
-          callback_query_id: cq.id,
-          text: "Film topilmadi.",
-          show_alert: true,
-        }).catch(() => undefined);
-        return;
-      }
-      const res = confirmWatchHistory(userId, movie.code, movie.title, movie.categoryId, epCode || undefined);
       const pp = getKinoPassport(userId);
       await callTelegramWithToken(token, "answerCallbackQuery", {
         callback_query_id: cq.id,
-        text: res.alreadyConfirmed
-          ? `✅ Allaqachon tasdiqlangan! Kino-Pasport: ${pp.totalWatched} ta`
-          : `🎉 Tasdiqlandi! Kino-Pasport: ${pp.totalWatched} ta (${pp.levelTitleUz})`,
+        text: `ℹ️ «Kördim» tugmasi endi kerak emas — bot haqiqiy körişlarni avtomatik hisoblaydi! (Kino-Pasport: ${pp.totalWatched} ta)`,
         show_alert: true,
       }).catch(() => undefined);
       return;
@@ -20185,6 +20298,7 @@ export async function initTelegramBotOnBoot(): Promise<void> {
           }).catch(() => undefined);
         },
       }).catch(() => undefined);
+      processAutoWatchConfirmations();
     }, 60_000);
     trashArchiveInterval.unref?.();
   }
@@ -20228,7 +20342,7 @@ async function sendTrashArchiveDocumentToFounder(
 
 const GROUP_BOT_COMMANDS: Array<{ command: string; description: string }> = [
   { command: "menu", description: "Guruh menyusi va botdan foydalaniş" },
-  { command: "oyin", description: "Guruh öyinlari (Viktorina, X va O)" },
+  { command: "oyin", description: "30 ta guruh öyinlari katalogi" },
   { command: "viktorina", description: "Kino Viktorinasini boşlaş" },
   { command: "xo", description: "2 kişilik X va O öyini" },
   { command: "qollanma", description: "Guruhni sozlaş qöllanmasi" },
@@ -20268,6 +20382,7 @@ async function sendGroupMainMenuCard(
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [
+        [{ text: "🎮 30 ta öyin katalogi (Solo / Bot / 2–4 kişi)", callback_data: "gc:f:all:0", style: "primary" }],
         [
           { text: "🧠 Viktorina", callback_data: "gq:new" },
           { text: "❌⭕️ X va O", callback_data: "gx:new" },

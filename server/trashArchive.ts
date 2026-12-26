@@ -354,6 +354,7 @@ function safeClearTable(table: string): void {
 }
 
 export function clearActiveCatalogAndSubscribersTables(): void {
+  safeClearTable("watch_sessions");
   safeClearTable("history");
   safeClearTable("favorites");
   safeClearTable("watch_bookmarks");

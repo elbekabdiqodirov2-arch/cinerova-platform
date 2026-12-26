@@ -7,6 +7,7 @@ import {
   getMovies,
   getMovieRequests,
   KNOWN_FRANCHISE_CHECKLIST,
+  processAutoWatchConfirmations,
 } from "./database.ts";
 import type { MovieItem } from "../src/types/kino.ts";
 
@@ -566,6 +567,7 @@ export function getTashkentMonthStartMs(dateMs: number = Date.now()): {
 }
 
 export function getKinoPassport(userId: number, dateMs: number = Date.now()): KinoPassportInfo {
+  processAutoWatchConfirmations(dateMs);
   const db = getDb();
   const { monthKey, startMs } = getTashkentMonthStartMs(dateMs);
 
@@ -616,6 +618,7 @@ export function getMonthlyViewerLeaderboard(
   limit = 10,
   dateMs: number = Date.now()
 ): MonthlyViewerRankItem[] {
+  processAutoWatchConfirmations(dateMs);
   const db = getDb();
   const { startMs } = getTashkentMonthStartMs(dateMs);
   const safeLimit = Math.min(20, Math.max(1, Math.floor(limit)));

@@ -151,7 +151,7 @@ export function renderGroupQuizMessage(
     ],
     [
       { text: "➡️ Keyingi savol", callback_data: `gq:n:${session.id}` },
-      { text: "❌⭕️ X va O", callback_data: "gx:new" },
+      { text: "📚 30 ta öyin", callback_data: "gc:f:all:0" },
     ],
   ];
 
@@ -285,9 +285,23 @@ export function renderGroupXoMessage(
     [6, 7, 8].map((i) => ({ text: cellSymbol(game.board[i]), callback_data: `gx:m:${game.id}:${i}` })),
     [
       { text: "🔄 Yana öynaş", callback_data: "gx:new" },
-      { text: "🧠 Viktorina", callback_data: "gq:new" },
+      { text: "📚 30 ta öyin", callback_data: "gc:f:all:0" },
     ],
   ];
 
   return { text, inline_keyboard };
 }
+
+export {
+  GROUP_GAME_CATALOG,
+  getGroupGameMeta,
+  handleCatalogGameAction,
+  listGroupGamesByFilter,
+  renderGameCatalogMenu,
+  renderGameDetailCard,
+  startCatalogGameSession,
+  type GroupGameFilter,
+  type GroupGameMeta,
+  type GroupGameMode,
+  type RenderedGameCard,
+} from "./groupGamesCatalog.ts";
