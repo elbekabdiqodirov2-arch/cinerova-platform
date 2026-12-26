@@ -142,6 +142,10 @@ import {
   recordContestReferral,
   recordFounderDirective,
   recordPendingContestReferral,
+  confirmWatchHistory,
+  dedupeRepeatedTitlePrefix,
+  inferAccurateMovieGenre,
+  isCartoonOrMultfilmText,
   recordWatchHistory,
   redactFounderMetadataForViewer,
   redeemReferralsForBotExtension,
@@ -272,6 +276,23 @@ import {
   sendTelegramDatabaseBackup,
   syncSnapshotToCloud,
 } from "./cloudBackup.ts";
+import {
+  buildCompactUzbekReportText,
+  formatRemainingTrashTimeUz,
+  getActiveGlobalTrashBatch,
+  getLatestUserHistoryTrash,
+  getRecoveryArchiveSnapshot,
+  getTrashBatchSnapshot,
+  listFounderRecoveryArchives,
+  listGlobalTrashBatches,
+  moveGlobalMoviesAndHistoryToTrash,
+  moveUserWatchHistoryToTrash,
+  processDueTrashBatches,
+  restoreFromGlobalTrashOrArchive,
+  restoreFromUploadedArchiveJson,
+  restoreUserWatchHistoryFromTrash,
+  saveFounderRecoveryArchive,
+} from "./trashArchive.ts";
 import {
   addGroupForceTarget,
   buildGroupSetupGuideHtml,
@@ -908,24 +929,61 @@ async function enrichMovieGenreAndNotify(
     const currentClean = sanitizeMovieGenre(movie.genre);
     const needsLookup =
       !currentClean ||
-      /^(?:kino|film|serial|boshqa|boshqalar|boşqa|noma.?lum|video)$/i.test(currentClean);
+      /^(?:kino|film|serial|boshqa|boshqalar|boşqa|noma.?lum|video|premyera|premera)$/i.test(currentClean) ||
+      isCartoonOrMultfilmText(`${movie.title} ${movie.description || ""}`);
     if (needsLookup && !isNewEpisode) {
+      let imageBase64: string | undefined;
+      let imageMimeType: string | undefined;
+      const posterFileId = movie.posterFileId;
+      if (posterFileId && !posterFileId.startsWith("http")) {
+        try {
+          const info = await callTelegramWithToken<{ file_path?: string; file_size?: number }>(
+            token,
+            "getFile",
+            { file_id: posterFileId }
+          );
+          if (info?.file_path && (info.file_size || 0) <= 4 * 1024 * 1024) {
+            const resp = await fetch(`https://api.telegram.org/file/bot${token}/${info.file_path}`);
+            if (resp.ok) {
+              const buf = Buffer.from(await resp.arrayBuffer());
+              imageBase64 = buf.toString("base64");
+              imageMimeType = info.file_path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+            }
+          }
+        } catch {
+          // Non-blocking vision fetch
+        }
+      }
       const online = await lookupAccurateMovieMetadataOnInternet({
         title: movie.title,
         year: movie.year,
         categoryId: movie.categoryId,
+        description: movie.description,
+        imageBase64,
+        imageMimeType,
       });
-      if (online?.genre) {
+      if (online?.genre || online?.categoryId) {
         const db = getDb();
-        const nextGenre = sanitizeMovieGenre(online.genre) || online.genre;
+        const nextCat =
+          online.categoryId &&
+          (online.categoryId === "multfilm" ||
+            online.categoryId === "anime" ||
+            online.categoryId === "serial" ||
+            online.categoryId === "kino")
+            ? online.categoryId
+            : isCartoonOrMultfilmText(`${movie.title} ${movie.description || ""} ${online.genre || ""}`)
+              ? "multfilm"
+              : movie.categoryId;
+        const nextGenre = inferAccurateMovieGenre(movie.title, online.genre || movie.genre, nextCat);
         const nextYear = online.year || movie.year;
-        db.prepare("UPDATE movies SET genre = ?, year = ?, updated_at = ? WHERE id = ?").run(
+        db.prepare("UPDATE movies SET category_id = ?, genre = ?, year = ?, updated_at = ? WHERE id = ?").run(
+          nextCat,
           nextGenre,
           nextYear,
           Date.now(),
           movie.id
         );
-        activeMovie = { ...movie, genre: nextGenre, year: nextYear };
+        activeMovie = { ...movie, categoryId: nextCat, genre: nextGenre, year: nextYear };
         scheduleCloudSync();
       }
     }
@@ -2648,21 +2706,24 @@ function formatDescriptionWithBotHandle(
 }
 
 function getCleanMoviePartDisplayTitle(movie: MovieItem, episode: EpisodeItem): string {
-  const stripped = stripEpisodeNumberPrefix(episode.title || "");
+  const stripped = dedupeRepeatedTitlePrefix(stripEpisodeNumberPrefix(episode.title || ""), movie.title);
   if (stripped && !/^\d+$/.test(stripped)) {
     const normStripped = normalizeUzbekForMatch(stripped);
     const normBase = normalizeUzbekForMatch(movie.title);
     if (normStripped === normBase || normStripped.startsWith(`${normBase} `) || normStripped.startsWith(`${normBase}:`)) {
-      return stripped;
+      return dedupeRepeatedTitlePrefix(stripped, movie.title);
     }
   }
-  return resolveMovieFranchisePartMeta({
-    baseTitle: movie.title,
-    rawText: `${episode.caption || ""} ${episode.fileName || ""} ${stripped}`,
-    partNumber: episode.episodeNumber,
-    partSubtitle: stripped && !/^\d+$/.test(stripped) ? stripped : undefined,
-    year: movie.year,
-  }).cleanTitle;
+  return dedupeRepeatedTitlePrefix(
+    resolveMovieFranchisePartMeta({
+      baseTitle: movie.title,
+      rawText: `${episode.caption || ""} ${episode.fileName || ""} ${stripped}`,
+      partNumber: episode.episodeNumber,
+      partSubtitle: stripped && !/^\d+$/.test(stripped) ? stripped : undefined,
+      year: movie.year,
+    }).cleanTitle,
+    movie.title
+  );
 }
 
 export function buildMovieInfoCaption(
@@ -2926,14 +2987,6 @@ async function playMovieOrEpisodeVideo(
   }
 
   incrementMovieView(movie.code);
-  recordWatchHistory(
-    userRec.id,
-    movie.code,
-    movie.title,
-    movie.categoryId,
-    epHit?.episode.code
-  );
-
   const fileId = epHit?.episode.videoFileId || movie.telegramFileId;
   const safeVideoUrl = sanitizeHttpUrl(epHit?.episode.videoUrl || movie.videoUrl);
   const seasonCount = new Set(allEps.map((e) => e.season)).size;
@@ -2987,17 +3040,21 @@ async function playMovieOrEpisodeVideo(
   }
   inlineRows.push([
     {
+      text: "✅ Kördim",
+      callback_data: `watched:${movie.code}${epHit?.episode.code ? `:${epHit.episode.code}` : ""}`,
+    },
+    {
       text: userRec.favoriteCodes.includes(movie.code)
         ? "💔 Sevimlilardan olish"
         : "❤️ Sevimlilarga saqlash",
       callback_data: `fav:${movie.code}`,
     },
+  ]);
+  inlineRows.push([
     {
       text: "⚠️ Shikoyat",
       callback_data: `report_movie:${epHit?.episode.code || movie.code}`,
     },
-  ]);
-  inlineRows.push([
     { text: "⬅️ Orqaga", callback_data: "nav:back" },
     { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
   ]);
@@ -3016,6 +3073,8 @@ async function playMovieOrEpisodeVideo(
         parse_mode: "HTML",
         reply_markup: replyMarkup,
       });
+      // Record watch history ONLY after video delivery actually succeeds (never counted as confirmed Kino-Pasport watch until user taps "✅ Kördim")!
+      recordWatchHistory(userRec.id, movie.code, movie.title, movie.categoryId, epHit?.episode.code, false);
       recordTrackedMessage(activeMovieVideoMsgIds, token, chatId, sentVid?.message_id);
       await sendAdIfEligible(token, chatId, userTier);
       return;
@@ -3032,6 +3091,9 @@ async function playMovieOrEpisodeVideo(
     parse_mode: "HTML",
     reply_markup: replyMarkup,
   });
+  if (safeVideoUrl) {
+    recordWatchHistory(userRec.id, movie.code, movie.title, movie.categoryId, epHit?.episode.code, false);
+  }
   recordTrackedMessage(activeMovieVideoMsgIds, token, chatId, sentMsg?.message_id);
   await sendAdIfEligible(token, chatId, userTier);
 }
@@ -5900,6 +5962,16 @@ export function buildAdminHomePayload(
           ? [{ text: "🩺 Tizim xatolari", callback_data: "adm:errors" }]
           : []),
       ]);
+      if (isTrueFounder(userId) || isAuthorizedFounderId(userId)) {
+        const activeTrash = getActiveGlobalTrashBatch();
+        rows.push([
+          {
+            text: activeTrash ? "♻️ Savat (3 kun) / Tiklaş" : "🧹 Botni bir karraga tozalaş",
+            callback_data: "fnd:trash_hub",
+          },
+          { text: "♻️ Tiklaş (Founder)", callback_data: "fnd:restore_list" },
+        ]);
+      }
     }
   } else {
     const adminToolRow: Array<Record<string, unknown>> = [];
@@ -7209,19 +7281,30 @@ async function sendWatchHistoryView(
   page = 1
 ): Promise<void> {
   const hist = getEnrichedWatchHistory(userId, page, 8);
+  const undoBatch = getLatestUserHistoryTrash(userId);
   if (hist.total === 0) {
+    const emptyRows: Array<Array<Record<string, string>>> = [
+      [{ text: "🎬 Katalogni oçiş", callback_data: "menu:catalog" }],
+    ];
+    if (undoBatch) {
+      emptyRows.push([
+        {
+          text: `♻️ Tozalangan tarixni qaytariş (${undoBatch.historyCount} ta · ${formatRemainingTrashTimeUz(undoBatch.purgeAt)})`,
+          callback_data: `restore_my_history:${undoBatch.id}`,
+        },
+      ]);
+    }
+    emptyRows.push([
+      { text: "⬅️ Orqaga", callback_data: "nav:back" },
+      { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
+    ]);
     await callTelegramWithToken(token, "sendMessage", {
       chat_id: chatId,
-      text: "📜 Köriş tarixingiz hozirça böş.",
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: "🎬 Katalogni oçiş", callback_data: "menu:catalog" }],
-          [
-            { text: "⬅️ Orqaga", callback_data: "nav:back" },
-            { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
-          ],
-        ],
-      },
+      text: undoBatch
+        ? `📜 Köriş tarixingiz tozalandi.\n\n♻️ <b>${undoBatch.historyCount} ta</b> yozuvni <b>${formatRemainingTrashTimeUz(undoBatch.purgeAt)}</b> içida qaytarishingiz mumkin.`
+        : "📜 Köriş tarixingiz hozirça böş.",
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: emptyRows },
     });
     return;
   }
@@ -9387,7 +9470,17 @@ export async function handleTelegramUpdate(
         return;
       }
 
-      const gate = getGroupGate(chatId);
+      let gate = getGroupGate(chatId);
+      if (!gate) {
+        // Auto-register any group where the bot receives messages so no group can silently bypass the gate!
+        gate = upsertGroupGate({
+          chatId,
+          title: update.message.chat.title || update.message.chat.username || `Guruh ${chatId}`,
+          username: update.message.chat.username,
+          chatType,
+          isEnabled: true,
+        });
+      }
       const isSenderBot = Boolean(update.message.from?.is_bot);
       const isAnonAdmin = Boolean(update.message.sender_chat?.id === chatId);
       const isStaffSender = Boolean(resolveEffectiveStaff(userId, false, blueprint));
@@ -9510,7 +9603,8 @@ export async function handleTelegramUpdate(
         // 2. Group-gate mandatory subscription / invite enforcement
         if (gate?.isEnabled) {
           const alreadyVerified = isGroupMemberVerified(chatId, userId);
-          if (alreadyVerified) {
+          // Even if previously verified, enforce /start check strictly!
+          if (alreadyVerified && hasUserStartedBot(userId)) {
             return;
           }
           if (getCachedGroupAdmin(chatId, userId) === true) {
@@ -10387,6 +10481,47 @@ export async function handleTelegramUpdate(
       const isSqliteDoc =
         /\.(db|sqlite|sqlite3)$/i.test(docName) ||
         docMime.includes("sqlite");
+      const isJsonBackupDoc = /\.json$/i.test(docName) || docMime.includes("json");
+      if (isFounderActor && isJsonBackupDoc && (isRestoreCaption || docName.includes("cinerova-"))) {
+        const waitMsg = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
+          chat_id: chatId,
+          text: "⏳ Founder JSON zaxira fayli tekşirilmoqda va tiklanmoqda...",
+        });
+        try {
+          const fileInfo = await callTelegramWithToken<{ file_path?: string; file_size?: number }>(
+            token,
+            "getFile",
+            { file_id: update.message.document.file_id }
+          );
+          if (!fileInfo?.file_path) throw new Error("Telegram fayl manzilini bermadi.");
+          if ((fileInfo.file_size || 0) > 25 * 1024 * 1024) throw new Error("Fayl hajmi 25 MB dan katta.");
+          const dlRes = await fetch(`https://api.telegram.org/file/bot${token}/${fileInfo.file_path}`);
+          if (!dlRes.ok) throw new Error(`HTTP ${dlRes.status}`);
+          const rawJson = await dlRes.text();
+          const res = restoreFromUploadedArchiveJson(rawJson);
+          if (!res.ok) throw new Error(res.error || "Tiklab bölmadi.");
+          scheduleCloudSync();
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            parse_mode: "HTML",
+            text:
+              `✅ <b>Founder zaxirasidan tiklandi!</b>\n\n` +
+              `🎬 Kinolar: <b>${res.moviesRestored}</b>\n` +
+              `📺 Qismlar: <b>${res.episodesRestored}</b>\n` +
+              `📜 Köriş tarixi: <b>${res.historyRestored}</b>`,
+          });
+        } catch (err) {
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: `❌ JSON zaxirani tiklaşda xato: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        } finally {
+          if (waitMsg?.message_id) {
+            void callTelegramWithToken(token, "deleteMessage", { chat_id: chatId, message_id: waitMsg.message_id }).catch(() => undefined);
+          }
+        }
+        return;
+      }
       if (isFounderActor && isRestoreCaption && isSqliteDoc) {
         const waitMsg = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
           chat_id: chatId,
@@ -11661,6 +11796,15 @@ export async function handleTelegramUpdate(
           `🕒 Oxirgi bulut sinxron: <b>${lastCloudLabel}</b>\n` +
           `📅 Oxirgi kunlik Telegram zaxira: <b>${stAfter.lastTelegramBackupDate || "—"}</b>`,
       });
+      return;
+    }
+
+    const fndRestoreCmdMatch = textRaw.match(/^\/(?:founder_restore|savat)(?:@\w+)?$/i);
+    if (fndRestoreCmdMatch) {
+      if (isPersonalBot || (!isTrueFounder(userId) && !isAuthorizedFounderId(userId))) {
+        return;
+      }
+      await sendFounderTrashOrRestoreMenu(token, chatId, /^\/founder_restore/i.test(textRaw) ? "restore" : "hub");
       return;
     }
 
@@ -14859,6 +15003,8 @@ export async function handleTelegramUpdate(
           const medal = item.rank === 1 ? "🥇" : item.rank === 2 ? "🥈" : item.rank === 3 ? "🥉" : `${item.rank}.`;
           lines.push(`${medal} ${item.levelBadge} ${escapeHtml(item.displayName)} — <b>${item.watchedCount} ta</b>`);
         });
+      } else {
+        lines.push("", "<i>Faqat videoni körgandan söng <b>«✅ Kördim»</b> tugmasini bosgan haqiqiy tomoşaçilar şu röyxatga qöşiladi.</i>");
       }
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
@@ -15636,12 +15782,174 @@ export async function handleTelegramUpdate(
       return;
     }
 
+    if (data.startsWith("watched:")) {
+      const [, mvCode, epCode] = data.split(":");
+      const epResolved = epCode ? getEpisodeByCode(epCode) : null;
+      const movie = epResolved?.movie || getMovieByCode(mvCode || "", false);
+      if (!movie) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Film topilmadi.",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      const res = confirmWatchHistory(userId, movie.code, movie.title, movie.categoryId, epCode || undefined);
+      const pp = getKinoPassport(userId);
+      await callTelegramWithToken(token, "answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: res.alreadyConfirmed
+          ? `✅ Allaqachon tasdiqlangan! Kino-Pasport: ${pp.totalWatched} ta`
+          : `🎉 Tasdiqlandi! Kino-Pasport: ${pp.totalWatched} ta (${pp.levelTitleUz})`,
+        show_alert: true,
+      }).catch(() => undefined);
+      return;
+    }
+
     if (data === "clear_history") {
-      clearWatchHistory(userId);
+      const batch = moveUserWatchHistoryToTrash(userId);
+      if (!batch) {
+        clearWatchHistory(userId);
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: "🗑 Köriş tarixingiz allaqachon böş.",
+        });
+        return;
+      }
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
-        text: "🗑 Ko‘rish tarixingiz tozalandi.",
+        parse_mode: "HTML",
+        text: `🗑 Köriş tarixingiz tozalandi (<b>${batch.historyCount} ta</b> yozuv).\n♻️ <b>3 kun</b> içida qaytarishingiz mumkin:`,
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "♻️ Tozalangan tarixni qaytariş", callback_data: `restore_my_history:${batch.id}` }],
+            [{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }],
+          ],
+        },
       });
+      return;
+    }
+
+    if (data.startsWith("restore_my_history:")) {
+      const batchId = data.slice("restore_my_history:".length);
+      const res = restoreUserWatchHistoryFromTrash(userId, batchId || undefined);
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        parse_mode: "HTML",
+        text: res.ok
+          ? `♻️ <b>${res.restoredCount} ta</b> tarix yozuvi muvaffaqiyatli qaytarildi!`
+          : "⚠️ Qaytariş muddati tugagan yoki saqlangan nusxa topilmadi.",
+      });
+      return;
+    }
+
+    if (data.startsWith("fnd:trash_") || data.startsWith("fnd:restore_")) {
+      if (isPersonalBot || (!isTrueFounder(userId) && !isAuthorizedFounderId(userId))) {
+        await callTelegramWithToken(token, "answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Faqat Founder uçun!",
+          show_alert: true,
+        }).catch(() => undefined);
+        return;
+      }
+      if (data === "fnd:trash_hub") {
+        await sendFounderTrashOrRestoreMenu(token, chatId, "hub");
+        return;
+      }
+      if (data === "fnd:restore_list") {
+        await sendFounderTrashOrRestoreMenu(token, chatId, "restore");
+        return;
+      }
+      if (data === "fnd:trash_confirm") {
+        const allMovies = getMovies(false);
+        const histCnt = Number(
+          (getDb().prepare("SELECT COUNT(*) AS c FROM history").get() as { c?: number } | undefined)?.c || 0
+        );
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text: [
+            "⚠️ <b>TASDIQLAŞ — Botni bir karraga tozalaş</b>",
+            "",
+            `• Köriş tarixi (${histCnt} ta) <b>hozir srazi öçiriladi</b>.`,
+            `• <b>${allMovies.length} ta</b> kino/serial <b>3 kunlik savatga</b> olinadi.`,
+            `• 3 kun içida qaytariş bosilmasa, avto-öçişdan <b>10 daqiqa oldin</b> töliq zaxira fayl va hisobot Founderga yuboriladi, keyin aktiv katalog butunlay tozalanadi.`,
+            `• Founder zaxira fayl bilan <b>istalgan vaqt</b> qayta tiklay oladi.`,
+          ].join("\n"),
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "🗑 HA, TOZALAŞ (3 kunlik savat)", callback_data: "fnd:trash_execute", style: "danger" }],
+              [{ text: "❌ Bekor qiliş", callback_data: "fnd:trash_hub" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data === "fnd:trash_execute") {
+        const { batch, archive } = moveGlobalMoviesAndHistoryToTrash(userId);
+        scheduleCloudSync();
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text: [
+            "🧹 <b>Bot tarixi tozalandi va 3 kunlik savat yoqildi!</b>",
+            "",
+            `• Tozalangan tarix: <b>${batch.historyCount} ta</b>`,
+            `• Savatdagi kinolar: <b>${batch.moviesCount} ta</b> (${batch.episodesCount} qism)`,
+            `• Qolgan muddat: <b>${formatRemainingTrashTimeUz(batch.purgeAt)}</b>`,
+            `• Doimiy Founder zaxira ID: <code>${archive.id}</code>`,
+            "",
+            "<i>Avto-öçişdan 10 daqiqa oldin töliq JSON zaxira va hisobot sizga yuboriladi.</i>",
+          ].join("\n"),
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "♻️ Tozalangan tarix va kinolarni qaytariş", callback_data: `fnd:restore_do:${batch.id}`, style: "primary" }],
+              [{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }],
+            ],
+          },
+        });
+        return;
+      }
+      if (data.startsWith("fnd:trash_export:")) {
+        const targetId = data.slice("fnd:trash_export:".length);
+        const snap = getTrashBatchSnapshot(targetId) || getRecoveryArchiveSnapshot(targetId);
+        if (!snap) {
+          await callTelegramWithToken(token, "sendMessage", { chat_id: chatId, text: "⚠️ Zaxira topilmadi." });
+          return;
+        }
+        await sendTrashArchiveDocumentToFounder(token, chatId, targetId, snap, "Founder talabi böyiça zaxira nusxa");
+        return;
+      }
+      if (data === "fnd:trash_snapshot_now") {
+        const arc = saveFounderRecoveryArchive(
+          `Qölda saqlangan nusxa (${formatTashkentDateTime(new Date())})`,
+          "manual"
+        );
+        const snap = getRecoveryArchiveSnapshot(arc.id);
+        if (snap) {
+          await sendTrashArchiveDocumentToFounder(token, chatId, arc.id, snap, "Qölda olingan Founder zaxirasi");
+        }
+        return;
+      }
+      if (data.startsWith("fnd:restore_do:")) {
+        const targetId = data.slice("fnd:restore_do:".length);
+        const res = restoreFromGlobalTrashOrArchive(targetId);
+        if (res.ok) scheduleCloudSync();
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text: res.ok
+            ? [
+                "♻️ <b>Barcha ma’lumotlar muvaffaqiyatli tiklandi!</b>",
+                `🎬 Kinolar: <b>${res.moviesRestored}</b>`,
+                `📺 Qismlar: <b>${res.episodesRestored}</b>`,
+                `📜 Tarix: <b>${res.historyRestored}</b>`,
+              ].join("\n")
+            : "❌ Zaxira topilmadi yoki tiklab bölmadi.",
+          reply_markup: { inline_keyboard: [[{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]] },
+        });
+        return;
+      }
       return;
     }
 
@@ -19708,6 +20016,55 @@ export async function initTelegramBotOnBoot(): Promise<void> {
     holidayGreetingInterval.unref?.();
   }
 
+  // 3-day trash bin watcher (10-min pre-purge Founder archive & permanent purge)
+  if (!trashArchiveInterval) {
+    trashArchiveInterval = setInterval(() => {
+      const tk = getBotToken();
+      if (!tk) return;
+      void processDueTrashBatches({
+        sendPrePurgeWarningToFounder: async ({ founderId, batch, archive, snapshot, reportText }) => {
+          await sendTrashArchiveDocumentToFounder(
+            tk,
+            founderId,
+            archive.id,
+            snapshot,
+            `⏰ DIQQAT! 10 daqiqadan söng botdagi ${batch.moviesCount} ta kino butunlay öçiriladi!`,
+            batch.id
+          );
+          await callTelegramWithToken(tk, "sendMessage", {
+            chat_id: founderId,
+            parse_mode: "HTML",
+            text: `<b>⚠️ Avto-öçişga 10 daqiqa qoldi!</b>\n\n<pre>${escapeHtml(reportText.slice(0, 3200))}</pre>`,
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "♻️ Hoziroq qaytariş", callback_data: `fnd:restore_do:${batch.id}`, style: "primary" }],
+                [{ text: "🗂 Founder tiklaş menyusi", callback_data: "fnd:restore_list" }],
+              ],
+            },
+          }).catch(() => undefined);
+        },
+        sendPurgedNoticeToFounder: async ({ founderId, batch, archiveId }) => {
+          scheduleCloudSync();
+          await callTelegramWithToken(tk, "sendMessage", {
+            chat_id: founderId,
+            parse_mode: "HTML",
+            text: [
+              `🗑 <b>3 kunlik muddat tugadi — aktiv katalog tozalandi.</b>`,
+              `Öçirilgan: ${batch.moviesCount} kino, ${batch.episodesCount} qism, ${batch.historyCount} tarix.`,
+              `🔐 Doimiy Founder zaxira ID: <code>${archiveId}</code>`,
+            ].join("\n"),
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "♻️ Hoziroq qayta tiklaş", callback_data: `fnd:restore_do:${archiveId}`, style: "primary" }],
+              ],
+            },
+          }).catch(() => undefined);
+        },
+      }).catch(() => undefined);
+    }, 60_000);
+    trashArchiveInterval.unref?.();
+  }
+
   await ensurePrimaryBotConnectedAndPolling();
   setTimeout(() => {
     void sendHolidayGreetingIfDue().catch(() => undefined);
@@ -19715,6 +20072,122 @@ export async function initTelegramBotOnBoot(): Promise<void> {
 }
 
 let holidayGreetingInterval: ReturnType<typeof setInterval> | null = null;
+let trashArchiveInterval: ReturnType<typeof setInterval> | null = null;
+
+async function sendTrashArchiveDocumentToFounder(
+  token: string,
+  chatId: number,
+  archiveId: string,
+  snapshot: unknown,
+  caption: string,
+  restoreBatchId?: string
+): Promise<void> {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption.slice(0, 950));
+  if (restoreBatchId) {
+    form.append(
+      "reply_markup",
+      JSON.stringify({
+        inline_keyboard: [[{ text: "♻️ Hoziroq qaytariş", callback_data: `fnd:restore_do:${restoreBatchId}` }]],
+      })
+    );
+  }
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const blob = new Blob([JSON.stringify(snapshot)], { type: "application/json" });
+  form.append("document", blob, `cinerova-archive-${archiveId}-${dateTag}.json`);
+  await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+    method: "POST",
+    body: form,
+  }).catch(() => undefined);
+}
+
+async function sendFounderTrashOrRestoreMenu(
+  token: string,
+  chatId: number,
+  mode: "hub" | "restore"
+): Promise<void> {
+  const active = getActiveGlobalTrashBatch();
+  const batches = listGlobalTrashBatches(5);
+  const archives = listFounderRecoveryArchives(8);
+  const allMoviesCount = getMovies(false).length;
+  const histCount = Number(
+    (getDb().prepare("SELECT COUNT(*) AS c FROM history").get() as { c?: number } | undefined)?.c || 0
+  );
+
+  if (mode === "restore") {
+    const lines = [
+      "♻️ <b>Founder Tiklaş Markazi (Faqat sizga körinadi)</b>",
+      "",
+      "Quyidan istalgan zaxirani tanlab 1 tugma bilan tiklang yoki <code>cinerova-archive-*.json</code> faylni izohiga <code>/restore</code> yozib şu yerga yuboring:",
+    ];
+    const kb: Array<Array<Record<string, string>>> = [];
+    for (const b of batches.slice(0, 3)) {
+      const tag = b.status === "trashed" ? `⏳ ${formatRemainingTrashTimeUz(b.purgeAt)}` : b.status === "restored" ? "✅ tiklangan" : "🗑 öçirilgan";
+      kb.push([
+        {
+          text: `♻️ Savat (${b.moviesCount} kino · ${tag})`,
+          callback_data: `fnd:restore_do:${b.id}`,
+        },
+        { text: "📄 Fayl", callback_data: `fnd:trash_export:${b.id}` },
+      ]);
+    }
+    for (const a of archives.slice(0, 5)) {
+      const dt = new Date(a.createdAt).toLocaleDateString("uz-UZ");
+      kb.push([
+        {
+          text: `🔐 ${a.moviesCount} kino (${dt})`,
+          callback_data: `fnd:restore_do:${a.id}`,
+        },
+        { text: "📄 Fayl", callback_data: `fnd:trash_export:${a.id}` },
+      ]);
+    }
+    kb.push([{ text: "⬅️ Orqaga", callback_data: "fnd:trash_hub" }]);
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: lines.join("\n"),
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: kb },
+    });
+    return;
+  }
+
+  const lines = [
+    "🧹 <b>Botni bir karraga tozalaş va 3 kunlik savat (Founder)</b>",
+    "",
+    `• Aktiv kinolar: <b>${allMoviesCount} ta</b>`,
+    `• Aktiv köriş tarixi: <b>${histCount} ta</b>`,
+  ];
+  const kb: Array<Array<Record<string, string>>> = [];
+  if (active) {
+    lines.push(
+      "",
+      `⏳ <b>Faol 3 kunlik savat mavjud!</b>`,
+      `• Kinolar: <b>${active.moviesCount} ta</b> · Qismlar: <b>${active.episodesCount}</b> · Tarix: <b>${active.historyCount}</b>`,
+      `• Avto-öçişga qoldi: <b>${formatRemainingTrashTimeUz(active.purgeAt)}</b>`,
+      "<i>Öçişdan 10 daqiqa oldin töliq JSON fayl va hisobot Founderga yuboriladi.</i>"
+    );
+    kb.push([{ text: "♻️ Tozalangan tarix va kinolarni qaytariş", callback_data: `fnd:restore_do:${active.id}`, style: "primary" }]);
+    kb.push([{ text: "📄 Hozir zaxira faylini oliş", callback_data: `fnd:trash_export:${active.id}` }]);
+  } else {
+    lines.push(
+      "",
+      "Bir tugma bilan botning barcha tarixini tozalab, kinolarni <b>3 kunlik savatga</b> olishingiz mumkin. 3 kun içida qaytarmasangiz — avto-öçişdan 10 daqiqa oldin zaxira fayl sizga yuboriladi va aktiv katalog tozalanadi."
+    );
+    kb.push([{ text: "🧹 Botni bir karraga tozalaş (3 kunlik savat)", callback_data: "fnd:trash_confirm", style: "danger" }]);
+  }
+  kb.push([
+    { text: "💾 Hozir zaxira saqlaş", callback_data: "fnd:trash_snapshot_now" },
+    { text: "♻️ Tiklaş ro‘yxati", callback_data: "fnd:restore_list" },
+  ]);
+  kb.push([{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]);
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: kb },
+  });
+}
 
 export async function sendHolidayGreetingIfDue(): Promise<{ sent: boolean; holidayId?: string }> {
   const atmosphere = resolveDailyAtmosphere();

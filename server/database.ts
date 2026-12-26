@@ -691,7 +691,9 @@ function initSchema(db: DatabaseSync): void {
       movie_title TEXT NOT NULL,
       category_id TEXT NOT NULL DEFAULT 'kino',
       episode_code TEXT,
-      watched_at INTEGER NOT NULL
+      watched_at INTEGER NOT NULL,
+      confirmed_watch INTEGER NOT NULL DEFAULT 0,
+      confirmed_at INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS premium_plans (
@@ -1738,6 +1740,47 @@ function runMigrations(db: DatabaseSync): void {
     }
   }
 
+  // Ensure confirmed_watch columns exist on legacy DBs & reset unverified preview rows once
+  try {
+    db.exec("ALTER TABLE history ADD COLUMN confirmed_watch INTEGER NOT NULL DEFAULT 0;");
+  } catch {
+    // Column already exists
+  }
+  try {
+    db.exec("ALTER TABLE history ADD COLUMN confirmed_at INTEGER;");
+  } catch {
+    // Column already exists
+  }
+  const confirmedWatchV1 = getSettingJson<boolean>(db, "migration_confirmed_watch_v1", false);
+  if (!confirmedWatchV1) {
+    try {
+      db.prepare("UPDATE history SET confirmed_watch = 0, confirmed_at = NULL").run();
+      setSettingJson(db, "migration_confirmed_watch_v1", true);
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  // Migration: re-classify animated movies (e.g. Hayvonlar şahri/Zootopia) into 'multfilm', clean 'Premyera' genres & dedupe repeated episode prefixes
+  const recatAnimV1 = getSettingJson<boolean>(db, "migration_recategorize_animated_v1", false);
+  if (!recatAnimV1) {
+    try {
+      reorganizeAndCleanCatalog(db);
+      const epRows = db
+        .prepare("SELECT e.id, e.title, m.title AS mtitle FROM episodes e JOIN movies m ON m.id = e.movie_id")
+        .all() as Array<{ id: string; title: string; mtitle: string }>;
+      for (const ep of epRows) {
+        const cleaned = dedupeRepeatedTitlePrefix(String(ep.title || ""), String(ep.mtitle || ""));
+        if (cleaned && cleaned !== ep.title) {
+          db.prepare("UPDATE episodes SET title = ? WHERE id = ?").run(cleaned, String(ep.id));
+        }
+      }
+      setSettingJson(db, "migration_recategorize_animated_v1", true);
+    } catch {
+      // Safe fallback
+    }
+  }
+
   const seededMonthlyViewsV5 = getSettingJson<boolean>(
     db,
     "migration_monthly_views_v5",
@@ -2266,7 +2309,7 @@ function ensureFounderFromEnv(db: DatabaseSync): void {
 
 const txDepthMap = new WeakMap<DatabaseSync, number>();
 
-function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
+export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
   const depth = txDepthMap.get(db) || 0;
   if (depth > 0) {
     const sp = `sp_${depth}`;
@@ -3907,16 +3950,28 @@ export function recordWatchHistory(
   movieCode: string,
   movieTitle: string,
   categoryId = "kino",
-  episodeCode?: string
+  episodeCode?: string,
+  confirmed = false
 ): void {
   const db = getDb();
   const now = Date.now();
+  // Preserve real confirmed_watch flag if user already confirmed watching this movie!
+  const prev = db
+    .prepare("SELECT confirmed_watch, confirmed_at FROM history WHERE user_id = ? AND movie_code = ? ORDER BY watched_at DESC LIMIT 1")
+    .get(userId, movieCode) as { confirmed_watch?: number; confirmed_at?: number | null } | undefined;
+  const keepConfirmed = confirmed || Number(prev?.confirmed_watch || 0) === 1 ? 1 : 0;
+  const keepConfirmedAt = confirmed
+    ? now
+    : keepConfirmed === 1
+      ? prev?.confirmed_at ?? now
+      : null;
+
   // Keep strictly ONE latest entry per (user_id, movie_code) so multiple parts never clutter history!
   db.prepare("DELETE FROM history WHERE user_id = ? AND movie_code = ?").run(userId, movieCode);
 
   db.prepare(`
-    INSERT INTO history (id, user_id, movie_code, movie_title, category_id, episode_code, watched_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO history (id, user_id, movie_code, movie_title, category_id, episode_code, watched_at, confirmed_watch, confirmed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     `hist-${now}-${Math.floor(Math.random() * 1000)}`,
     userId,
@@ -3924,8 +3979,28 @@ export function recordWatchHistory(
     movieTitle,
     categoryId,
     episodeCode ?? null,
-    now
+    now,
+    keepConfirmed,
+    keepConfirmedAt
   );
+}
+
+export function confirmWatchHistory(
+  userId: number,
+  movieCode: string,
+  movieTitle: string,
+  categoryId = "kino",
+  episodeCode?: string
+): { alreadyConfirmed: boolean } {
+  const db = getDb();
+  const prev = db
+    .prepare("SELECT id, confirmed_watch FROM history WHERE user_id = ? AND movie_code = ? ORDER BY watched_at DESC LIMIT 1")
+    .get(userId, movieCode) as { id?: string; confirmed_watch?: number } | undefined;
+  if (prev && Number(prev.confirmed_watch || 0) === 1) {
+    return { alreadyConfirmed: true };
+  }
+  recordWatchHistory(userId, movieCode, movieTitle, categoryId, episodeCode, true);
+  return { alreadyConfirmed: false };
 }
 
 export function dedupeWatchHistoryRows(): number {
@@ -9912,11 +9987,52 @@ export function deleteVipPlan(idOrName: string): VipPlan | null {
   return existing;
 }
 
+const KNOWN_ANIMATED_TITLES_RE =
+  /\b(?:hayvonlar\s+shahri|hayvonlar\s+şahri|zootopia|zootropolis|zveropolis|shrek|şrek|muzlik\s+davri|ice\s+age|madagaskar|madagascar|kung[\s-]*fu\s+panda|moana|ratatuy|ratatouille|enkanto|encanto|boshqotirma|boşqotirma|inside\s+out|qizil\s+panda|turning\s+red|luka|luca|koko|coco|valli|wall[\s-]*e|ralf|wreck[\s-]*it\s+ralph|rio|nemo|finding\s+nemo|finding\s+dory|yaxshi\s+bolaman|yaxşi\s+bölaman|despicable\s+me|minionlar|minions|bola\s+boss|boss\s+baby|muz\s+yurak|muzyurak|frozen|ajdahoni\s+orgatish|ajdahoni\s+örgatiş|how\s+to\s+train\s+your\s+dragon|qirol\s+sher|qirol\s+şer|lion\s+king|aladdin|mulan|bambi|tarzan|zoluska|zoluşka|cinderella|rapunzel|tangled|avtomobillar|oyinchoqlar\s+tarixi|öyinçoqlar\s+tarixi|toy\s+story|maxluqlar\s+korporatsiyasi|maxluqlar\s+universiteti|monsters\s+inc|uchan\s+uy|uçan\s+uy|garfield|garfild|trolls|trollar|elementar|elemental|yomon\s+bolalar|the\s+bad\s+guys|nimona|etik\s+kiygan\s+mushuk|etik\s+kiygan\s+muşuk|puss\s+in\s+boots|big\s+hero\s+6|qahramonlar\s+shahri|qahramonlar\s+şahri|megamind|krudslar|croods|smurfs|smurflar|spongebob|tom\s+va\s+jerri|tom\s+and\s+jerry|masha\s+va\s+ayiq|maşa\s+va\s+ayiq|fiksiklar|smeshariki|uch\s+bahodir|uç\s+bahodir|qor\s+malikasi|alvin\s+va\s+burunduqlar|monstrlar\s+kanikuli|hotel\s+transilvaniya|hotel\s+transylvania|grinch|grinç|garoyib\s+oila|super\s+oila|incredibles|spider[\s-]*verse|olamlar\s+orqali|migration|soul|onward|pinokkio|pinocchio|dumbo|simba|merida|koralina|coraline|happy\s+feet|angry\s+birds|barboskinlar|nu\s+pogodi|mavzular|barbi|barbie|kuzgun|malika\s+va\s+qurbaqa|sultan\s+va\s+zoluşka|delfin|baliqcha|bo\s+va\s+pufak|pingvinlar|hayot\s+sirlari|uy\s+hayvonlari|sing\s+2|qoshiq\s+2|qöşiq\s+2|luca|wish|istak\s+2023|elementarlar|qora\s+mushuk\s+va\s+xonqizi|ledi\s+bag|super\s+kot|chayqa|boʻri|mavjudot)\b/i;
+
+export function dedupeRepeatedTitlePrefix(rawTitle: string, baseTitle?: string): string {
+  let out = String(rawTitle || "").trim();
+  if (!out) return "";
+  // Collapse exact repeated colon segments: "Hayvonlar şahri: Hayvonlar şahri: Hayvonlar şahri 2" -> "Hayvonlar şahri 2"
+  const parts = out
+    .split(/\s*:\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    const deduped: string[] = [];
+    for (const part of parts) {
+      const pNorm = normalizeUzbekForMatch(part);
+      const prevNorm = deduped.length > 0 ? normalizeUzbekForMatch(deduped[deduped.length - 1]) : "";
+      if (prevNorm && (pNorm === prevNorm || pNorm.startsWith(`${prevNorm} `))) {
+        if (pNorm.length > prevNorm.length) {
+          deduped[deduped.length - 1] = part;
+        }
+        continue;
+      }
+      deduped.push(part);
+    }
+    out = deduped.join(": ");
+  }
+  if (baseTitle) {
+    const bEsc = baseTitle.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const dupRe = new RegExp(`^(${bEsc})\\s*[:\\-]\\s*(${bEsc}(?:\\s|$))`, "i");
+    while (dupRe.test(out)) {
+      out = out.replace(dupRe, "$2").trim();
+    }
+  }
+  return out;
+}
+
 export function isCartoonOrMultfilmText(text: string): boolean {
   const norm = normalizeUzbekForMatch(text || "");
-  return /\b(?:multfilm|multik|multserial|animatsi[ya]?|animation|animated|cartoon|anime|pixar|disney|dreamworks|illumination|soyuzmultfilm)\b/i.test(
-    norm
-  );
+  if (
+    /\b(?:multfilm|multfilmlar|multik|multserial|animatsi[ya]?|animation|animated|cartoon|pixar|disney|dreamworks|illumination|soyuzmultfilm)\b/i.test(
+      norm
+    )
+  ) {
+    return true;
+  }
+  return KNOWN_ANIMATED_TITLES_RE.test(norm);
 }
 
 const KNOWN_SERIES_PREFIX_MAP: Array<{ keys: string[]; canonical: string }> = [
@@ -10782,9 +10898,9 @@ export const KNOWN_FRANCHISE_CHECKLIST = KNOWN_MOVIE_FRANCHISE_PARTS;
 export function sanitizeMovieGenre(rawGenre?: string | null): string {
   const g = String(rawGenre || "").trim();
   if (!g) return "Kino";
-  // Strip raw YouTube/channel SEO tags like "KINO OZBEK TILIDA VAQT, ФИЛЬМ ВРЕМЯ СМОТРЕТЬ"
+  // Strip raw YouTube/channel SEO tags AND non-genre labels like "Premyera", "Yangi", "New", "Trend", "Top"
   const badNoiseRe =
-    /(?:ozbek\s+tilida|o['‘’`]zbek\s+tilida|uzbek\s+tilida|смотреть|фильм|онлайн|бесплатно|в\s+хорошем|hd\s*720|1080p|kino\s+uz|tarjima\s+kino|скачать|премьера\s+года|yangi\s+kino)/iu;
+    /(?:ozbek\s+tilida|o['‘’`]zbek\s+tilida|uzbek\s+tilida|смотреть|фильм|онлайн|бесплатно|в\s+хорошем|hd\s*720|1080p|kino\s+uz|tarjima\s+kino|скачать|премьера|premyer[ao]|premer[ao]|yangi\s+kino|multfilmlar\s*hd|telegram)/iu;
   const cleanedParts = g
     .split(/[,/|·;]+/)
     .map((p) => p.trim())
@@ -10796,7 +10912,7 @@ export function sanitizeMovieGenre(rawGenre?: string | null): string {
       return true;
     });
   const finalParts = cleanedParts
-    .filter((p) => !/^(?:kino|film|serial|video|full|hd)$/i.test(p))
+    .filter((p) => !/^(?:kino|film|serial|video|full|hd|premyera|premera|yangi|new|top|xit|hit|trend|boshqa|boşqa)$/i.test(p))
     .slice(0, 2);
   if (finalParts.length === 0) return "Kino";
   return finalParts.join(", ");
@@ -10822,7 +10938,10 @@ const KNOWN_TITLE_GENRE_RULES: Array<[RegExp, string]> = [
   [/\btitanik\b|\btitanic\b|\btristan\s*va\s*izolda\b/i, "Melodrama, Drama"],
   [/\bel\s*kamino\b|\bbreaking bad\b|\bmustaqil\b|\bpulp fiction\b|\bmafia\b|\bqarz\b/i, "Kriminal, Drama"],
   [/\bsonggi\s*bahodir\b|\bso.?nggi\s*bahodir\b/i, "Fantastika, Sarguzasht"],
-  [/\bshrek\b|şrek|\bmuzlik\s*davri\b|\bkung\s*fu\s*panda\b|\bmadagaskar\b|\bqirol\s*sher\b|\btom\s*va\s*jerri\b/i, "Multfilm, Komediya"],
+  [/\bhayvonlar\s*(?:sh|ş)ahri\b|\bzootopi[ao]\b|\bzootropolis\b|\bzveropolis\b/i, "Multfilm, Komediya"],
+  [/\bshrek\b|şrek|\bmuzlik\s*davri\b|\bice\s*age\b|\bkung[\s-]*fu\s*panda\b|\bmadagaskar\b|\bmadagascar\b|\bqirol\s*(?:sh|ş)er\b|\blion\s*king\b|\btom\s*va\s*jerri\b/i, "Multfilm, Komediya"],
+  [/\bmoana\b|\bmuz\s*yurak\b|\bmuzyurak\b|\bfrozen\b|\benkanto\b|\bencanto\b|\bkoko\b|\bcoco\b|\bratatuy\b|\bvalli\b|\bwall[\s-]*e\b|\bluka\b|\bluca\b|\bbol?shqotirma\b|\binside\s*out\b|\bqizil\s*panda\b|\bturning\s*red\b/i, "Multfilm, Sarguzasht"],
+  [/\belementar\b|\belemental\b|\bajdahoni\s*[oö]rgati(?:sh|ş)\b|\betik\s*kiygan\s*mu(?:sh|ş)uk\b|\bpuss\s*in\s*boots\b|\bminionlar\b|\bminions\b|\byax(?:sh|ş)i\s*b[oö]laman\b|\bbola\s*boss\b|\bboss\s*baby\b|\bgarfild\b|\bgarfield\b|\btrollar\b|\btrolls\b|\brio\b|\bnemo\b|\bavtomobillar\b|\b[oö]yin[cç]oqlar\s*tarixi\b|\btoy\s*story\b|\bmonstrlar\s*kanikuli\b|\bhotel\s*transilvaniya\b/i, "Multfilm, Oilaviy"],
   [/\bjodugar\b|\bwitcher\b|\bdrakula\b|\bvampir\b/i, "Fantastika, Triller"],
   [/\boppengeymer\b|\bnapoleon\b|\bgladiator\b|\bsheryurak\b|\bbraveheart\b|\btroya\b/i, "Tarixiy, Drama"],
   [/\bford\s*ferrari/i, "Drama, Biografik"],
@@ -12273,15 +12392,20 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
           rawSignalText
         );
 
-      const smartCat = isCartoonOrMultfilmText(`${rawTitle} ${String(row.genre || "")}`)
+      const combinedAnimProbe = `${rawTitle} ${String(row.genre || "")} ${String(row.description || "")} ${rawCaption}`;
+      const smartCat = isCartoonOrMultfilmText(combinedAnimProbe)
         ? "multfilm"
-        : hasSerialSignal
-          ? "serial"
-          : origCat === "multfilm"
-            ? "multfilm"
-            : origCat === "boshqa"
-              ? "boshqa"
-              : "kino";
+        : /\b(?:anime|naruto|one\s*piece|attack\s*on\s*titan|death\s*note|demon\s*slayer|bleach|jujutsu)\b/i.test(combinedAnimProbe)
+          ? "anime"
+          : hasSerialSignal
+            ? "serial"
+            : origCat === "multfilm"
+              ? "multfilm"
+              : origCat === "anime"
+                ? "anime"
+                : origCat === "boshqa"
+                  ? "boshqa"
+                  : "kino";
 
       const isSeries = smartCat === "serial";
       const frac = !isSeries ? extractFranchiseBaseAndPart(workingTitle) : null;
@@ -12322,7 +12446,7 @@ export function reorganizeAndCleanCatalog(dbInstance?: DatabaseSync): CatalogCle
       const origDesc = String(row.description || "");
       const cleanedDesc = stripImportSpamDescription(origDesc);
       const origGenre = String(row.genre || "");
-      const cleanedGenre = inferAccurateMovieGenre(workingTitle, origGenre, origCat);
+      const cleanedGenre = inferAccurateMovieGenre(workingTitle, origGenre, smartCat);
 
       if (cleanTitle && cleanTitle !== rawTitle) {
         db.prepare("UPDATE movies SET title = ?, category_id = ?, description = ?, genre = ?, updated_at = ? WHERE id = ?").run(

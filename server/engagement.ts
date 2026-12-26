@@ -574,12 +574,12 @@ export function getKinoPassport(userId: number, dateMs: number = Date.now()): Ki
   let monthlyRank: number | null = null;
   try {
     const tRow = db
-      .prepare("SELECT COUNT(*) AS cnt FROM history WHERE user_id = ?")
+      .prepare("SELECT COUNT(*) AS cnt FROM history WHERE user_id = ? AND confirmed_watch = 1")
       .get(userId) as { cnt?: number } | undefined;
     totalWatched = Number(tRow?.cnt || 0);
 
     const mRow = db
-      .prepare("SELECT COUNT(*) AS cnt FROM history WHERE user_id = ? AND watched_at >= ?")
+      .prepare("SELECT COUNT(*) AS cnt FROM history WHERE user_id = ? AND confirmed_watch = 1 AND COALESCE(confirmed_at, watched_at) >= ?")
       .get(userId, startMs) as { cnt?: number } | undefined;
     monthlyWatched = Number(mRow?.cnt || 0);
 
@@ -589,7 +589,7 @@ export function getKinoPassport(userId: number, dateMs: number = Date.now()): Ki
           `SELECT COUNT(*) AS ahead FROM (
              SELECT user_id, COUNT(*) AS cnt
              FROM history
-             WHERE watched_at >= ?
+             WHERE confirmed_watch = 1 AND COALESCE(confirmed_at, watched_at) >= ?
              GROUP BY user_id
              HAVING cnt > ?
            )`
@@ -623,11 +623,11 @@ export function getMonthlyViewerLeaderboard(
     const rows = db
       .prepare(
         `SELECT h.user_id, COUNT(*) AS cnt,
-                (SELECT COUNT(*) FROM history h2 WHERE h2.user_id = h.user_id) AS total_cnt,
+                (SELECT COUNT(*) FROM history h2 WHERE h2.user_id = h.user_id AND h2.confirmed_watch = 1) AS total_cnt,
                 u.first_name, u.username
          FROM history h
          LEFT JOIN users u ON u.id = h.user_id
-         WHERE h.watched_at >= ?
+         WHERE h.confirmed_watch = 1 AND COALESCE(h.confirmed_at, h.watched_at) >= ?
          GROUP BY h.user_id
          ORDER BY cnt DESC, total_cnt DESC
          LIMIT ?`

@@ -5388,7 +5388,9 @@ describe("CINEROVA Platform Testlari", () => {
     assert.equal(engMod.resolveKinoLevel(50).levelTitleUz, "Rejissyor");
     assert.equal(engMod.resolveKinoLevel(100).levelTitleUz, "Afsona");
     const uid = 99554411;
-    dbMod.recordWatchHistory(uid, "9901", "Test Film 1", "kino");
+    dbMod.recordWatchHistory(uid, "9901", "Test Film 1", "kino", undefined, false);
+    assert.equal(engMod.getKinoPassport(uid).totalWatched, 0, "Unconfirmed preview must NOT inflate Kino-Pasport");
+    dbMod.confirmWatchHistory(uid, "9901", "Test Film 1", "kino");
     const pp = engMod.getKinoPassport(uid);
     assert.ok(pp.totalWatched >= 1);
     assert.ok(engMod.getMonthlyViewerLeaderboard(10).length >= 1);
@@ -5533,6 +5535,95 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("adm_jr_ok:") && tgSrc.includes("adm_jr_all:approve"), "Manual join-request approvals must exist");
     assert.ok(tgSrc.includes("revokeGroupMemberVerified"), "Group leave/rejoin must revoke verification");
     assert.ok(tgSrc.includes("2 kişilik") && !tgSrc.includes("2 kiŞi"), "Uzbek typo kiŞi must be fixed");
+  });
+
+  it("63. Multfilm aniqlagich (Hayvonlar şahri), Premyera tozalanişi, takroriy nom qirqilişi, haqiqiy köriş hisobi, 3 kunlik savat + 10 daqiqa oldin Founder arxivi va avto guruh gate", async () => {
+    const dbMod = await import("../server/database.ts");
+    const engMod = await import("../server/engagement.ts");
+    const trashMod = await import("../server/trashArchive.ts");
+
+    // 1. Animated title classification & Premyera genre rejection
+    assert.equal(dbMod.isCartoonOrMultfilmText("Hayvonlar şahri"), true);
+    assert.equal(dbMod.isCartoonOrMultfilmText("Zootopia 2"), true);
+    assert.equal(dbMod.isCartoonOrMultfilmText("Muzlik davri"), true);
+    assert.equal(dbMod.isCartoonOrMultfilmText("Kung fu panda"), true);
+    assert.equal(dbMod.isCartoonOrMultfilmText("Jon Uik 4"), false);
+    assert.equal(dbMod.sanitizeMovieGenre("Premyera"), "Kino");
+    assert.equal(dbMod.inferAccurateMovieGenre("Hayvonlar şahri", "Premyera", "multfilm"), "Multfilm, Komediya");
+    assert.equal(
+      dbMod.dedupeRepeatedTitlePrefix("Hayvonlar şahri: Hayvonlar şahri: Hayvonlar şahri 2", "Hayvonlar şahri"),
+      "Hayvonlar şahri 2"
+    );
+
+    // 2. Confirmed watch tracking excludes casual browsing
+    const testerId = 77112233;
+    dbMod.recordWatchHistory(testerId, "63", "Hayvonlar şahri", "multfilm", undefined, false);
+    assert.equal(engMod.getKinoPassport(testerId).totalWatched, 0);
+    assert.equal(engMod.getMonthlyViewerLeaderboard(20).some((x) => x.userId === testerId), false);
+    const firstConfirm = dbMod.confirmWatchHistory(testerId, "63", "Hayvonlar şahri", "multfilm");
+    assert.equal(firstConfirm.alreadyConfirmed, false);
+    assert.equal(engMod.getKinoPassport(testerId).totalWatched, 1);
+    assert.equal(dbMod.confirmWatchHistory(testerId, "63", "Hayvonlar şahri", "multfilm").alreadyConfirmed, true);
+
+    // 3. Personal user 3-day history clear & restore
+    const uBatch = trashMod.moveUserWatchHistoryToTrash(testerId);
+    assert.ok(uBatch && uBatch.historyCount >= 1);
+    assert.equal(dbMod.getWatchHistory(testerId, 10).length, 0);
+    const uRestore = trashMod.restoreUserWatchHistoryFromTrash(testerId, uBatch!.id);
+    assert.equal(uRestore.ok, true);
+    assert.equal(dbMod.getWatchHistory(testerId, 10).length, 1);
+
+    // 4. Founder global 3-day trash bin + 10-min pre-purge archive warning + permanent purge + Founder-only restore
+    const seedMoviesBefore = dbMod.getMovies(false).length;
+    const { batch, archive } = trashMod.moveGlobalMoviesAndHistoryToTrash(8744954482, 3 * 24 * 3600_000);
+    assert.equal(batch.status, "trashed");
+    assert.ok(archive.id.startsWith("far_"));
+
+    let warnedCalled = 0;
+    let purgedCalled = 0;
+    // Simulate 9 minutes before purge -> MUST send 10-min warning + backup file to Founder, NOT purge yet!
+    const warnTick = await trashMod.processDueTrashBatches({
+      nowMs: batch.purgeAt - 9 * 60_000,
+      sendPrePurgeWarningToFounder: async ({ reportText, snapshot }) => {
+        warnedCalled += 1;
+        assert.ok(reportText.includes("CINEROVA"));
+        assert.ok(Array.isArray(snapshot.movies));
+      },
+      sendPurgedNoticeToFounder: async () => {
+        purgedCalled += 1;
+      },
+    });
+    assert.equal(warnTick.warned, 1);
+    assert.equal(warnTick.purged, 0);
+    assert.ok(warnedCalled >= 1);
+    assert.equal(purgedCalled, 0);
+
+    // Simulate after 3-day expiration -> permanently purges active tables, notifies Founder
+    const purgeTick = await trashMod.processDueTrashBatches({
+      nowMs: batch.purgeAt + 1000,
+      sendPrePurgeWarningToFounder: async () => undefined,
+      sendPurgedNoticeToFounder: async ({ archiveId }) => {
+        purgedCalled += 1;
+        assert.ok(archiveId.startsWith("far_"));
+      },
+    });
+    assert.equal(purgeTick.purged, 1);
+    assert.ok(purgedCalled >= 1);
+    assert.equal(dbMod.getMovies(false).length, 0);
+
+    // Founder restores ALL movies anytime from permanent archive!
+    const snapJson = JSON.stringify(trashMod.getRecoveryArchiveSnapshot(archive.id));
+    const jsonRestore = trashMod.restoreFromUploadedArchiveJson(snapJson);
+    assert.equal(jsonRestore.ok, true);
+    assert.equal(dbMod.getMovies(false).length, seedMoviesBefore);
+
+    // 5. Static wiring checks
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("if (!gate)"), "Any group must auto-register group gate instead of bypassing");
+    assert.ok(tgSrc.includes('callback_data: `watched:'), "Delivered video must include ✅ Kördim button");
+    assert.ok(tgSrc.includes("fnd:trash_hub") && tgSrc.includes("fnd:restore_list"), "Founder-only trash/restore buttons must exist");
+    assert.ok(tgSrc.includes("founder_restore"), "Secret Founder restore command must exist");
+    assert.ok(tgSrc.includes("imageBase64"), "Poster vision analysis must run during genre/category enrichment");
   });
 });
 

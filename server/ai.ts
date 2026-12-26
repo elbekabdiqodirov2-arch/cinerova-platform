@@ -7041,24 +7041,52 @@ export async function lookupAccurateMovieMetadataOnInternet(params: {
   title: string;
   year?: number;
   categoryId?: string;
-}): Promise<{ genre?: string; cleanTitle?: string; year?: number } | null> {
+  description?: string;
+  imageBase64?: string;
+  imageMimeType?: string;
+}): Promise<{
+  genre?: string;
+  cleanTitle?: string;
+  year?: number;
+  categoryId?: "kino" | "serial" | "multfilm" | "anime";
+} | null> {
   const ai = getGeminiClient();
   const rawTitle = String(params.title || "").trim();
   if (!ai || rawTitle.length < 2) return null;
   try {
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+    if (params.imageBase64) {
+      parts.push({
+        inlineData: {
+          mimeType: params.imageMimeType || "image/jpeg",
+          data: params.imageBase64,
+        },
+      });
+    }
+    parts.push({
+      text: [
+        `Google Search${params.imageBase64 ? " va biriktirilgan poster rasmini" : ""} orqali "${rawTitle}"${params.year ? ` (${params.year})` : ""} haqidagi aniq ma’lumotlarni aniqlang.`,
+        params.description ? `Qöşimça izoh: "${params.description.slice(0, 220)}"` : "",
+        `1) categoryId — FAQAT bittasi: "multfilm" (har qanday 2D/3D animatsion film, Disney/Pixar/DreamWorks/Illumination yoki rasmda MULTFILM yozilgan bölsa!), "anime" (yapon animatsiyasi), "serial" (köp qismli jonli serial/dorama), yoki "kino" (jonli aktyorlik film).`,
+        `2) genre — FAQAT quyidagi janrlardan 1-2 tasini vergul bilan: Jangari, Fantastika, Sarguzasht, Komediya, Drama, Qo‘rqinchli, Triller, Multfilm, Tarixiy, Melodrama, Detektiv, Hujjatli, Anime, Oilaviy, Kriminal.`,
+        `3) cleanTitle — rasmiy qisqa özbekça nomi (qism/fasl raqamisiz).`,
+        `4) year — chiqqan yili.`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+
     const resp = await generateContentWithRetry(
       ai,
       {
         model: MODEL_NAME,
-        contents: [
-          `Google Search orqali "${rawTitle}"${params.year ? ` (${params.year})` : ""} (${params.categoryId || "kino"}) filmining/serialining haqiqiy janrini, yilini va töğri özbekça nomini aniqlang.`,
-          `Faqat quyidagi ruxsat etilgan janrlardan 1-2 tasini vergul bilan qaytaring: Jangari, Fantastika, Sarguzasht, Komediya, Drama, Qo‘rqinchli, Triller, Multfilm, Tarixiy, Melodrama, Detektiv, Hujjatli, Anime, Oilaviy, Kriminal.`,
-        ].join("\n"),
+        contents: [{ role: "user", parts }],
         config: {
           tools: [{ googleSearch: {} }],
           systemInstruction: [
-            `Siz kino ma’lumotnomasi mutaxassisisiz. Faqat JSON qaytaring: {"cleanTitle":"...","genre":"...","year":2024}.`,
-            `Heç qaçon SEO kalit sözlar yoki "ozbek tilida", "kino" kabi umumiy sözlarni janrga yozmang.`,
+            `Siz kino va multfilm katalogi mutaxassisisiz. Faqat JSON qaytaring: {"cleanTitle":"...","categoryId":"kino|serial|multfilm|anime","genre":"...","year":2024}.`,
+            `Heç qaçon "Premyera", "Yangi", "Kino", "ozbek tilida" kabi SEO sözlarni janrga yozmang.`,
+            `Animatsion filmlarni (masalan: Hayvonlar şahri/Zootopia, Şrek, Muzlik davri, Madagaskar, Kung fu panda, Moana, Muz yurak, Koko) ALBATTA categoryId: "multfilm" deb belgilang.`,
             NEW_UZBEK_ORTHOGRAPHY_RULE,
           ].join("\n"),
           responseMimeType: "application/json",
@@ -7066,10 +7094,11 @@ export async function lookupAccurateMovieMetadataOnInternet(params: {
             type: Type.OBJECT,
             properties: {
               cleanTitle: { type: Type.STRING },
+              categoryId: { type: Type.STRING },
               genre: { type: Type.STRING },
               year: { type: Type.NUMBER },
             },
-            required: ["genre"],
+            required: ["genre", "categoryId"],
           },
         },
       },
@@ -7077,13 +7106,20 @@ export async function lookupAccurateMovieMetadataOnInternet(params: {
     );
     const parsed = JSON.parse((resp.text ?? "{}").trim()) as {
       cleanTitle?: string;
+      categoryId?: string;
       genre?: string;
       year?: number;
     };
     const g = String(parsed.genre || "").trim();
-    if (!g) return null;
+    const rawCat = String(parsed.categoryId || "").toLowerCase().trim();
+    const validCat: "kino" | "serial" | "multfilm" | "anime" | undefined =
+      rawCat === "multfilm" || rawCat === "anime" || rawCat === "serial" || rawCat === "kino"
+        ? rawCat
+        : undefined;
+    if (!g && !validCat) return null;
     return {
-      genre: toNewUzbek(g).slice(0, 48),
+      genre: g ? toNewUzbek(g).slice(0, 48) : undefined,
+      categoryId: validCat,
       cleanTitle: parsed.cleanTitle ? toNewUzbek(parsed.cleanTitle, [rawTitle]).slice(0, 80) : undefined,
       year:
         typeof parsed.year === "number" && parsed.year >= 1920 && parsed.year <= 2030
