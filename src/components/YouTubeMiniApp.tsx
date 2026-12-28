@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   Bookmark,
@@ -8,6 +8,7 @@ import {
   Play,
   RefreshCw,
   Search,
+  SkipForward,
   Tv,
   X,
 } from "lucide-react";
@@ -43,6 +44,16 @@ const CATEGORIES = [
 const FAV_KEY = "cinerova_yt_favs_v1";
 const HIST_KEY = "cinerova_yt_hist_v1";
 const SEEN_KEY = "cinerova_yt_seen_v1";
+const AUTOPLAY_KEY = "cinerova_yt_autoplay_v1";
+
+function loadAutoPlayNext(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTOPLAY_KEY);
+    return raw === null ? true : raw === "1";
+  } catch {
+    return true;
+  }
+}
 
 function loadSeenIds(): string[] {
   try {
@@ -97,6 +108,23 @@ export function YouTubeMiniApp() {
   const [drawerTab, setDrawerTab] = useState<"feed" | "favs" | "history">("feed");
   const [favs, setFavs] = useState<VideoItem[]>(() => loadStoredVideos(FAV_KEY));
   const [history, setHistory] = useState<VideoItem[]>(() => loadStoredVideos(HIST_KEY));
+  const [autoPlayNext, setAutoPlayNext] = useState<boolean>(() => loadAutoPlayNext());
+
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const playedIdsRef = useRef<Set<string>>(new Set());
+  const advancedForIdRef = useRef<string | null>(null);
+
+  const toggleAutoPlayNext = useCallback(() => {
+    setAutoPlayNext((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(AUTOPLAY_KEY, next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   const fetchFeed = useCallback(async (catKey: string, q: string, forceFresh = true) => {
     setLoading(true);
@@ -140,6 +168,11 @@ export function YouTubeMiniApp() {
   }, [category, activeSearch, drawerTab, fetchFeed]);
 
   const openVideo = useCallback((video: VideoItem) => {
+    advancedForIdRef.current = null;
+    playedIdsRef.current.add(video.id);
+    if (playedIdsRef.current.size > 60) {
+      playedIdsRef.current = new Set([video.id]);
+    }
     setSelectedId(video.id);
     setDetail(null);
     setDetailLoading(true);
@@ -191,6 +224,111 @@ export function YouTubeMiniApp() {
   const isFav = (id: string) => favs.some((f) => f.id === id);
   const shownList =
     drawerTab === "favs" ? favs : drawerTab === "history" ? history : videos;
+
+  const pickNextVideo = useCallback((): VideoItem | null => {
+    if (!selectedId) return null;
+    const related = detail?.related || [];
+    const freshRelated = related.find(
+      (v) => v.id !== selectedId && !playedIdsRef.current.has(v.id)
+    );
+    if (freshRelated) return freshRelated;
+
+    if (shownList.length > 1) {
+      const idx = shownList.findIndex((v) => v.id === selectedId);
+      if (idx >= 0) {
+        for (let step = 1; step < shownList.length; step++) {
+          const cand = shownList[(idx + step) % shownList.length];
+          if (cand.id !== selectedId && !playedIdsRef.current.has(cand.id)) {
+            return cand;
+          }
+        }
+        return shownList[(idx + 1) % shownList.length];
+      }
+      const freshFromList = shownList.find(
+        (v) => v.id !== selectedId && !playedIdsRef.current.has(v.id)
+      );
+      if (freshFromList) return freshFromList;
+    }
+
+    const fallbackRelated = related.find((v) => v.id !== selectedId);
+    if (fallbackRelated) return fallbackRelated;
+    return shownList.find((v) => v.id !== selectedId) || null;
+  }, [detail, selectedId, shownList]);
+
+  const playNextNow = useCallback(() => {
+    const next = pickNextVideo();
+    if (!next) return;
+    openVideo(next);
+  }, [openVideo, pickNextVideo]);
+
+  const handleTrackEnded = useCallback(() => {
+    if (!autoPlayNext || !selectedId) return;
+    if (advancedForIdRef.current === selectedId) return;
+    advancedForIdRef.current = selectedId;
+    const next = pickNextVideo();
+    if (next) {
+      openVideo(next);
+    }
+  }, [autoPlayNext, openVideo, pickNextVideo, selectedId]);
+
+  const sendEmbedListeningHandshake = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(JSON.stringify({ event: "listening", id: selectedId || "yt" }), "*");
+      win.postMessage(
+        JSON.stringify({ event: "command", func: "addEventListener", args: ["onStateChange"] }),
+        "*"
+      );
+    } catch {
+      // ignore cross-origin postMessage errors
+    }
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedId || playerMode !== "embed") return;
+    const timer = window.setTimeout(() => {
+      sendEmbedListeningHandshake();
+    }, 900);
+    const onMsg = (ev: MessageEvent) => {
+      if (
+        typeof ev.origin === "string" &&
+        ev.origin &&
+        !/youtube(-nocookie)?\.com$/i.test(new URL(ev.origin).hostname)
+      ) {
+        return;
+      }
+      let payload: Record<string, unknown> | null = null;
+      if (typeof ev.data === "string") {
+        try {
+          payload = JSON.parse(ev.data) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+      } else if (ev.data && typeof ev.data === "object") {
+        payload = ev.data as Record<string, unknown>;
+      }
+      if (!payload) return;
+      const evt = payload.event;
+      const info = payload.info;
+      const ended =
+        (evt === "onStateChange" && info === 0) ||
+        (evt === "infoDelivery" &&
+          typeof info === "object" &&
+          info !== null &&
+          (info as { playerState?: number }).playerState === 0);
+      if (ended) {
+        handleTrackEnded();
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("message", onMsg);
+    };
+  }, [handleTrackEnded, playerMode, selectedId, sendEmbedListeningHandshake]);
+
+  const nextVideoPreview = pickNextVideo();
 
   return (
     <div className="min-h-screen bg-[#0f0f0f] text-neutral-100 flex flex-col">
@@ -319,16 +457,19 @@ export function YouTubeMiniApp() {
                     autoPlay
                     playsInline
                     className="w-full h-full object-contain bg-black"
+                    onEnded={handleTrackEnded}
                     onError={() => setPlayerMode("embed")}
                   />
                 ) : (
                   <iframe
+                    ref={iframeRef}
                     key={selectedId}
-                    src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(selectedId)}?autoplay=1&rel=0`}
+                    src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(selectedId)}?autoplay=1&rel=0&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(typeof window !== "undefined" ? window.location.origin : "")}`}
                     title={detail?.title || "YouTube video"}
                     className="w-full h-full border-0"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                     allowFullScreen
+                    onLoad={sendEmbedListeningHandshake}
                   />
                 )}
               </div>
@@ -362,7 +503,29 @@ export function YouTubeMiniApp() {
                 </div>
 
                 {detail && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleAutoPlayNext}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                        autoPlayNext
+                          ? "bg-[#ff0033] text-white"
+                          : "bg-white/10 text-neutral-300 hover:bg-white/20"
+                      }`}
+                    >
+                      Avto-keyingi: {autoPlayNext ? "Yoqilgan" : "Öçiq"}
+                    </button>
+                    {nextVideoPreview && (
+                      <button
+                        type="button"
+                        onClick={playNextNow}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition"
+                        title={nextVideoPreview.title}
+                      >
+                        <SkipForward className="w-3.5 h-3.5" />
+                        Keyingi
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => toggleFav(detail)}
@@ -418,13 +581,19 @@ export function YouTubeMiniApp() {
 
             {/* Related Videos */}
             <aside className="space-y-2.5">
-              <h2 className="text-sm font-semibold text-neutral-300">Öxşaş videolar</h2>
-              {(detail?.related || []).map((rel) => (
+              <h2 className="text-sm font-semibold text-neutral-300">
+                {autoPlayNext ? "Keyingi va öxşaş videolar" : "Öxşaş videolar"}
+              </h2>
+              {(detail?.related || []).map((rel) => {
+                const isUpNext = autoPlayNext && nextVideoPreview?.id === rel.id;
+                return (
                 <button
                   key={rel.id}
                   type="button"
                   onClick={() => openVideo(rel)}
-                  className="w-full flex gap-2.5 text-left p-1.5 rounded-lg hover:bg-white/5 transition"
+                  className={`w-full flex gap-2.5 text-left p-1.5 rounded-lg transition ${
+                    isUpNext ? "bg-white/10 ring-1 ring-[#ff0033]/60" : "hover:bg-white/5"
+                  }`}
                 >
                   <div className="relative w-36 shrink-0 aspect-video rounded-lg overflow-hidden bg-neutral-900">
                     <img
@@ -433,6 +602,11 @@ export function YouTubeMiniApp() {
                       loading="lazy"
                       className="w-full h-full object-cover"
                     />
+                    {isUpNext && (
+                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#ff0033] text-[10px] font-semibold text-white">
+                        Keyingi
+                      </span>
+                    )}
                     {rel.durationText && (
                       <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-medium">
                         {rel.durationText}
@@ -453,7 +627,8 @@ export function YouTubeMiniApp() {
                     )}
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </aside>
           </div>
         ) : (

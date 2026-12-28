@@ -6079,5 +6079,15 @@ describe("CINEROVA Platform Testlari", () => {
     const antiAdIdx = tgSrc.indexOf("classifyGroupMessageViolation(gText,");
     assert.ok(upgradeIdx > 0 && antiAdIdx > 0 && upgradeIdx < antiAdIdx, "Auto-upgrade must run before anti-ad checks");
   });
+
+  it("72. YouTube auto-advances immediately to the next track/video in both proxy and embed modes", () => {
+    const ytUiSrc = fs.readFileSync(path.join(process.cwd(), "src/components/YouTubeMiniApp.tsx"), "utf8");
+    assert.ok(ytUiSrc.includes("onEnded={handleTrackEnded}"), "Proxy video must trigger next track on ended");
+    assert.ok(ytUiSrc.includes("enablejsapi=1"), "Embed iframe must enable YouTube JS API");
+    assert.ok(ytUiSrc.includes("playerState === 0"), "Embed listener must detect YouTube ENDED state (0)");
+    assert.ok(ytUiSrc.includes("Avto-keyingi:"), "Auto-next toggle must be visible");
+    assert.ok(ytUiSrc.includes("playNextNow"), "Manual next button must be wired");
+    assert.ok(ytUiSrc.includes("AUTOPLAY_KEY"), "Auto-next preference must persist");
+  });
 });
 
