@@ -12,20 +12,44 @@ import {
   resolveDailyAtmosphere,
 } from "../src/utils/atmosphere.ts";
 import {
+  BLIND_CHAT_AGE_GROUPS,
+  BLIND_CHAT_GENDERS,
   BLIND_CHAT_INTERESTS,
+  BLIND_CHAT_PREFERRED_GENDERS,
   checkBlindChatMessageSafety,
+  countPendingBlindChatReports,
   enqueueOrMatchBlindChat,
   finishBlindChatSession,
   getActiveBlindChatForUser,
+  getBlindChatAgeLabel,
   getBlindChatBan,
   getBlindChatDailyUsage,
+  getBlindChatGenderLabel,
   getBlindChatInterestLabel,
+  getBlindChatMessages,
+  getBlindChatModerationSummary,
+  getBlindChatOnlineStats,
   getBlindChatPartner,
+  getBlindChatProfile,
   getBlindChatQueueEntry,
+  getBlindChatReportById,
+  isBlindChatProfileComplete,
   leaveBlindChatQueue,
+  listBlindChatReports,
+  listDueAiAppealReports,
+  normalizeBlindChatAgeGroup,
+  normalizeBlindChatGender,
+  normalizeBlindChatPreferredGender,
   recordBlindChatDecision,
+  recordBlindChatMessage,
   reportBlindChatPartner,
+  resolveBlindChatReport,
+  reviewBlindChatAppealWithAi,
+  submitBlindChatAppeal,
   sweepExpiredBlindChatSessions,
+  upsertBlindChatProfile,
+  type BlindChatMessageRecord,
+  type BlindChatReportRecord,
   type BlindChatSessionRecord,
 } from "./blindChat.ts";
 import {
@@ -457,7 +481,8 @@ type UserDialogMode =
   | "awaiting_id_lookup"
   | "awaiting_movie_find"
   | "admin_group_force_target"
-  | "awaiting_bookmark_input";
+  | "awaiting_bookmark_input"
+  | "bchat_appeal_reason";
 
 interface PendingAdminVideoItem {
   fileId: string;
@@ -489,6 +514,8 @@ const pendingAdminCategoryId = new Map<number, string>();
 const pendingPaymentPlanId = new Map<number, string>();
 const pendingBotExtPayment = new Map<number, { botId: string; planId: string }>();
 const pendingReportCode = new Map<number, string>();
+const pendingBlindChatAppealReportId = new Map<number, string>();
+const aiBlindChatReviewInFlight = new Set<string>();
 const pendingMovieRenameTarget = new Map<number, { movieId: string; episodeId?: string }>();
 const pendingMovieReplaceTarget = new Map<number, string>();
 const pendingMoviePosterTarget = new Map<number, string>();
@@ -3865,6 +3892,11 @@ export function buildCatalogCategoriesPayload(): {
 async function sendEngagementHub(token: string, chatId: number): Promise<void> {
   const giftTitle = getDailyGiftBoxTitle();
   const appUrl = resolvePublicAppUrl();
+  const bOnline = getBlindChatOnlineStats();
+  const bchatBtnLabel =
+    bOnline.totalOnline > 0
+      ? `🔥 5 daq. suhbat (${bOnline.totalOnline})`
+      : "🔥 5 daqiqalik suhbat";
   const rows: Array<Array<Record<string, unknown>>> = [
     [
       { text: "🪪 Kino-Pasport", callback_data: "eng:passport" },
@@ -3880,7 +3912,7 @@ async function sendEngagementHub(token: string, chatId: number): Promise<void> {
     ],
     [
       { text: "🟥 YouTube", web_app: { url: `${appUrl}/youtube` } },
-      { text: "🔥 5 daqiqalik suhbat", callback_data: "bchat:menu" },
+      { text: bchatBtnLabel, callback_data: "bchat:menu" },
     ],
     [
       { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
@@ -3898,7 +3930,7 @@ async function sendEngagementHub(token: string, chatId: number): Promise<void> {
       "• <b>Obunalarim</b> — sevimli janr va yangi qism eslatmalari",
       "• <b>Rasm / Video topiş</b> — kadr orqali film nomini topiş",
       "• 🟥 <b>YouTube</b> — bot içida töğridan-töğri tomoşa qiliş",
-      "• 🔥 <b>5 daqiqalik suhbat</b> — anonim tasodifiy suhbat, 5 daqiqa va 👍 ikki tomonlama tanışuv",
+      `• 🔥 <b>5 daqiqalik suhbat</b> — anonim suhbat (hozir <b>${bOnline.totalOnline}</b> onlayn)`,
     ].join("\n"),
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: rows },
@@ -3943,6 +3975,313 @@ async function sendBlindChatDecisionPrompt(
   }
 }
 
+function getBlindChatAuthorizedStaffIds(): number[] {
+  const ids = new Set<number>();
+  for (const m of getTeamMembers()) {
+    ids.add(m.telegramUserId);
+  }
+  for (const fId of getAuthorizedFounderIds()) {
+    ids.add(fId);
+  }
+  const trueFounder = getTrueFounderUserId();
+  if (trueFounder) ids.add(trueFounder);
+  return Array.from(ids);
+}
+
+function formatBlindChatStaffUserLine(userId: number): string {
+  const u = getUserById(userId);
+  const p = getBlindChatProfile(userId);
+  const name = escapeHtml(u?.firstName || "Foydalanuvçi");
+  const handle = u?.username ? ` @${escapeHtml(u.username)}` : "";
+  const metaParts: string[] = [`ID <code>${userId}</code>`];
+  if (p.gender) metaParts.push(getBlindChatGenderLabel(p.gender));
+  if (p.ageGroup) metaParts.push(getBlindChatAgeLabel(p.ageGroup));
+  return `<a href="tg://user?id=${userId}">${name}</a>${handle} (${metaParts.join(" · ")})`;
+}
+
+function buildBlindChatTranscriptLines(
+  report: BlindChatReportRecord,
+  messages: BlindChatMessageRecord[]
+): string[] {
+  if (messages.length === 0) {
+    return ["<i>(Uşbu suhbatda yozilgan xabarlar topilmadi)</i>"];
+  }
+  return messages.map((m, idx) => {
+    const d = new Date(m.createdAt);
+    const hhmm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const roleLabel =
+      m.senderId === report.accusedId ? "🔴 Ayblanuvçi" : "🔵 Şikoyatçi";
+    const mark = report.reportedMsgId && m.id === report.reportedMsgId ? " ⚠️ <b>[Şikoyat]</b>" : "";
+    return `${idx + 1}. [${hhmm}] ${roleLabel}${mark}: ${escapeHtml(m.text)}`;
+  });
+}
+
+async function sendBlindChatTranscriptChunks(
+  token: string,
+  chatId: number,
+  report: BlindChatReportRecord,
+  headerHtml: string,
+  replyMarkup?: Record<string, unknown>
+): Promise<void> {
+  const messages = getBlindChatMessages(report.sessionId, 200);
+  const lines = buildBlindChatTranscriptLines(report, messages);
+  const chunks: string[] = [];
+  let current = `${headerHtml}\n\n📜 <b>Töliq yozişuv tarixi (${messages.length} xabar):</b>\n`;
+  for (const line of lines) {
+    if ((current + line + "\n").length > 3550) {
+      chunks.push(current);
+      current = "";
+    }
+    current += `${line}\n`;
+  }
+  if (current) chunks.push(current);
+
+  for (let i = 0; i < chunks.length; i++) {
+    const isLast = i === chunks.length - 1;
+    await callTelegramWithToken(token, "sendMessage", {
+      chat_id: chatId,
+      text: chunks[i],
+      parse_mode: "HTML",
+      ...(isLast && replyMarkup ? { reply_markup: replyMarkup } : {}),
+    }).catch(() => undefined);
+  }
+}
+
+async function notifyStaffBlindChatCase(
+  token: string,
+  report: BlindChatReportRecord,
+  badgeTitle: string,
+  includeFullTranscript: boolean
+): Promise<void> {
+  const staffIds = getBlindChatAuthorizedStaffIds();
+  if (staffIds.length === 0) return;
+
+  const lines = [
+    badgeTitle,
+    "",
+    `• Ariza kodi: <code>${report.id}</code>`,
+    `• 🔵 <b>Şikoyatçi:</b> ${formatBlindChatStaffUserLine(report.reporterId)}`,
+    `• 🔴 <b>Ayblanuvçi / Jabr tortgan:</b> ${formatBlindChatStaffUserLine(report.accusedId)}`,
+    `• ⚠️ <b>Şikoyat qilingan xabar:</b> ${report.reportedText ? `«${escapeHtml(report.reportedText)}»` : "<i>(aniq xabar tanlanmagan)</i>"}`,
+  ];
+  if (report.appealText) {
+    lines.push(`• 📝 <b>Ariza mazmuni:</b> «${escapeHtml(report.appealText)}»`);
+    if (report.aiDueAt && report.status === "appealed") {
+      const minsLeft = Math.max(1, Math.ceil((report.aiDueAt - Date.now()) / 60_000));
+      lines.push(`• ⏱ <b>Avto AI tahlili:</b> agar körib çiqilmasa ~${minsLeft} daqiqada AI özi hal qiladi`);
+    }
+  }
+  const headerHtml = lines.join("\n");
+  const isPending = report.status === "open" || report.status === "appealed";
+  const kb: Record<string, unknown> = {
+    inline_keyboard: isPending
+      ? [
+          [
+            { text: "✅ Asosli (jarima qolsin)", callback_data: `bchat:mod:uphold:${report.id}`, style: "danger" },
+          ],
+          [
+            { text: "↩️ Asossiz — jarima şikoyatçiga!", callback_data: `bchat:mod:reverse:${report.id}`, style: "success" },
+          ],
+          [
+            { text: "📜 Töliq çat tarixi", callback_data: `bchat:mod:transcript:${report.id}` },
+            { text: "⚖️ Barça şikoyatlar", callback_data: "bchat:mod:list:pending" },
+          ],
+        ]
+      : [
+          [
+            { text: "📜 Töliq çat tarixi", callback_data: `bchat:mod:transcript:${report.id}` },
+            { text: "⚖️ Barça şikoyatlar", callback_data: "bchat:mod:list:all" },
+          ],
+        ],
+  };
+
+  for (const sid of staffIds) {
+    if (includeFullTranscript) {
+      await sendBlindChatTranscriptChunks(token, sid, report, headerHtml, kb);
+    } else {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: sid,
+        text: headerHtml,
+        parse_mode: "HTML",
+        reply_markup: kb,
+      }).catch(() => undefined);
+    }
+  }
+}
+
+async function sendBlindChatOnboardingStep(
+  token: string,
+  chatId: number,
+  userId: number,
+  editMessageId?: number
+): Promise<void> {
+  const p = getBlindChatProfile(userId);
+  let text = "";
+  let inline_keyboard: Array<Array<Record<string, unknown>>> = [];
+
+  if (!p.gender) {
+    text = [
+      "🔥 <b>5 daqiqalik Anonim Suhbat — Anketangiz</b>",
+      "",
+      "Suhbatni boşlaşdan oldin öz jinsingiz va yoşingizni belgilang (bu malumot anonim qoladi, faqat mos raqib topişga yordam beradi).",
+      "",
+      "1/3 — <b>Özingizning jinsingizni tanlang:</b>",
+    ].join("\n");
+    inline_keyboard = [
+      BLIND_CHAT_GENDERS.map((g) => ({
+        text: g.labelUz,
+        callback_data: `bchat:set_gender:${g.key}`,
+        style: "primary",
+      })),
+      [{ text: "⬅️ İmkoniyatlar", callback_data: "eng:hub" }],
+    ];
+  } else if (!p.ageGroup) {
+    text = [
+      "🔥 <b>5 daqiqalik Anonim Suhbat — Anketangiz</b>",
+      "",
+      `• Jinsingiz: <b>${getBlindChatGenderLabel(p.gender)}</b>`,
+      "",
+      "2/3 — <b>Yoş oralig‘ingizni tanlang:</b>",
+    ].join("\n");
+    inline_keyboard = [
+      [
+        { text: "15–25 yoş", callback_data: "bchat:set_age:15-25" },
+        { text: "25–30 yoş", callback_data: "bchat:set_age:25-30" },
+      ],
+      [
+        { text: "30–35 yoş", callback_data: "bchat:set_age:30-35" },
+        { text: "35–40 yoş", callback_data: "bchat:set_age:35-40" },
+      ],
+      [{ text: "40+ yoş", callback_data: "bchat:set_age:40+" }],
+      [{ text: "↩️ Jinsni özgartiriş", callback_data: "bchat:profile_reset" }],
+    ];
+  } else {
+    text = [
+      "🔥 <b>5 daqiqalik Anonim Suhbat — Anketangiz</b>",
+      "",
+      `• Jinsingiz: <b>${getBlindChatGenderLabel(p.gender)}</b>`,
+      `• Yoşingiz: <b>${getBlindChatAgeLabel(p.ageGroup)}</b>`,
+      "",
+      "3/3 — <b>Kim bilan suhbatlaşmoqçisiz?</b>",
+    ].join("\n");
+    inline_keyboard = [
+      [
+        { text: "👨 Yigit", callback_data: "bchat:set_pref:male" },
+        { text: "👩 Qiz", callback_data: "bchat:set_pref:female" },
+      ],
+      [{ text: "🌐 Farqi yöq", callback_data: "bchat:set_pref:any", style: "success" }],
+      [{ text: "↩️ Qaytadan belgilaş", callback_data: "bchat:profile_reset" }],
+    ];
+  }
+
+  if (editMessageId) {
+    await callTelegramWithToken(token, "editMessageText", {
+      chat_id: chatId,
+      message_id: editMessageId,
+      text,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard },
+    }).catch(async () => {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard },
+      });
+    });
+    return;
+  }
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard },
+  });
+}
+
+async function sendBlindChatModPanel(
+  token: string,
+  chatId: number,
+  filter: "all" | "pending" | "resolved" = "pending",
+  editMessageId?: number
+): Promise<void> {
+  const sum = getBlindChatModerationSummary();
+  const reports = listBlindChatReports({ status: filter, limit: 10 });
+
+  const repLines = sum.topReporters.slice(0, 5).map((r) => {
+    const u = getUserById(r.userId);
+    return `  • ${escapeHtml(u?.firstName || "ID " + r.userId)} (<code>${r.userId}</code>): ${r.count} ta${r.falseCount > 0 ? ` (${r.falseCount} asossiz)` : ""}`;
+  });
+  const accLines = sum.topAccused.slice(0, 5).map((a) => {
+    const u = getUserById(a.userId);
+    return `  • ${escapeHtml(u?.firstName || "ID " + a.userId)} (<code>${a.userId}</code>): ${a.count} ta${a.clearedCount > 0 ? ` (${a.clearedCount} oqlandi)` : ""}`;
+  });
+
+  const text = [
+    "⚖️ <b>Anonim çat şikoyat va arizalar paneli</b>",
+    "",
+    `• Jami şikoyatlar: <b>${sum.totalReports}</b>`,
+    `• Kutilayotgan: <b>${sum.openCount}</b> oçiq · <b>${sum.appealedCount}</b> ariza`,
+    `• Hal qilingan: <b>${sum.upheldCount}</b> asosli · <b>${sum.reversedCount}</b> asossiz (qaytarilgan)`,
+    "",
+    ...(repLines.length > 0 ? ["🔵 <b>Şikoyat qilganlar röyxati:</b>", ...repLines, ""] : []),
+    ...(accLines.length > 0 ? ["🔴 <b>Jabr tortgan / ayblanganlar röyxati:</b>", ...accLines, ""] : []),
+    `<i>Filtr: ${filter === "pending" ? "Kutilayotgan" : filter === "resolved" ? "Hal qilingan" : "Barçasi"} (${reports.length} ta)</i>`,
+  ].join("\n");
+
+  const inline_keyboard: Array<Array<Record<string, unknown>>> = [
+    [
+      { text: filter === "pending" ? "• Kutilayotgan" : "Kutilayotgan", callback_data: "bchat:mod:list:pending" },
+      { text: filter === "resolved" ? "• Hal qilingan" : "Hal qilingan", callback_data: "bchat:mod:list:resolved" },
+      { text: filter === "all" ? "• Barçasi" : "Barçasi", callback_data: "bchat:mod:list:all" },
+    ],
+  ];
+
+  for (const r of reports) {
+    const icon =
+      r.status === "appealed"
+        ? "📝"
+        : r.status === "open"
+          ? "⚠️"
+          : r.status === "reversed" || r.status === "ai_reversed"
+            ? "↩️"
+            : "✅";
+    const accName = (getUserById(r.accusedId)?.firstName || String(r.accusedId)).slice(0, 14);
+    const repName = (getUserById(r.reporterId)?.firstName || String(r.reporterId)).slice(0, 12);
+    inline_keyboard.push([
+      {
+        text: `${icon} ${repName} → ${accName} (${r.id.slice(-4)})`,
+        callback_data: `bchat:mod:view:${r.id}`,
+      },
+    ]);
+  }
+  inline_keyboard.push([{ text: "⬅️ Boşqaruv paneli", callback_data: "adm:home" }]);
+
+  if (editMessageId) {
+    await callTelegramWithToken(token, "editMessageText", {
+      chat_id: chatId,
+      message_id: editMessageId,
+      text,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard },
+    }).catch(async () => {
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard },
+      });
+    });
+    return;
+  }
+  await callTelegramWithToken(token, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard },
+  });
+}
+
 async function sendBlindChatMenu(
   token: string,
   chatId: number,
@@ -3954,6 +4293,8 @@ async function sendBlindChatMenu(
   const active = getActiveBlindChatForUser(userId);
   const waiting = getBlindChatQueueEntry(userId);
   const usage = getBlindChatDailyUsage(userId);
+  const profile = getBlindChatProfile(userId);
+  const online = getBlindChatOnlineStats();
 
   let text = "";
   let inline_keyboard: Array<Array<Record<string, unknown>>> = [];
@@ -3963,13 +4304,27 @@ async function sendBlindChatMenu(
     const hrs = Math.floor(minsLeft / 60);
     const mins = minsLeft % 60;
     const waitStr = hrs > 0 ? `${hrs} soat ${mins} daqiqa` : `${mins} daqiqa`;
+    // Look up most recent complaint on this user so they can appeal right from the ban screen!
+    const lastReport = listBlindChatReports({ status: "all", limit: 30 }).find(
+      (r) => r.accusedId === userId && (r.status === "open" || r.status === "appealed")
+    );
     text = [
       "🚫 <b>5 daqiqalik suhbat vaqtinça bloklangan</b>",
       "",
       `Takroriy şikoyatlar (${ban.reportsCount} ta) sababli sizga vaqtinça cheklov qöyildi.`,
+      ...(lastReport?.reportedText
+        ? [`⚠️ Oxirgi şikoyat qilingan xabar: «${escapeHtml(lastReport.reportedText)}»`]
+        : []),
       `⏳ Qayta oçilişi: <b>${waitStr}</b>`,
+      "",
+      "<i>Agar şikoyat nohaq bölsa, ariza yuboring — vakolatli şaxslar yoki 35 daqiqada AI özi tekşirib adolatli hal qiladi.</i>",
     ].join("\n");
-    inline_keyboard = [[{ text: "⬅️ İmkoniyatlar", callback_data: "eng:hub" }]];
+    inline_keyboard = [
+      ...(lastReport && lastReport.status === "open"
+        ? [[{ text: "📝 Ariza yuboriş (jarimani yeçiş)", callback_data: `bchat:appeal:${lastReport.id}`, style: "primary" }]]
+        : []),
+      [{ text: "⬅️ İmkoniyatlar", callback_data: "eng:hub" }],
+    ];
   } else if (active) {
     const secsLeft = Math.max(0, Math.ceil((active.endsAt - Date.now()) / 1000));
     const mm = Math.floor(secsLeft / 60);
@@ -3981,7 +4336,7 @@ async function sendBlindChatMenu(
       `• Qolgan vaqt: <b>${mm}:${ss}</b>`,
       "",
       "Matnli xabaringizni şunday yozib yuboring — bot uni anonim tarzda suhbatdoşingizga yetkazadi.",
-      "🔒 <i>Havola, @username, telefon raqam va 18+ / sökiş avtomatik bloklanadi.</i>",
+      "Har bir kelgan xabar ostida <b>⏹ Töxtatiş</b> va <b>⚠️ Şikoyat</b> tugmalari mavjud.",
     ].join("\n");
     inline_keyboard = [
       [
@@ -3990,13 +4345,18 @@ async function sendBlindChatMenu(
       ],
       [{ text: "⬅️ İmkoniyatlar", callback_data: "eng:hub" }],
     ];
+  } else if (!isBlindChatProfileComplete(profile)) {
+    await sendBlindChatOnboardingStep(token, chatId, userId, editMessageId);
+    return;
   } else if (waiting) {
     text = [
       "🔎 <b>Suhbatdoş qidirilmoqda...</b>",
       "",
+      `🟢 Hozir onlayn: <b>${online.totalOnline} ta</b> (${online.waitingCount} kutmoqda · ${online.activeUsers} suhbatda)`,
       `• Tanlangan mavzu: <b>${getBlindChatInterestLabel(waiting.interest)}</b>`,
-      "Yangi foydalanuvçi qöşilganda bot sizlarni darhol anonim ulaydi!",
+      `• Qidirilayotgan jins: <b>${getBlindChatGenderLabel(profile.preferredGender)}</b>`,
       "",
+      "Yangi mos foydalanuvçi qöşilganda bot sizlarni darhol anonim ulaydi!",
       "<i>Kutayotganingizda limit sarflanmaydi.</i>",
     ].join("\n");
     inline_keyboard = [
@@ -4010,22 +4370,43 @@ async function sendBlindChatMenu(
     text = [
       "🔥 <b>5 daqiqalik Tasodifiy Suhbat</b>",
       "",
-      "Notaniş odam bilan 5 daqiqa anonim gaplaşing! İsm, @username va ID mutlaqo körmaydi.",
-      "• Oxirida <b>ikkingiz ham 👍</b> bossangizgina Telegram profillaringiz oçiladi",
-      "• 🛡 Havola, @username, telefon raqam, haqorat va 18+ avtomatik bloklanadi",
-      "• ⚠️ Şikoyat qilsangiz suhbat darhol yopiladi va qayta ulanmaydi",
-      "",
+      `🟢 Hozir onlayn: <b>${online.totalOnline} ta</b> (${online.waitingCount} kutmoqda · ${online.activeUsers} suhbatda)`,
+      `• Siz: <b>${getBlindChatGenderLabel(profile.gender)}</b>, ${getBlindChatAgeLabel(profile.ageGroup)}`,
+      `• Qidiryapman: <b>${getBlindChatGenderLabel(profile.preferredGender)}</b>`,
       quotaLine,
       "",
-      "Qiziqişingizni tanlang:",
+      "• Oxirida <b>ikkingiz ham 👍</b> bossangizgina Telegram profillaringiz oçiladi",
+      "• 🛡 Havola, @username, telefon raqam, haqorat va 18+ avtomatik bloklanadi",
+      "• ⚖️ Nohaqlik bölsa ariza yuboring — 35 daqiqada admin yoki AI tekşiradi",
+      "",
+      "Qiziqiş mavzuyingizni tanlang:",
     ].join("\n");
+
     const [anyMeta, ...topicMetas] = BLIND_CHAT_INTERESTS;
+    const anyWait = online.byInterest[anyMeta.key] || 0;
     inline_keyboard = [
-      [{ text: anyMeta.labelUz, callback_data: `bchat:go:${anyMeta.key}`, style: "success" }],
-      topicMetas.slice(0, 2).map((m) => ({ text: m.labelUz, callback_data: `bchat:go:${m.key}` })),
-      topicMetas.slice(2, 4).map((m) => ({ text: m.labelUz, callback_data: `bchat:go:${m.key}` })),
-      [{ text: "⬅️ İmkoniyatlar", callback_data: "eng:hub" }],
+      [
+        {
+          text: anyWait > 0 ? `${anyMeta.labelUz} (${anyWait})` : anyMeta.labelUz,
+          callback_data: `bchat:go:${anyMeta.key}`,
+          style: "success",
+        },
+      ],
     ];
+    for (let i = 0; i < topicMetas.length; i += 2) {
+      const pair = topicMetas.slice(i, i + 2).map((m) => {
+        const cnt = online.byInterest[m.key] || 0;
+        return {
+          text: cnt > 0 ? `${m.labelUz} (${cnt})` : m.labelUz,
+          callback_data: `bchat:go:${m.key}`,
+        };
+      });
+      inline_keyboard.push(pair);
+    }
+    inline_keyboard.push([
+      { text: "⚙️ Profilim (Jins/Yoş)", callback_data: "bchat:profile_reset" },
+      { text: "⬅️ İmkoniyatlar", callback_data: "eng:hub" },
+    ]);
   }
 
   if (editMessageId) {
@@ -6503,6 +6884,7 @@ export function buildAdminHomePayload(
       ]);
       rows.push([
         { text: `📨 Zayafkalar (${countAllPendingJoinRequests()})`, callback_data: "adm:join_reqs" },
+        { text: `⚖️ Anonim şikoyatlar (${countPendingBlindChatReports()})`, callback_data: "bchat:mod:list:pending" },
       ]);
     }
     rows.push([
@@ -6531,6 +6913,11 @@ export function buildAdminHomePayload(
     }
     if (!isPersonalBot && (hasImp || hasMov)) {
       adminToolRow.push({ text: `📡 Admin kanallar (${adminChCount})`, callback_data: "adm:admin_channels" });
+    }
+    if (!isPersonalBot) {
+      rows.push([
+        { text: `⚖️ Anonim şikoyatlar (${countPendingBlindChatReports()})`, callback_data: "bchat:mod:list:pending" },
+      ]);
     }
     adminToolRow.push({ text: "🔗 Admin linkim (/add)", callback_data: "adm:set_my_link" });
     rows.push(adminToolRow);
@@ -14991,6 +15378,41 @@ export async function handleTelegramUpdate(
       return;
     }
 
+    // Blind chat appeal reason submission mode
+    if (!isPersonalBot && activeMode === "bchat_appeal_reason" && textRaw && !textRaw.startsWith("/")) {
+      const reportId = pendingBlindChatAppealReportId.get(userId);
+      userDialogModes.set(mKey, "idle");
+      pendingBlindChatAppealReportId.delete(userId);
+      if (!reportId) return;
+      const appRes = submitBlindChatAppeal(reportId, userId, textRaw);
+      if (!appRes.ok || !appRes.report) {
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: `⚠️ ${appRes.errorUz || "Ariza yuborilmadi."}`,
+        });
+        return;
+      }
+      await callTelegramWithToken(token, "sendMessage", {
+        chat_id: chatId,
+        text: [
+          "✅ <b>Arizangiz vakolatli şaxslarga yuborildi!</b>",
+          "",
+          `• Ariza kodi: <code>${appRes.report.id}</code>`,
+          "• Yozişuv tarixingiz nuqtasigaça yuborildi.",
+          "• Agar <b>35 daqiqa</b> içida admin körib çiqmasa, <b>AI özi tahlil qilib</b> adolatli xulosa çiqaradi.",
+          "• Agar haq bölib çiqsangiz, jarimangiz yeçiladi va şikoyat qilgan odamga uriladi.",
+        ].join("\n"),
+        parse_mode: "HTML",
+      });
+      await notifyStaffBlindChatCase(
+        token,
+        appRes.report,
+        "📝 <b>YANGI ARIZA — Jarimani yeçiş sörovi (Anonim çat)</b>",
+        true
+      );
+      return;
+    }
+
     // Active 5-minute Anonymous Blind Chat relay (main bot private chats only)
     if (
       !isPersonalBot &&
@@ -15017,10 +15439,27 @@ export async function handleTelegramUpdate(
         }
         const partnerId = getBlindChatPartner(activeBlind, userId);
         if (partnerId) {
+          const loggedMsg = recordBlindChatMessage({
+            sessionId: activeBlind.id,
+            senderId: userId,
+            text: textRaw,
+          });
           const sent = await callTelegramWithToken<{ message_id?: number }>(token, "sendMessage", {
             chat_id: partnerId,
             text: `💬 <i>Notaniş:</i> ${escapeHtml(textRaw)}`,
             parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: "⏹ Töxtatiş", callback_data: "bchat:end" },
+                  {
+                    text: "⚠️ Şikoyat",
+                    callback_data: `bchat:report:${activeBlind.id}:${loggedMsg.id}`,
+                    style: "danger",
+                  },
+                ],
+              ],
+            },
           }).catch(() => null);
           if (!sent?.message_id) {
             finishBlindChatSession(activeBlind.id, "manual");
@@ -16370,6 +16809,193 @@ export async function handleTelegramUpdate(
         return;
       }
       const isUnlimitedBlind = Boolean(isStaff || isUserPremium(userId));
+
+      // ===== Moderation panel (authorized staff only!) =====
+      if (data.startsWith("bchat:mod:")) {
+        if (!isStaff) {
+          await callTelegramWithToken(token, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text: "Bu bölim faqat vakolatli şaxslar uçun!",
+            show_alert: true,
+          }).catch(() => undefined);
+          return;
+        }
+        if (data.startsWith("bchat:mod:list:")) {
+          const rawFilter = data.slice("bchat:mod:list:".length);
+          const filter =
+            rawFilter === "all" || rawFilter === "resolved" ? rawFilter : "pending";
+          await sendBlindChatModPanel(token, chatId, filter, cq.message?.message_id);
+          return;
+        }
+        if (data.startsWith("bchat:mod:view:")) {
+          const rid = data.slice("bchat:mod:view:".length);
+          const rep = getBlindChatReportById(rid);
+          if (!rep) return;
+          const badge =
+            rep.status === "appealed"
+              ? "📝 <b>ARIZA — Körib çiqiş kutilmoqda</b>"
+              : rep.status === "open"
+                ? "⚠️ <b>ŞİKOYAT — Körib çiqiş kutilmoqda</b>"
+                : rep.status === "reversed" || rep.status === "ai_reversed"
+                  ? "↩️ <b>HAL QİLİNGAN — Asossiz (jarima şikoyatçiga ötdi)</b>"
+                  : "✅ <b>HAL QİLİNGAN — Asosli (jarima öz kuçida)</b>";
+          const headerLines = [
+            badge,
+            "",
+            `• Kod: <code>${rep.id}</code>`,
+            `• 🔵 <b>Şikoyatçi:</b> ${formatBlindChatStaffUserLine(rep.reporterId)}`,
+            `• 🔴 <b>Ayblanuvçi:</b> ${formatBlindChatStaffUserLine(rep.accusedId)}`,
+            `• ⚠️ <b>Xabar:</b> ${rep.reportedText ? `«${escapeHtml(rep.reportedText)}»` : "<i>(belgilanmagan)</i>"}`,
+            ...(rep.appealText ? [`• 📝 <b>Ariza:</b> «${escapeHtml(rep.appealText)}»`] : []),
+            ...(rep.reviewedBy ? [`• 🛡 <b>Körib çiqdi:</b> ${escapeHtml(rep.reviewedBy)}`] : []),
+            ...(rep.reviewedNote ? [`• 💬 <b>Xulosa:</b> ${escapeHtml(rep.reviewedNote)}`] : []),
+          ];
+          const isPending = rep.status === "open" || rep.status === "appealed";
+          await sendBlindChatTranscriptChunks(token, chatId, rep, headerLines.join("\n"), {
+            inline_keyboard: isPending
+              ? [
+                  [
+                    { text: "✅ Asosli (jarima qolsin)", callback_data: `bchat:mod:uphold:${rep.id}`, style: "danger" },
+                  ],
+                  [
+                    { text: "↩️ Asossiz — jarima şikoyatçiga!", callback_data: `bchat:mod:reverse:${rep.id}`, style: "success" },
+                  ],
+                  [{ text: "⬅️ Röyxatga qaytiş", callback_data: "bchat:mod:list:pending" }],
+                ]
+              : [[{ text: "⬅️ Röyxatga qaytiş", callback_data: "bchat:mod:list:all" }]],
+          });
+          return;
+        }
+        if (data.startsWith("bchat:mod:transcript:")) {
+          const rid = data.slice("bchat:mod:transcript:".length);
+          const rep = getBlindChatReportById(rid);
+          if (!rep) return;
+          await sendBlindChatTranscriptChunks(
+            token,
+            chatId,
+            rep,
+            `📜 <b>Anonim çat tarixi</b> · <code>${rep.id}</code>\n🔵 Şikoyatçi: ${formatBlindChatStaffUserLine(rep.reporterId)}\n🔴 Ayblanuvçi: ${formatBlindChatStaffUserLine(rep.accusedId)}`
+          );
+          return;
+        }
+        if (data.startsWith("bchat:mod:uphold:")) {
+          const rid = data.slice("bchat:mod:uphold:".length);
+          const reviewer = cq.from?.first_name ? `${cq.from.first_name} (Admin)` : `Admin ${userId}`;
+          const res = resolveBlindChatReport({
+            reportId: rid,
+            verdict: "uphold",
+            reviewerLabel: reviewer,
+            noteUz: "Vakolatli şaxs yozişuv tarixini tekşirib, şikoyatni asosli deb topdi.",
+            isAi: false,
+          });
+          if (!res.ok || !res.report) {
+            await callTelegramWithToken(token, "answerCallbackQuery", {
+              callback_query_id: cq.id,
+              text: "Bu şikoyat allaqaçon hal qilingan.",
+              show_alert: true,
+            }).catch(() => undefined);
+            return;
+          }
+          await callTelegramWithToken(token, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text: "✅ Şikoyat asosli deb topildi.",
+            show_alert: true,
+          }).catch(() => undefined);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: res.report.accusedId,
+            text: `✅ <b>Arizangiz körib çiqildi (${escapeHtml(reviewer)}):</b>\nYozişuv tarixi tekşirildi — şikoyat asosli deb topildi va jarima öz kuçida qoldi.`,
+            parse_mode: "HTML",
+          }).catch(() => undefined);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: res.report.reporterId,
+            text: "✅ <b>Şikoyatingiz tasdiqlandi.</b>\nVakolatli şaxslar suhbat tarixini tekşirib, şikoyatingizni asosli deb topdi. Rahmat!",
+            parse_mode: "HTML",
+          }).catch(() => undefined);
+          await sendBlindChatModPanel(token, chatId, "pending");
+          return;
+        }
+        if (data.startsWith("bchat:mod:reverse:")) {
+          const rid = data.slice("bchat:mod:reverse:".length);
+          const reviewer = cq.from?.first_name ? `${cq.from.first_name} (Admin)` : `Admin ${userId}`;
+          const res = resolveBlindChatReport({
+            reportId: rid,
+            verdict: "reverse",
+            reviewerLabel: reviewer,
+            noteUz: "Heç qanday nomaqbul söz topilmadi — jarima yeçildi va asossiz şikoyat qilgan tomonga urildi.",
+            isAi: false,
+          });
+          if (!res.ok || !res.report) {
+            await callTelegramWithToken(token, "answerCallbackQuery", {
+              callback_query_id: cq.id,
+              text: "Bu şikoyat allaqaçon hal qilingan.",
+              show_alert: true,
+            }).catch(() => undefined);
+            return;
+          }
+          await callTelegramWithToken(token, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text: "↩️ Jarima yeçildi va şikoyat qilgan odamga urildi!",
+            show_alert: true,
+          }).catch(() => undefined);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: res.report.accusedId,
+            text: [
+              "🎉 <b>Arizangiz qanoatlantirildi!</b>",
+              "",
+              `Vakolatli şaxs (${escapeHtml(reviewer)}) yozişuv tarixini tekşirdi — sizda heç qanday nomaqbul söz topilmadi.`,
+              "✅ Jarimangiz darhol olib taşlandi va asossiz şikoyat qilgan odamga urildi!",
+            ].join("\n"),
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "🔥 Suhbatga qaytiş", callback_data: "bchat:menu", style: "success" }],
+              ],
+            },
+          }).catch(() => undefined);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: res.report.reporterId,
+            text: [
+              "🚫 <b>Asossiz şikoyat uçun jarima!</b>",
+              "",
+              "Yozişuv tarixi vakolatli şaxslar tomonidan tekşirildi — suhbatdoşingiz qoidani buzmagan.",
+              "Yolğon / asossiz şikoyat yuborganingiz sababli 5 daqiqalik suhbat sizga <b>24 soatga</b> bloklandi!",
+            ].join("\n"),
+            parse_mode: "HTML",
+          }).catch(() => undefined);
+          await sendBlindChatModPanel(token, chatId, "pending");
+          return;
+        }
+        return;
+      }
+
+      // ===== Profile onboarding (Gender -> Age Bracket -> Preferred Gender) =====
+      if (data === "bchat:profile_reset") {
+        upsertBlindChatProfile(userId, { gender: null, ageGroup: null, preferredGender: null });
+        await sendBlindChatOnboardingStep(token, chatId, userId, cq.message?.message_id);
+        return;
+      }
+      if (data.startsWith("bchat:set_gender:")) {
+        const g = normalizeBlindChatGender(data.slice("bchat:set_gender:".length));
+        if (!g) return;
+        upsertBlindChatProfile(userId, { gender: g });
+        await sendBlindChatOnboardingStep(token, chatId, userId, cq.message?.message_id);
+        return;
+      }
+      if (data.startsWith("bchat:set_age:")) {
+        const a = normalizeBlindChatAgeGroup(data.slice("bchat:set_age:".length));
+        if (!a) return;
+        upsertBlindChatProfile(userId, { ageGroup: a });
+        await sendBlindChatOnboardingStep(token, chatId, userId, cq.message?.message_id);
+        return;
+      }
+      if (data.startsWith("bchat:set_pref:")) {
+        const pref = normalizeBlindChatPreferredGender(data.slice("bchat:set_pref:".length));
+        if (!pref) return;
+        upsertBlindChatProfile(userId, { preferredGender: pref });
+        await sendBlindChatMenu(token, chatId, userId, isUnlimitedBlind, cq.message?.message_id);
+        return;
+      }
+
       if (data === "bchat:menu") {
         await sendBlindChatMenu(token, chatId, userId, isUnlimitedBlind);
         return;
@@ -16396,6 +17022,11 @@ export async function handleTelegramUpdate(
         return;
       }
       if (data.startsWith("bchat:go:")) {
+        const myProfile = getBlindChatProfile(userId);
+        if (!isBlindChatProfileComplete(myProfile)) {
+          await sendBlindChatOnboardingStep(token, chatId, userId, cq.message?.message_id);
+          return;
+        }
         const chosenInterest = data.slice("bchat:go:".length);
         const res = enqueueOrMatchBlindChat({
           userId,
@@ -16428,29 +17059,35 @@ export async function handleTelegramUpdate(
           await sendBlindChatMenu(token, chatId, userId, isUnlimitedBlind, cq.message?.message_id);
           return;
         }
-        const startText = [
-          "🔥 <b>Suhbatdoş topildi!</b>",
-          "",
-          `• Mavzu: <b>${getBlindChatInterestLabel(res.interest)}</b>`,
-          "• Vaqt: <b>5 daqiqa</b> (1 daqiqa qolganda ogohlantiramiz)",
-          "• İsm va @username yopiq — faqat ikkingiz ham 👍 bossangiz oçiladi",
-          "",
-          "<i>Salom deb yozib boşlang!</i>",
-        ].join("\n");
-        const startKb = {
-          inline_keyboard: [
-            [
-              { text: "⏹ Suhbatni tugatiş", callback_data: "bchat:end" },
-              { text: "⚠️ Şikoyat", callback_data: `bchat:report:${res.session.id}`, style: "danger" },
-            ],
-          ],
-        };
-        for (const uid of [res.session.userA, res.session.userB]) {
+        const pA = getBlindChatProfile(res.session.userA);
+        const pB = getBlindChatProfile(res.session.userB);
+        for (const [uid, partnerProf] of [
+          [res.session.userA, pB],
+          [res.session.userB, pA],
+        ] as const) {
+          const startText = [
+            "🔥 <b>Suhbatdoş topildi!</b>",
+            "",
+            `• Suhbatdoş: <b>${getBlindChatGenderLabel(partnerProf.gender)}</b>, ${getBlindChatAgeLabel(partnerProf.ageGroup)}`,
+            `• Mavzu: <b>${getBlindChatInterestLabel(res.interest)}</b>`,
+            "• Vaqt: <b>5 daqiqa</b> (1 daqiqa qolganda ogohlantiramiz)",
+            "• İsm va @username yopiq — faqat ikkingiz ham 👍 bossangiz oçiladi",
+            "• Har bir kelgan xabar ostida <b>⏹ Töxtatiş</b> va <b>⚠️ Şikoyat</b> tugmalari çiqadi",
+            "",
+            "<i>Salom deb yozib boşlang!</i>",
+          ].join("\n");
           await callTelegramWithToken(token, "sendMessage", {
             chat_id: uid,
             text: startText,
             parse_mode: "HTML",
-            reply_markup: startKb,
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: "⏹ Suhbatni tugatiş", callback_data: "bchat:end" },
+                  { text: "⚠️ Şikoyat", callback_data: `bchat:report:${res.session.id}`, style: "danger" },
+                ],
+              ],
+            },
           }).catch(() => undefined);
         }
         return;
@@ -16544,9 +17181,11 @@ export async function handleTelegramUpdate(
         return;
       }
       if (data.startsWith("bchat:report:")) {
-        const sid = data.slice("bchat:report:".length);
-        const rep = reportBlindChatPartner(sid, userId);
-        if (!rep.ok || !rep.partnerId) return;
+        const parts = data.slice("bchat:report:".length).split(":");
+        const sid = parts[0];
+        const msgId = parts[1] || null;
+        const rep = reportBlindChatPartner(sid, userId, Date.now(), msgId);
+        if (!rep.ok || !rep.partnerId || !rep.report) return;
         await callTelegramWithToken(token, "answerCallbackQuery", {
           callback_query_id: cq.id,
           text: "⚠️ Şikoyat qabul qilindi. Suhbat yopildi.",
@@ -16554,7 +17193,11 @@ export async function handleTelegramUpdate(
         }).catch(() => undefined);
         await callTelegramWithToken(token, "sendMessage", {
           chat_id: chatId,
-          text: "✅ <b>Şikoyatingiz qabul qilindi.</b>\nSuhbat darhol yopildi va bu odam bilan qayta ulanmaysiz.",
+          text: [
+            "✅ <b>Şikoyatingiz qabul qilindi va vakolatli şaxslarga yuborildi.</b>",
+            "Suhbat darhol yopildi va bu odam bilan qayta ulanmaysiz.",
+            "<i>Eslatma: agar şikoyatingiz asossiz deb topilsa, jarima sizga qöllaniladi.</i>",
+          ].join("\n"),
           parse_mode: "HTML",
           reply_markup: {
             inline_keyboard: [
@@ -16562,13 +17205,79 @@ export async function handleTelegramUpdate(
             ],
           },
         });
+        const offendingLine = rep.report.reportedText
+          ? `\n\n⚠️ <b>Şikoyat qilingan xabaringiz:</b>\n«${escapeHtml(rep.report.reportedText)}»`
+          : "";
         await callTelegramWithToken(token, "sendMessage", {
           chat_id: rep.partnerId,
-          text: rep.banned
-            ? "🚫 <b>Takroriy şikoyatlar sababli</b> 5 daqiqalik suhbat siz uçun <b>24 soatga</b> bloklandi."
-            : "⚠️ Suhbatdoşingiz şikoyat yubordi va suhbat yopildi. Iltimos, qoidalarga amal qiling (yana 1 şikoyatda 24 soatlik blok).",
+          text: [
+            rep.banned
+              ? "🚫 <b>Takroriy şikoyatlar sababli</b> 5 daqiqalik suhbat siz uçun <b>24 soatga</b> bloklandi."
+              : "⚠️ Suhbatdoşingiz sizning xabaringiz ustidan şikoyat yubordi va suhbat yopildi (yana 1 şikoyatda 24 soatlik blok).",
+            offendingLine,
+            "",
+            "<i>Agar sizda heç qanday noqbul söz bölmasa, quyidagi tugma orqali ariza yuboring — vakolatli şaxslar yoki 35 daqiqada AI tekşirib jarimani yeçadi va şikoyat qiluvçiga uradi.</i>",
+          ].join("\n"),
           parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: "📝 Ariza yuboriş (jarimani yeçiş)",
+                  callback_data: `bchat:appeal:${rep.report.id}`,
+                  style: "primary",
+                },
+              ],
+            ],
+          },
         }).catch(() => undefined);
+
+        // Immediately notify authorized staff with BOTH users & transcript button
+        void notifyStaffBlindChatCase(
+          token,
+          rep.report,
+          "⚠️ <b>YANGİ ŞİKOYAT — Anonim çat</b>",
+          false
+        );
+        return;
+      }
+      if (data.startsWith("bchat:appeal:")) {
+        const rid = data.slice("bchat:appeal:".length);
+        const rep = getBlindChatReportById(rid);
+        if (!rep || rep.accusedId !== userId) {
+          await callTelegramWithToken(token, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text: "Bu şikoyat böyiça ariza yuborib bölmaydi.",
+            show_alert: true,
+          }).catch(() => undefined);
+          return;
+        }
+        if (rep.status !== "open") {
+          await callTelegramWithToken(token, "answerCallbackQuery", {
+            callback_query_id: cq.id,
+            text:
+              rep.status === "appealed"
+                ? "Arizangiz allaqaçon yuborilgan va körib çiqilmoqda!"
+                : "Bu şikoyat allaqaçon körib çiqilgan.",
+            show_alert: true,
+          }).catch(() => undefined);
+          return;
+        }
+        pendingBlindChatAppealReportId.set(userId, rid);
+        userDialogModes.set(mKey, "bchat_appeal_reason");
+        await callTelegramWithToken(token, "sendMessage", {
+          chat_id: chatId,
+          text: [
+            "📝 <b>Ariza yuboriş (jarimani yeçiş)</b>",
+            "",
+            rep.reportedText
+              ? `Şikoyat qilingan xabar: «${escapeHtml(rep.reportedText)}»\n`
+              : "",
+            "Qisqača tushuntirib yozing — nega bu şikoyat nohaq deb hisoblaysiz?",
+            "<i>Sizning xabaringiz bilan birga ikkovingizning töliq yozişuv tarixingiz nuqtasigaça vakolatli şaxslarga yuboriladi. 35 daqiqa içida körib çiqilmasa, AI özi tahlil qilib xulosa çiqaradi.</i>",
+          ].join("\n"),
+          parse_mode: "HTML",
+        });
         return;
       }
       return;
@@ -21533,6 +22242,79 @@ export async function initTelegramBotOnBoot(): Promise<void> {
         }
         for (const s of expiredSessions) {
           void sendBlindChatDecisionPrompt(tk, s);
+        }
+
+        // 35-minute automatic AI review for unresolved blind-chat appeals
+        const dueAppeals = listDueAiAppealReports();
+        for (const rep of dueAppeals) {
+          if (aiBlindChatReviewInFlight.has(rep.id)) continue;
+          aiBlindChatReviewInFlight.add(rep.id);
+          void (async () => {
+            try {
+              const msgs = getBlindChatMessages(rep.sessionId, 200);
+              const aiRes = await reviewBlindChatAppealWithAi({
+                report: rep,
+                messages: msgs,
+              });
+              const resolved = resolveBlindChatReport({
+                reportId: rep.id,
+                verdict: aiRes.verdict,
+                reviewerLabel: aiRes.usedGemini ? "AI (Gemini · 35 daq.)" : "AI Tizimi (35 daq.)",
+                noteUz: aiRes.reasonUz,
+                isAi: true,
+              });
+              if (!resolved.ok || !resolved.report) return;
+              if (aiRes.verdict === "reverse") {
+                await callTelegramWithToken(tk, "sendMessage", {
+                  chat_id: rep.accusedId,
+                  text: [
+                    "🤖 <b>AI 35 daqiqalik xulosa — Arizangiz qanoatlantirildi!</b>",
+                    "",
+                    escapeHtml(aiRes.reasonUz),
+                    "✅ Jarimangiz olib taşlandi va asossiz şikoyat qilgan tomonga ötkazildi.",
+                  ].join("\n"),
+                  parse_mode: "HTML",
+                }).catch(() => undefined);
+                await callTelegramWithToken(tk, "sendMessage", {
+                  chat_id: rep.reporterId,
+                  text: [
+                    "🤖 <b>AI 35 daqiqalik xulosa — Asossiz şikoyat jarimasi!</b>",
+                    "",
+                    escapeHtml(aiRes.reasonUz),
+                    "🚫 Asossiz şikoyat yuborganingiz sababli 5 daqiqalik suhbat sizga <b>24 soatga</b> bloklandi.",
+                  ].join("\n"),
+                  parse_mode: "HTML",
+                }).catch(() => undefined);
+              } else {
+                await callTelegramWithToken(tk, "sendMessage", {
+                  chat_id: rep.accusedId,
+                  text: [
+                    "🤖 <b>AI 35 daqiqalik xulosa — Jarima öz kuçida qoldi</b>",
+                    "",
+                    escapeHtml(aiRes.reasonUz),
+                  ].join("\n"),
+                  parse_mode: "HTML",
+                }).catch(() => undefined);
+                await callTelegramWithToken(tk, "sendMessage", {
+                  chat_id: rep.reporterId,
+                  text: [
+                    "🤖 <b>AI 35 daqiqalik xulosa — Şikoyatingiz asosli deb topildi</b>",
+                    "",
+                    escapeHtml(aiRes.reasonUz),
+                  ].join("\n"),
+                  parse_mode: "HTML",
+                }).catch(() => undefined);
+              }
+              await notifyStaffBlindChatCase(
+                tk,
+                resolved.report,
+                `🤖 <b>AI AVTO-XULOSA (35 daq.) — ${aiRes.verdict === "reverse" ? "Asossiz (qaytarildi)" : "Asosli (tasdiqlandi)"}</b>`,
+                false
+              );
+            } finally {
+              aiBlindChatReviewInFlight.delete(rep.id);
+            }
+          })();
         }
       } catch {
         // safe fallback

@@ -6338,5 +6338,123 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(appSrc.includes("ARENA_RANK_TIERS"));
     assert.ok(appSrc.includes("5 ta martaba"));
   });
+
+  it("75. Upgraded 5-min Anonymous Chat: gender/age/pref matching, 13 interests, live online count, per-msg buttons, appeals, penalty reversal, and 35-min AI review", async () => {
+    const bc = await import("../server/blindChat.js");
+    bc.ensureBlindChatSchema();
+
+    // 1. Verify expanded interests (12 topics + any = 13) and exact 5 age brackets
+    assert.equal(bc.BLIND_CHAT_INTERESTS.length, 13);
+    assert.deepEqual(
+      bc.BLIND_CHAT_AGE_GROUPS.map((a) => a.key),
+      ["15-25", "25-30", "30-35", "35-40", "40+"]
+    );
+    assert.equal(bc.BLIND_CHAT_AI_APPEAL_DELAY_MS, 35 * 60_000);
+
+    // 2. Verify mutual gender matching (male looking for female matches female looking for male, NOT male looking for female!)
+    const uM1 = 750101;
+    const uM2 = 750102;
+    const uF1 = 750103;
+    const t0 = Date.now() + 500_000;
+
+    bc.upsertBlindChatProfile(uM1, { gender: "male", ageGroup: "15-25", preferredGender: "female" }, t0);
+    bc.upsertBlindChatProfile(uM2, { gender: "male", ageGroup: "25-30", preferredGender: "female" }, t0);
+    bc.upsertBlindChatProfile(uF1, { gender: "female", ageGroup: "15-25", preferredGender: "male" }, t0);
+    assert.equal(bc.isBlindChatProfileComplete(bc.getBlindChatProfile(uM1)), true);
+
+    const q1 = bc.enqueueOrMatchBlindChat({ userId: uM1, interest: "tech", isUnlimited: true, nowMs: t0 });
+    assert.equal(q1.status, "waiting");
+    const q2 = bc.enqueueOrMatchBlindChat({ userId: uM2, interest: "tech", isUnlimited: true, nowMs: t0 + 10 });
+    assert.equal(q2.status, "waiting"); // Incompatible genders do NOT match
+
+    const online = bc.getBlindChatOnlineStats(t0 + 20);
+    assert.ok(online.waitingCount >= 2);
+    assert.ok(online.byInterest.tech >= 2);
+    assert.ok(online.totalOnline >= 2);
+
+    const matched = bc.enqueueOrMatchBlindChat({ userId: uF1, interest: "tech", isUnlimited: true, nowMs: t0 + 30 });
+    assert.equal(matched.status, "matched");
+    assert.equal(matched.partnerId, uM1);
+    bc.leaveBlindChatQueue(uM2);
+
+    // 3. Log messages verbatim & report specific message
+    const m1 = bc.recordBlindChatMessage({
+      sessionId: matched.session.id,
+      senderId: uM1,
+      text: "Assalomu alaykum, yaxşimisiz?",
+      createdAt: t0 + 100,
+    });
+    const m2 = bc.recordBlindChatMessage({
+      sessionId: matched.session.id,
+      senderId: uF1,
+      text: "Va alaykum assalom, rahmat!",
+      createdAt: t0 + 200,
+    });
+    const transcript = bc.getBlindChatMessages(matched.session.id);
+    assert.equal(transcript.length, 2);
+    assert.equal(transcript[0].id, m1.id);
+    assert.equal(transcript[1].id, m2.id);
+
+    // uF1 falsely reports uM1's polite message m1
+    const rep = bc.reportBlindChatPartner(matched.session.id, uF1, t0 + 300, m1.id);
+    assert.equal(rep.ok, true);
+    assert.ok(rep.report);
+    assert.equal(rep.report.reportedMsgId, m1.id);
+    assert.equal(rep.report.reportedText, "Assalomu alaykum, yaxşimisiz?");
+    assert.equal(bc.getBlindChatBan(uM1, t0 + 300).reportsCount, 1);
+
+    // 4. Accused (uM1) submits appeal -> scheduled for 35-min AI review
+    const app = bc.submitBlindChatAppeal(rep.report.id, uM1, "Heç qanday yomon söz yozmadim, salom berdim xolos.", t0 + 400);
+    assert.equal(app.ok, true);
+    assert.equal(app.report?.status, "appealed");
+    assert.equal(app.report?.aiDueAt, t0 + 400 + 35 * 60_000);
+    assert.equal(bc.listDueAiAppealReports(t0 + 400 + 34 * 60_000).some((r) => r.id === rep.report!.id), false);
+    assert.equal(bc.listDueAiAppealReports(t0 + 400 + 35 * 60_000).some((r) => r.id === rep.report!.id), true);
+
+    // 5. Fallback AI review (no key needed) reverses false complaint & penalizes false reporter uF1!
+    const savedKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    const aiOut = await bc.reviewBlindChatAppealWithAi({
+      report: app.report!,
+      messages: transcript,
+    });
+    if (savedKey !== undefined) process.env.GEMINI_API_KEY = savedKey;
+    assert.equal(aiOut.verdict, "reverse");
+
+    const resolved = bc.resolveBlindChatReport({
+      reportId: rep.report.id,
+      verdict: "reverse",
+      reviewerLabel: "AI (35 daq.)",
+      noteUz: aiOut.reasonUz,
+      isAi: true,
+      nowMs: t0 + 400 + 35 * 60_000,
+    });
+    assert.equal(resolved.ok, true);
+    assert.equal(resolved.report?.status, "ai_reversed");
+    // Accused cleared, false reporter immediately banned for 24h!
+    assert.equal(bc.getBlindChatBan(uM1, t0 + 500).reportsCount, 0);
+    assert.equal(bc.getBlindChatBan(uF1, t0 + 500).banned, true);
+
+    // 6. Moderation summary lists both reporters and accused users
+    const summary = bc.getBlindChatModerationSummary();
+    assert.ok(summary.totalReports >= 1);
+    assert.ok(summary.reversedCount >= 1);
+    assert.ok(summary.topReporters.some((r) => r.userId === uF1 && r.falseCount >= 1));
+    assert.ok(summary.topAccused.some((a) => a.userId === uM1 && a.clearedCount >= 1));
+
+    // 7. Static checks on server/telegram.ts wiring
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes("bchat:report:${activeBlind.id}:${loggedMsg.id}"));
+    assert.ok(tgSrc.includes("bchat:appeal:"));
+    assert.ok(tgSrc.includes("bchat:mod:reverse:"));
+    assert.ok(tgSrc.includes("bchat:mod:uphold:"));
+    assert.ok(tgSrc.includes("bchat:mod:list:pending"));
+    assert.ok(tgSrc.includes("bchat:set_gender:"));
+    assert.ok(tgSrc.includes("bchat:set_age:15-25"));
+    assert.ok(tgSrc.includes("bchat:set_age:40+"));
+    assert.ok(tgSrc.includes("bchat:set_pref:"));
+    assert.ok(tgSrc.includes("listDueAiAppealReports()"));
+    assert.ok(tgSrc.includes("Anonim şikoyatlar"));
+  });
 });
 
