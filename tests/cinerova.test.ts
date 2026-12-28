@@ -4776,7 +4776,7 @@ describe("CINEROVA Platform Testlari", () => {
         ["👑 Premium", "👤 Profil va Aloqa"],
         ["🤖 AI Yordamçi", "📊 Statistika"],
         ["♟ Öyinlar va Çat", "🤖 Şaxsiy bot oçiş"],
-        ["✨ İmkoniyatlar"],
+        ["✨ İmkoniyatlar", "🎁 Referal (VIP)"],
       ]
     );
     const flatLabels = userKb.keyboard.flat().map((b) => b.text);
@@ -5798,6 +5798,180 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(arenaMod.MOVIE_UPLOAD_MAX_BYTES > 1024 * 1024 * 1024, "Software upload cap must exceed 1 GB");
     const serverSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
     assert.ok(serverSrc.includes("TELEGRAM_BOT_API_BASE"), "Server must support Local Bot API server for >20MB files");
+  });
+
+  it("67. Boşqa içiga tugma va öşa tugmaga AI buzmasdan kino qöşiş (forceCategoryId + tugmalar röyxati)", async () => {
+    const dbMod = await import("../server/database.ts");
+    const tgMod = await import("../server/telegram.ts");
+
+    // 1. Create a custom sub-button inside 'boshqa'
+    const subCat = dbMod.addCategory({
+      name: "🎌 Anime Sinov",
+      description: "Boşqa içidagi maxsus bölim",
+      parentId: "boshqa",
+      isHidden: false,
+    });
+    assert.equal(subCat.parentId, "boshqa");
+
+    // 2. Upload a movie explicitly forced into subCat.id — must NOT be redirected to 'kino' or 'serial'
+    const upRes = dbMod.smartUpsertMovieOrPart({
+      rawTitleOrCaption: "Avatar 2 Sinov Boşqa",
+      categoryId: subCat.id,
+      forceCategoryId: subCat.id,
+      actorName: "Founder",
+    });
+    assert.equal(upRes.movie.categoryId, subCat.id, "Explicit Boşqa sub-button must strictly receive the movie");
+
+    // 3. Admin category picker displays 'Boşqa → ...' button cleanly
+    const picker = tgMod.buildAdminCategoryPickerMarkup();
+    const flatBtns = picker.inline_keyboard.flat();
+    assert.ok(
+      flatBtns.some((b) => b.callback_data === `adm_add_cat:${subCat.id}` && b.text.includes("Boşqa →")),
+      "Picker must expose clickable Boşqa sub-button"
+    );
+
+    // 4. Static checks: explicit category never cleared to undefined forceCategoryId
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.equal(
+      tgSrc.includes('forceCategoryId: catId === "auto" ? aiClass.categoryId : undefined'),
+      false,
+      "All explicit category uploads must pass forceCategoryId"
+    );
+    assert.equal(
+      tgSrc.includes("forceCategoryId: isAuto ? aiClass.categoryId : undefined"),
+      false,
+      "adm_add_cat handler must pass forceCategoryId for custom categories"
+    );
+    assert.ok(tgSrc.includes('callback_data: "adm_add_cat:boshqa"'), "Katalog tugmalari menu must include quick add to Boşqa");
+    assert.ok(tgSrc.includes("➕ Şu bölim içiga kino qöşiş"), "Boşqa folder view must include admin shortcut button");
+  });
+
+  it("68. Forward-ready promo posts replace personal referral text & share-URL popups", async () => {
+    const tgMod = await import("../server/telegram.ts");
+
+    const contestPost = tgMod.buildContestForwardPost({
+      refLink: "https://t.me/CINEROVA_Bot?start=c_8744954482",
+      drawDay: 15,
+      minReferrals: 5,
+      contestTitle: "Yangi Yil Premium Konkursi",
+      publicMoviesCount: 148,
+    });
+    assert.ok(contestPost.text.includes("https://t.me/CINEROVA_Bot?start=c_8744954482"));
+    assert.ok(contestPost.text.includes("148+ ta"));
+    assert.ok(contestPost.text.includes("15-sanasida"));
+    assert.ok(contestPost.text.includes("5 ta"));
+    assert.equal(contestPost.url, "https://t.me/CINEROVA_Bot?start=c_8744954482");
+    assert.equal(contestPost.text.includes("Natijangiz"), false);
+    assert.equal(contestPost.text.includes("Sizning konkurs-referal"), false);
+    assert.equal(contestPost.text.includes("t.me/share/url"), false);
+
+    const contestZero = tgMod.buildContestForwardPost({
+      refLink: "https://t.me/CINEROVA_Bot?start=c_123",
+      drawDay: 15,
+      minReferrals: 5,
+      publicMoviesCount: 0,
+    });
+    assert.equal(contestZero.text.includes("0+ ta"), false);
+
+    const generalInvite = tgMod.buildInviteForwardPost({
+      refLink: "https://t.me/CINEROVA_Bot?start=ref_8744954482",
+      publicMoviesCount: 148,
+      mode: "general",
+    });
+    assert.ok(generalInvite.text.includes("https://t.me/CINEROVA_Bot?start=ref_8744954482"));
+    assert.ok(generalInvite.text.includes("148+ ta"));
+    assert.equal(generalInvite.text.includes("Siz taklif qilgan"), false);
+    assert.equal(generalInvite.text.includes("Sizning havolangiz"), false);
+    assert.equal(generalInvite.text.includes("t.me/share/url"), false);
+
+    const botInvite = tgMod.buildInviteForwardPost({
+      refLink: "https://t.me/CINEROVA_Bot?start=8744954482",
+      publicMoviesCount: 50,
+      mode: "personal_bot",
+    });
+    assert.ok(botInvite.text.includes("https://t.me/CINEROVA_Bot?start=8744954482"));
+    assert.equal(botInvite.url, "https://t.me/CINEROVA_Bot?start=8744954482");
+
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.equal(tgSrc.includes("📤 Telegram orqali ulaşiş"), false, "Legacy share-URL button must be removed");
+    assert.equal(tgSrc.includes("📤 Döstlarga ulaşısh"), false, "Legacy personal-bot share-URL button must be removed");
+    assert.equal(tgSrc.includes("Sizning konkurs-referal havolangiz"), false, "Old non-forwardable contest text must be gone");
+    assert.ok(tgSrc.includes("disable_web_page_preview: true"));
+    assert.ok(tgSrc.includes('callback_data: "mybot_ref_post"'));
+  });
+
+  it("69. Main-menu VIP Referral system (70 referrals -> 3-month / 90-day VIP) for users & staff", async () => {
+    const dbMod = await import("../server/database.ts");
+    const tgMod = await import("../server/telegram.ts");
+
+    // 1. Visible in Main Menu for BOTH regular users and staff/Founder
+    const userKb = tgMod.buildMainReplyKeyboard(false, false, 999111222);
+    const staffKb = tgMod.buildMainReplyKeyboard(true, false, 8744954482);
+    assert.ok(
+      userKb.keyboard.flat().some((b) => b.text.includes("Referal (VIP)")),
+      "Regular user main menu must include 🎁 Referal (VIP)"
+    );
+    assert.ok(
+      staffKb.keyboard.flat().some((b) => b.text.includes("Referal (VIP)")),
+      "Staff/Founder main menu must include 🎁 Referal (VIP)"
+    );
+
+    // 2. Comprehensive forward-ready post covers all features + 70 -> 3-month VIP rule
+    const post = tgMod.buildVipReferralForwardPost({
+      refLink: "https://t.me/CINEROVA_Bot?start=ref_8744954482",
+      publicMoviesCount: 150,
+    });
+    assert.ok(post.text.includes("150+ ta"));
+    assert.ok(post.text.includes("70 ta"));
+    assert.ok(post.text.includes("90 kun"));
+    assert.ok(post.text.includes("VIP"));
+    assert.ok(post.text.includes("YouTube"));
+    assert.ok(post.text.includes("30+ jonli guruh öyinlari"));
+    assert.ok(post.text.includes("Kino-Pasport"));
+    assert.ok(post.text.includes("Xatçöp"));
+    assert.ok(post.text.includes("https://t.me/CINEROVA_Bot?start=ref_8744954482"));
+    assert.equal(post.text.includes("t.me/share/url"), false);
+
+    // 3. Atomic 70-referral -> 90-day VIP redemption
+    const uLow = 991000070;
+    const uVip = 991000071;
+    dbMod.upsertUser(uLow, "Kam Referal", "kam_ref");
+    dbMod.upsertUser(uVip, "Katta Referal", "katta_ref");
+    const db = dbMod.getDb();
+    db.prepare("UPDATE users SET referrals_count = 69, referral_credits_used = 0 WHERE id = ?").run(uLow);
+    db.prepare("UPDATE users SET referrals_count = 145, referral_credits_used = 0 WHERE id = ?").run(uVip);
+
+    const lowRes = dbMod.redeemReferralsForVipReward(uLow);
+    assert.equal(lowRes.ok, false);
+    assert.equal(lowRes.remainingReferrals, 69);
+
+    const firstClaim = dbMod.redeemReferralsForVipReward(uVip);
+    assert.equal(firstClaim.ok, true);
+    assert.equal(firstClaim.days, 90);
+    assert.equal(firstClaim.requiredReferrals, 70);
+    assert.equal(firstClaim.remainingReferrals, 75);
+    assert.equal(dbMod.getUserSubscriptionTier(uVip), "vip");
+    const subRecord = dbMod.getPremiumSubscribers().find((s) => s.userId === uVip);
+    assert.ok(subRecord);
+    assert.equal(subRecord?.tier, "vip");
+    assert.ok(subRecord?.planName.includes("VIP 3 oy (Referal"));
+
+    // Repeat claim extends by another +90 days (total ~180 days)
+    const secondClaim = dbMod.redeemReferralsForVipReward(uVip);
+    assert.equal(secondClaim.ok, true);
+    assert.equal(secondClaim.remainingReferrals, 5);
+    assert.ok((secondClaim.expiresAt ?? 0) >= (firstClaim.expiresAt ?? 0) + 89 * 86400_000);
+
+    // Third claim blocked (only 5 left)
+    const thirdClaim = dbMod.redeemReferralsForVipReward(uVip);
+    assert.equal(thirdClaim.ok, false);
+    assert.equal(thirdClaim.remainingReferrals, 5);
+
+    // 4. Top referrers leaderboard ordering
+    const top = dbMod.getTopReferrers(5);
+    assert.ok(top.length >= 2);
+    assert.ok(top[0].referralsCount >= top[1].referralsCount);
+    assert.ok(top.some((r) => r.userId === uVip && r.referralsCount === 145));
   });
 });
 

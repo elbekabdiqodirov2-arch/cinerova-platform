@@ -4572,13 +4572,17 @@ export function getPremiumSubscribers(): PremiumSubscriptionRecord[] {
     const rawPlanId = String(r.plan_id);
     const rawTier = String(r.plan_tier || "").toLowerCase();
     const resolvedTier: "vip" | "premium" =
-      rawTier === "vip"
+      rawTier === "vip" || rawPlanId.includes("vip-vip")
         ? "vip"
         : rawTier === "premium"
           ? "premium"
           : /vip-pro|vip_only|vip\b/i.test(String(r.plan_name || ""))
             ? "vip"
             : "premium";
+    const planName =
+      rawPlanId === "vip-vip-ref-90"
+        ? "VIP 3 oy (Referal — 70 döst)"
+        : String(r.plan_name);
     return {
       userId: Number(r.user_id),
       userName: r.username
@@ -4586,7 +4590,7 @@ export function getPremiumSubscribers(): PremiumSubscriptionRecord[] {
         : String(r.first_name),
       username: r.username ? String(r.username) : undefined,
       planId: rawPlanId,
-      planName: String(r.plan_name),
+      planName,
       tier: resolvedTier,
       status: r.status === "active" ? "active" : "expired",
       grantedBy,
@@ -6939,6 +6943,140 @@ export function redeemReferralsForBotExtension(params: {
     bot: getPersonalBots().find((b) => b.id === params.botId) ?? undefined,
     tier,
     remainingReferrals: outcome.remainingReferrals,
+  };
+}
+
+export const VIP_REFERRAL_REQUIRED = 70;
+export const VIP_REFERRAL_REWARD_DAYS = 90;
+export const VIP_REFERRAL_PLAN_ID = "vip-vip-ref-90";
+
+export function getTopReferrers(limit = 10): Array<{
+  userId: number;
+  firstName: string;
+  username?: string;
+  referralsCount: number;
+  availableReferrals: number;
+}> {
+  const db = getDb();
+  const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  const rows = db
+    .prepare(
+      `SELECT id, first_name, username, referrals_count, referral_credits_used
+       FROM users
+       WHERE referrals_count > 0
+       ORDER BY referrals_count DESC, id ASC
+       LIMIT ?`
+    )
+    .all(safeLimit) as Array<{
+    id: number;
+    first_name: string;
+    username?: string | null;
+    referrals_count: number;
+    referral_credits_used?: number;
+  }>;
+  return rows.map((r) => {
+    const total = Number(r.referrals_count || 0);
+    const used = Number(r.referral_credits_used || 0);
+    return {
+      userId: Number(r.id),
+      firstName: String(r.first_name || "Foydalanuvchi"),
+      username: r.username ? String(r.username) : undefined,
+      referralsCount: total,
+      availableReferrals: Math.max(0, total - used),
+    };
+  });
+}
+
+export function redeemReferralsForVipReward(userId: number): {
+  ok: boolean;
+  reason?: string;
+  expiresAt?: number;
+  days: number;
+  requiredReferrals: number;
+  remainingReferrals: number;
+} {
+  const db = getDb();
+  const now = Date.now();
+  let outcome: {
+    ok: boolean;
+    reason?: string;
+    expiresAt?: number;
+    remainingReferrals: number;
+  } = { ok: false, reason: "Noma’lum xatolik.", remainingReferrals: 0 };
+
+  withTransaction(db, () => {
+    const uRow = db
+      .prepare("SELECT referrals_count, referral_credits_used FROM users WHERE id = ?")
+      .get(userId) as
+      | { referrals_count: number; referral_credits_used?: number }
+      | undefined;
+    if (!uRow) {
+      outcome = { ok: false, reason: "Foydalanuvchi topilmadi.", remainingReferrals: 0 };
+      return;
+    }
+    const total = Number(uRow.referrals_count || 0);
+    const used = Number(uRow.referral_credits_used || 0);
+    const available = Math.max(0, total - used);
+    if (available < VIP_REFERRAL_REQUIRED) {
+      outcome = {
+        ok: false,
+        reason: `3 oylik bepul VIP uçun kamida ${VIP_REFERRAL_REQUIRED} ta referal kerak (hozir: ${available}/${VIP_REFERRAL_REQUIRED}, yana ${VIP_REFERRAL_REQUIRED - available} ta qoldi).`,
+        remainingReferrals: available,
+      };
+      return;
+    }
+
+    const debit = db
+      .prepare(
+        "UPDATE users SET referral_credits_used = referral_credits_used + ? WHERE id = ? AND (referrals_count - referral_credits_used) >= ?"
+      )
+      .run(VIP_REFERRAL_REQUIRED, userId, VIP_REFERRAL_REQUIRED);
+    if (debit.changes === 0) {
+      outcome = {
+        ok: false,
+        reason: `Referal balansingiz yetarli emas (${available}/${VIP_REFERRAL_REQUIRED}).`,
+        remainingReferrals: available,
+      };
+      return;
+    }
+
+    const current = getActivePremiumForUser(userId);
+    const baseTime = current && current.expiresAt > now ? current.expiresAt : now;
+    const expiresAt = baseTime + VIP_REFERRAL_REWARD_DAYS * 86400_000;
+    const grantedBy = `Referal tizimi (${VIP_REFERRAL_REQUIRED} döst → 3 oy VIP)`;
+
+    db.prepare(`
+      INSERT INTO premium (user_id, plan_id, status, granted_by, started_at, expires_at)
+      VALUES (?, ?, 'active', ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        plan_id = excluded.plan_id,
+        status = 'active',
+        granted_by = excluded.granted_by,
+        started_at = CASE WHEN ? THEN premium.started_at ELSE excluded.started_at END,
+        expires_at = excluded.expires_at
+    `).run(userId, VIP_REFERRAL_PLAN_ID, grantedBy, now, expiresAt, current ? 1 : 0);
+
+    outcome = {
+      ok: true,
+      expiresAt,
+      remainingReferrals: available - VIP_REFERRAL_REQUIRED,
+    };
+  });
+
+  if (outcome.ok) {
+    appendLog({
+      actionType: "payment",
+      actorId: userId,
+      actorName: `User ${userId}`,
+      actorRole: "system",
+      summary: `ID ${userId} foydalanuvchi ${VIP_REFERRAL_REQUIRED} ta referal evaziga 3 oylik (90 kun) bepul VIP tarifini faollaştirdi`,
+    });
+  }
+
+  return {
+    ...outcome,
+    days: VIP_REFERRAL_REWARD_DAYS,
+    requiredReferrals: VIP_REFERRAL_REQUIRED,
   };
 }
 
@@ -12014,8 +12152,14 @@ export function smartUpsertMovieOrPart(input: {
     !isTargetHidden && isConfidentSeries && rawChosenCat === "kino" ? "serial" : rawChosenCat;
 
   // Find existing movie matching explicit parentMovieId OR base title across categories (same visibility scope)
+  const isCustomForcedCat = Boolean(
+    input.forceCategoryId &&
+      !["kino", "serial", "multfilm"].includes(input.forceCategoryId.toLowerCase())
+  );
   const sameVisibilityScope = (m: MovieItem) =>
-    hiddenCatIds.has((m.categoryId || "").toLowerCase()) === isTargetHidden;
+    isCustomForcedCat
+      ? m.categoryId === chosenCat
+      : hiddenCatIds.has((m.categoryId || "").toLowerCase()) === isTargetHidden;
 
   let existingParent = input.parentMovieId
     ? allMovies.find((m) => m.id === input.parentMovieId)
