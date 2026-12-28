@@ -241,6 +241,8 @@ import {
   claimDailyGiftBox,
   createWatchPoll,
   deleteWatchBookmark,
+  checkAndAwardBiMonthlyPassportRewards,
+  getBiMonthlyViewerLeaderboard,
   getDailyGiftBoxTitle,
   getKinoPassport,
   getMonthlyViewerLeaderboard,
@@ -5983,14 +5985,7 @@ export function buildAdminHomePayload(
           : []),
       ]);
       if (isTrueFounder(userId) || isAuthorizedFounderId(userId)) {
-        const activeTrash = getActiveGlobalTrashBatch();
-        rows.push([
-          {
-            text: activeTrash ? "♻️ Savat (3 kun) / Tiklaş" : "🧹 Botni bir karraga tozalaş",
-            callback_data: "fnd:trash_hub",
-          },
-          { text: "♻️ Tiklaş (Founder)", callback_data: "fnd:restore_list" },
-        ]);
+        // Removed circled Savat (3 kun) / Tiklaş & Tiklaş (Founder) buttons from Boşqaruv paneli permanently
       }
     }
   } else {
@@ -15181,27 +15176,32 @@ export async function handleTelegramUpdate(
 
     if (data === "eng:passport" || data === "eng:top_viewers") {
       const pp = getKinoPassport(userId);
-      const top = getMonthlyViewerLeaderboard(10);
+      const top = getBiMonthlyViewerLeaderboard(10);
       const barLen = 10;
       const filled = Math.max(0, Math.min(barLen, Math.round((pp.progressPercent / 100) * barLen)));
       const bar = `${"▰".repeat(filled)}${"▱".repeat(barLen - filled)}`;
       const lines = [
         `${pp.levelBadge} <b>Kino-Pasport</b>`,
         "",
-        `• Maqom: <b>${pp.levelTitleUz}</b>`,
+        `• Daraja: <b>${pp.levelNumber}-daraja</b> · Maqom: <b>${pp.levelTitleUz}</b>`,
         `• Jami körilganlar: <b>${pp.totalWatched} ta</b>`,
-        `• Şu oy (${pp.monthKey}): <b>${pp.monthlyWatched} ta</b>${pp.monthlyRank ? ` (<b>#${pp.monthlyRank}</b>-örin)` : ""}`,
-        pp.nextLevelTarget
-          ? `• Keyingi daraja (<b>${pp.nextLevelTitleUz}</b>): ${pp.totalWatched}/${pp.nextLevelTarget}\n  <code>${bar}</code> ${pp.progressPercent}%`
-          : `• Eng yuqori daraja — <b>Afsona</b>! <code>${bar}</code>`,
+        `• 2 oylik mavsum (${pp.biMonthlyLabelUz}): <b>${pp.biMonthlyWatched} ta</b>${pp.biMonthlyRank ? ` (<b>#${pp.biMonthlyRank}</b>-örin)` : ""}`,
+        `• Keyingi maqom (<b>${pp.nextLevelTitleUz}</b>): ${pp.totalWatched}/${pp.nextLevelTarget}`,
+        `  <code>${bar}</code> ${pp.progressPercent}%`,
         "",
-        "🏆 <b>Darajalar:</b> Tomoşaçi (0) → Kinoman (10) → Rejissyor (50) → Afsona (100+)",
+        "🎁 <b>Har 2 oyda Top 3 mukofot:</b>",
+        "🥇 1-örin — <b>1 oylik (30 kun) Premium</b>",
+        "🥈 2-örin — <b>15 kunlik Premium</b>",
+        "🥉 3-örin — <b>10 kunlik Premium</b>",
+        "",
+        "📈 <i>Daraja va maqom çeksiz ösib boradi: Tomoşaçi → Kinoman → Rejissyor → Afsona → Kino Ustasi → Oltin Tomoşaçi → Akademik → Kino Qiroli → Super Yulduz → Mutlaq Afsona I, II, III...</i>",
       ];
       if (top.length > 0) {
-        lines.push("", "<b>🥇 Şu oyning top tomoşaçilari:</b>");
+        lines.push("", `<b>🏆 ${pp.biMonthlyLabelUz} — Top tomoşaçilar:</b>`);
         top.forEach((item) => {
           const medal = item.rank === 1 ? "🥇" : item.rank === 2 ? "🥈" : item.rank === 3 ? "🥉" : `${item.rank}.`;
-          lines.push(`${medal} ${item.levelBadge} ${escapeHtml(item.displayName)} — <b>${item.watchedCount} ta</b>`);
+          const prize = item.rank === 1 ? " · <i>(30 kun Premium)</i>" : item.rank === 2 ? " · <i>(15 kun Premium)</i>" : item.rank === 3 ? " · <i>(10 kun Premium)</i>" : "";
+          lines.push(`${medal} ${item.levelBadge} ${escapeHtml(item.displayName)} — <b>${item.watchedCount} ta</b>${prize}`);
         });
       } else {
         lines.push("", "<i>Bot haqiqiy körişlarni avtomatik hisoblaydi (tez ötib ketilganlar kirmaydi).</i>");
@@ -20299,6 +20299,26 @@ export async function initTelegramBotOnBoot(): Promise<void> {
         },
       }).catch(() => undefined);
       processAutoWatchConfirmations();
+      try {
+        const biAward = checkAndAwardBiMonthlyPassportRewards();
+        if (!biAward.alreadyAwarded && biAward.awarded.length > 0) {
+          for (const w of biAward.awarded) {
+            const medal = w.rank === 1 ? "🥇" : w.rank === 2 ? "🥈" : "🥉";
+            void callTelegramWithToken(tk, "sendMessage", {
+              chat_id: w.userId,
+              parse_mode: "HTML",
+              text: [
+                `${medal} <b>Tabriklaymiz, ${escapeHtml(w.displayName)}!</b>`,
+                "",
+                `Siz <b>${biAward.labelUz}</b> 2 oylik <b>Kino-Pasport</b> reytingida <b>#${w.rank}-örinni</b> egalladingiz (${w.watchedCount} ta film)!`,
+                `🎁 Sizga avtomatik <b>${w.days} kunlik Premium</b> sovğa qilindi!`,
+              ].join("\n"),
+            }).catch(() => undefined);
+          }
+        }
+      } catch {
+        // safe fallback
+      }
     }, 60_000);
     trashArchiveInterval.unref?.();
   }

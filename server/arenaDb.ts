@@ -5,7 +5,7 @@ import { getDb } from "./database.ts";
 
 export const CHAT_RETENTION_MS = 48 * 60 * 60 * 1000; // 48 hours
 export const CHAT_UPLOAD_MAX_BYTES = 5 * 1024 * 1024; // 5 MB image limit for chat
-export const MOVIE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024; // 20 MB video upload limit
+export const MOVIE_UPLOAD_MAX_BYTES = Number.MAX_SAFE_INTEGER; // No artificial software cap (server disk/Telegram limits still apply)
 
 export const UPLOADS_ROOT = path.resolve(process.cwd(), "data", "uploads");
 export const CHAT_UPLOADS_DIR = path.join(UPLOADS_ROOT, "chat");

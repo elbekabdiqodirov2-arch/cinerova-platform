@@ -6,6 +6,7 @@ import {
   Clock,
   Film,
   Play,
+  RefreshCw,
   Search,
   Tv,
   X,
@@ -41,6 +42,25 @@ const CATEGORIES = [
 
 const FAV_KEY = "cinerova_yt_favs_v1";
 const HIST_KEY = "cinerova_yt_hist_v1";
+const SEEN_KEY = "cinerova_yt_seen_v1";
+
+function loadSeenIds(): string[] {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string").slice(0, 60) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSeenIds(ids: string[]): void {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(new Set(ids)).slice(0, 80)));
+  } catch {
+    // ignore
+  }
+}
 
 function loadStoredVideos(key: string): VideoItem[] {
   try {
@@ -78,19 +98,33 @@ export function YouTubeMiniApp() {
   const [favs, setFavs] = useState<VideoItem[]>(() => loadStoredVideos(FAV_KEY));
   const [history, setHistory] = useState<VideoItem[]>(() => loadStoredVideos(HIST_KEY));
 
-  const fetchFeed = useCallback(async (catKey: string, q: string) => {
+  const fetchFeed = useCallback(async (catKey: string, q: string, forceFresh = true) => {
     setLoading(true);
     setError("");
     try {
+      const seenIds = loadSeenIds();
+      const params = new URLSearchParams();
+      if (q) {
+        params.set("q", q);
+      } else {
+        params.set("category", catKey);
+        if (forceFresh) params.set("fresh", "1");
+        if (seenIds.length > 0) params.set("exclude", seenIds.slice(0, 40).join(","));
+        params.set("_t", String(Date.now()));
+      }
       const url = q
-        ? `/api/youtube/search?q=${encodeURIComponent(q)}`
-        : `/api/youtube/trending?category=${encodeURIComponent(catKey)}`;
-      const res = await fetch(url);
+        ? `/api/youtube/search?${params.toString()}`
+        : `/api/youtube/trending?${params.toString()}`;
+      const res = await fetch(url, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !Array.isArray(data.items)) {
         throw new Error(data.error || "Videolarni yuklab bölmadi.");
       }
       setVideos(data.items);
+      if (!q && data.items.length > 0) {
+        const nextSeen = [...data.items.slice(0, 12).map((x: VideoItem) => x.id), ...seenIds];
+        saveSeenIds(nextSeen);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tarmoq xatoligi.");
       setVideos([]);
@@ -226,6 +260,19 @@ export function YouTubeMiniApp() {
               type="button"
               onClick={() => {
                 setSelectedId(null);
+                setDrawerTab("feed");
+                void fetchFeed(category, activeSearch, true);
+              }}
+              className="p-2 rounded-full bg-white/10 hover:bg-white/20 transition"
+              title="Yangi videolar"
+              aria-label="Yangilaş"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedId(null);
                 setDrawerTab(drawerTab === "favs" ? "feed" : "favs");
               }}
               className={`p-2 rounded-full transition ${
@@ -299,7 +346,7 @@ export function YouTubeMiniApp() {
                         : "text-neutral-300 hover:bg-white/10 disabled:opacity-40"
                     }`}
                   >
-                    Proxy oqim (Bloksiz)
+                    Proxy oqim
                   </button>
                   <button
                     type="button"

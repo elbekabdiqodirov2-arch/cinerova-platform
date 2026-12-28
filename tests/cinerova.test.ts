@@ -4719,8 +4719,8 @@ describe("CINEROVA Platform Testlari", () => {
     assert.equal(remaining.some((m) => m.id === oldMsg.id), false);
     assert.equal(remaining.some((m) => m.id === freshMsg.id), true);
 
-    // 5. 20 MB upload cap configured
-    assert.equal(MOVIE_UPLOAD_MAX_BYTES, 20 * 1024 * 1024);
+    // 5. Artificial 20 MB upload cap lifted (no software cap)
+    assert.ok(MOVIE_UPLOAD_MAX_BYTES > 20 * 1024 * 1024);
     const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
     assert.ok(srvSrc.includes("/api/hidden/upload-video"));
     assert.ok(srvSrc.includes("/api/arena/chat/upload-image"));
@@ -5622,7 +5622,6 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("if (!gate)"), "Any group must auto-register group gate instead of bypassing");
     assert.ok(tgSrc.includes("startAutoWatchSession"), "Delivered video must start automatic watch dwell tracking (no manual Kördim button)");
     assert.equal(tgSrc.includes('text: "✅ Kördim"'), false, "Manual ✅ Kördim button must be removed from movie cards");
-    assert.ok(tgSrc.includes("fnd:trash_hub") && tgSrc.includes("fnd:restore_list"), "Founder-only trash/restore buttons must exist");
     assert.ok(tgSrc.includes("founder_restore"), "Secret Founder restore command must exist");
     assert.ok(tgSrc.includes("imageBase64"), "Poster vision analysis must run during genre/category enrichment");
   });
@@ -5727,6 +5726,78 @@ describe("CINEROVA Platform Testlari", () => {
     const [, sid, cell] = cbData.split(":");
     const moveRes = gamesMod.handleCatalogGameAction(sid, cell, { id: 1, name: "Ali" }, esc);
     assert.ok(moveRes.card && moveRes.card.text.includes("X va O"));
+  });
+
+  it("66. Savat/Tiklaş tugmalari öçirildi, YouTube yangilanuvçi lenta, Kino-Pasport çeksiz daraja + 2 oylik Premium (30/15/10 kun) va 20 MB limiti", async () => {
+    const engMod = await import("../server/engagement.ts");
+    const dbMod = await import("../server/database.ts");
+    const ytMod = await import("../server/youtube.ts");
+    const arenaMod = await import("../server/arenaDb.ts");
+
+    // 1. Admin control panel must NOT contain circled Savat (3 kun) / Tiklaş or Tiklaş (Founder) buttons
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.equal(tgSrc.includes('text: "♻️ Tiklaş (Founder)"'), false, "Tiklaş (Founder) button must be removed");
+    assert.equal(tgSrc.includes('text: activeTrash ? "♻️ Savat (3 kun) / Tiklaş"'), false, "Savat (3 kun) / Tiklaş button must be removed");
+
+    // 2. YouTube categories have multi-query pools for fresh feeds on every open
+    for (const cat of ytMod.YOUTUBE_CATEGORIES) {
+      assert.ok(cat.queries.length >= 5, `YouTube category ${cat.key} must have at least 5 rotating queries`);
+    }
+    const ytUi = fs.readFileSync(path.join(process.cwd(), "src/components/YouTubeMiniApp.tsx"), "utf8");
+    assert.ok(ytUi.includes("fresh") && ytUi.includes("exclude") && ytUi.includes("RefreshCw"));
+    assert.equal(ytUi.includes("Bloksiz"), false);
+
+    // 3. Kino-Pasport infinite ascending levels
+    const l1 = engMod.resolveKinoLevel(0);
+    const l4 = engMod.resolveKinoLevel(100);
+    const l5 = engMod.resolveKinoLevel(250);
+    const l10 = engMod.resolveKinoLevel(1500);
+    const l11 = engMod.resolveKinoLevel(1750);
+    assert.equal(l1.levelNumber, 1);
+    assert.ok(l4.levelNumber < l5.levelNumber && l5.levelNumber < l10.levelNumber && l10.levelNumber < l11.levelNumber);
+    assert.ok(l11.levelTitleUz.includes("Mutlaq Afsona II"));
+    assert.ok(l11.nextLevelTarget === 2000);
+
+    // 4. Bi-monthly Top 3 Premium rewards (30 / 15 / 10 days, awarded once per cycle)
+    const rawDb = dbMod.getDb();
+    const testCycle = {
+      cycleKey: "2099-P1-TEST",
+      labelUz: "Yan–Fev 2099",
+      startMs: Date.UTC(2099, 0, 1) - 5 * 3600_000,
+      endMs: Date.UTC(2099, 2, 1) - 5 * 3600_000,
+    };
+    const u1 = 991001, u2 = 991002, u3 = 991003;
+    for (const u of [u1, u2, u3]) {
+      rawDb.prepare("DELETE FROM history WHERE user_id = ?").run(u);
+      rawDb.prepare("DELETE FROM premium WHERE user_id = ?").run(u);
+    }
+    const seed = (uid: number, cnt: number) => {
+      for (let i = 0; i < cnt; i++) {
+        rawDb.prepare(
+          "INSERT INTO history (id, user_id, movie_code, movie_title, category_id, watched_at, confirmed_watch, confirmed_at) VALUES (?, ?, ?, ?, 'kino', ?, 1, ?)"
+        ).run(`bi-${uid}-${i}`, uid, `M${i}`, `Film ${i}`, testCycle.startMs + 86_400_000 + i * 1000, testCycle.startMs + 86_400_000 + i * 1000);
+      }
+    };
+    seed(u1, 12);
+    seed(u2, 8);
+    seed(u3, 5);
+    const nowAward = testCycle.endMs + 3600_000;
+    const res1 = engMod.checkAndAwardBiMonthlyPassportRewards(nowAward, testCycle);
+    assert.equal(res1.alreadyAwarded, false);
+    assert.equal(res1.awarded.length, 3);
+    assert.equal(res1.awarded[0].userId, u1);
+    assert.equal(res1.awarded[0].days, 30);
+    assert.equal(res1.awarded[1].userId, u2);
+    assert.equal(res1.awarded[1].days, 15);
+    assert.equal(res1.awarded[2].userId, u3);
+    assert.equal(res1.awarded[2].days, 10);
+    const res2 = engMod.checkAndAwardBiMonthlyPassportRewards(nowAward + 10_000, testCycle);
+    assert.equal(res2.alreadyAwarded, true, "Cycle rewards must not duplicate");
+
+    // 5. Software 20 MB cap lifted + TELEGRAM_BOT_API_BASE hook present
+    assert.ok(arenaMod.MOVIE_UPLOAD_MAX_BYTES > 1024 * 1024 * 1024, "Software upload cap must exceed 1 GB");
+    const serverSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(serverSrc.includes("TELEGRAM_BOT_API_BASE"), "Server must support Local Bot API server for >20MB files");
   });
 });
 

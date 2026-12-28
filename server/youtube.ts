@@ -17,23 +17,122 @@ export interface YouTubeVideoDetail extends YouTubeVideoItem {
 }
 
 export const YOUTUBE_CATEGORIES = [
-  { key: "trending", label: "Tavsiya", query: "uzbekistan trending 2026" },
-  { key: "trailers", label: "Kino treyler", query: "yangi kino treyler uzbek tilida 2026" },
-  { key: "music", label: "Musiqa", query: "uzbek music hit 2026" },
-  { key: "podcast", label: "Podkast", query: "uzbek podkast intervyu" },
-  { key: "tech", label: "Texnologiya", query: "texnologiya yangiliklari uzbek" },
-  { key: "sport", label: "Sport", query: "futbol highlights 2026" },
-  { key: "comedy", label: "Kulgi", query: "uzbek kulgili videolar" },
-  { key: "history", label: "Tarix", query: "qiziqarli tarix hujjatli film uzbek" },
+  {
+    key: "trending",
+    label: "Tavsiya",
+    query: "uzbekistan trending 2026",
+    queries: [
+      "uzbekistan trending 2026",
+      "yangi qiziqarli videolar uzbek 2026",
+      "eng mashhur videolar uzbekistan",
+      "uzbek youtube xit 2026",
+      "dunyodagi eng qiziqarli faktlar uzbek",
+      "mashhur bloggerlar uzbek yangi video",
+    ],
+  },
+  {
+    key: "trailers",
+    label: "Kino treyler",
+    query: "yangi kino treyler uzbek tilida 2026",
+    queries: [
+      "yangi kino treyler uzbek tilida 2026",
+      "hollywood new movie trailer 2026",
+      "premyera filmlar treyleri 2026",
+      "eng zör fantastik kino treyler",
+      "yangi multfilm treyler 2026",
+    ],
+  },
+  {
+    key: "music",
+    label: "Musiqa",
+    query: "uzbek music hit 2026",
+    queries: [
+      "uzbek music hit 2026",
+      "yangi uzbek kliplar 2026",
+      "eng yangi qöşiqlar uzbekcha",
+      "uzbek remix top 2026",
+      "jahon xit musiqalari 2026",
+    ],
+  },
+  {
+    key: "podcast",
+    label: "Podkast",
+    query: "uzbek podkast intervyu",
+    queries: [
+      "uzbek podkast intervyu 2026",
+      "mashhur shaxslar bilan suhbat uzbek",
+      "motivatsion podkast uzbek tilida",
+      "biznes va muvaffaqiyat podkast uzbek",
+      "kino tahlili podkast uzbek",
+    ],
+  },
+  {
+    key: "tech",
+    label: "Texnologiya",
+    query: "texnologiya yangiliklari uzbek",
+    queries: [
+      "texnologiya yangiliklari uzbek 2026",
+      "suniy intellekt yangiliklari uzbek",
+      "smartfon obzor uzbek tilida 2026",
+      "kompyuter va dasturlash uzbek",
+      "kelajak texnologiyalari hujjatli video",
+    ],
+  },
+  {
+    key: "sport",
+    label: "Sport",
+    query: "futbol highlights 2026",
+    queries: [
+      "futbol highlights 2026",
+      "champions league eng yaxshi gollar 2026",
+      "uzbekistan futbol yangiliklari 2026",
+      "ufc eng kuchli janglar highlights",
+      "real madrid barcelona highlights",
+    ],
+  },
+  {
+    key: "comedy",
+    label: "Kulgi",
+    query: "uzbek kulgili videolar",
+    queries: [
+      "uzbek kulgili videolar 2026",
+      "uzbek prikol yangi 2026",
+      "uzbek stand up kulgi",
+      "million dizayn bravo yangi",
+      "kulgili vine videolar uzbek",
+    ],
+  },
+  {
+    key: "history",
+    label: "Tarix",
+    query: "qiziqarli tarix hujjatli film uzbek",
+    queries: [
+      "qiziqarli tarix hujjatli film uzbek",
+      "amir temur tarixi hujjatli film",
+      "qadimgi sivilizatsiyalar sirlari uzbek",
+      "dunyo tarixi faktlar uzbek tilida",
+      "kosmos va koinot sirlari hujjatli film",
+    ],
+  },
 ] as const;
 
-const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_TTL_MS = 2 * 60 * 1000;
 const THUMB_TTL_MS = 60 * 60 * 1000;
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{6,15}$/;
 
 const searchCache = new Map<string, { at: number; items: YouTubeVideoItem[] }>();
 const thumbCache = new Map<string, { at: number; buffer: Buffer; contentType: string }>();
 const streamUrlCache = new Map<string, { at: number; url: string; mimeType: string }>();
+const lastCategoryQueryIdx = new Map<string, number>();
+
+function shuffleItems<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
 const WEB_CLIENT_CONTEXT = {
   client: {
@@ -111,15 +210,18 @@ export function isValidYouTubeId(id: string): boolean {
 
 export async function searchYouTubeVideos(
   query: string,
-  limit = 18
+  limit = 18,
+  skipCache = false
 ): Promise<YouTubeVideoItem[]> {
   const cleanQuery = String(query || "").trim().slice(0, 120);
   if (!cleanQuery) return [];
   const safeLimit = Math.min(24, Math.max(1, limit));
   const cacheKey = `${cleanQuery.toLowerCase()}::${safeLimit}`;
-  const cached = searchCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
-    return cached.items;
+  if (!skipCache) {
+    const cached = searchCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+      return cached.items;
+    }
   }
 
   const items: YouTubeVideoItem[] = [];
@@ -177,10 +279,40 @@ export async function searchYouTubeVideos(
   return items;
 }
 
-export async function getYouTubeTrending(categoryKey = "trending"): Promise<YouTubeVideoItem[]> {
+export async function getYouTubeTrending(
+  categoryKey = "trending",
+  opts: { fresh?: boolean; excludeIds?: string[] } = {}
+): Promise<YouTubeVideoItem[]> {
   const cat =
     YOUTUBE_CATEGORIES.find((c) => c.key === categoryKey) || YOUTUBE_CATEGORIES[0];
-  return searchYouTubeVideos(cat.query, 18);
+  const pool = cat.queries;
+  const excludeSet = new Set((opts.excludeIds || []).filter((id) => VIDEO_ID_RE.test(id)));
+
+  // Rotate query every open/refresh so users NEVER see the exact same lineup repeatedly
+  const prevIdx = lastCategoryQueryIdx.get(cat.key) ?? -1;
+  const nextIdx = (prevIdx + 1 + Math.floor(Math.random() * Math.max(1, pool.length - 1))) % pool.length;
+  lastCategoryQueryIdx.set(cat.key, nextIdx);
+
+  const primaryQuery = pool[nextIdx] || cat.query;
+  const secondaryQuery = pool[(nextIdx + 1) % pool.length];
+
+  const primaryItems = await searchYouTubeVideos(primaryQuery, 18, Boolean(opts.fresh));
+  let combined: YouTubeVideoItem[] = [...primaryItems];
+
+  // If fresh requested or after excluding previously seen videos too few remain, pull a second rotating query
+  const unseenCount = combined.filter((x) => !excludeSet.has(x.id)).length;
+  if ((opts.fresh || unseenCount < 10) && secondaryQuery && secondaryQuery !== primaryQuery) {
+    const extra = await searchYouTubeVideos(secondaryQuery, 16, Boolean(opts.fresh)).catch(() => []);
+    for (const item of extra) {
+      if (!combined.some((x) => x.id === item.id)) {
+        combined.push(item);
+      }
+    }
+  }
+
+  const unseen = shuffleItems(combined.filter((x) => !excludeSet.has(x.id)));
+  const seenFallback = shuffleItems(combined.filter((x) => excludeSet.has(x.id)));
+  return [...unseen, ...seenFallback].slice(0, 18);
 }
 
 async function resolveDirectStream(
@@ -320,7 +452,7 @@ export async function getYouTubeVideoDetails(
     thumbnailUrl: `/api/youtube/thumb/${videoId}`,
     streamAvailable: Boolean(direct),
     directStreamUrl: direct ? `/api/youtube/stream/${videoId}` : undefined,
-    related: related.filter((r) => r.id !== videoId).slice(0, 10),
+    related: shuffleItems(related.filter((r) => r.id !== videoId)).slice(0, 10),
   };
 }
 

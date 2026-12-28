@@ -482,17 +482,22 @@ export function listSubscribersForNewMedia(movie: MovieItem, isNewEpisode: boole
   return Array.from(recipients).filter((id) => Number.isFinite(id) && id > 0);
 }
 
-// ===== «Kino-Pasport» (Levels, Badges & Monthly Top Viewers) =====
+// ===== «Kino-Pasport» (Infinite Levels, Badges & Bi-Monthly Top 3 Premium Awards) =====
 export interface KinoPassportInfo {
   userId: number;
   totalWatched: number;
   monthlyWatched: number;
   monthlyRank: number | null;
-  levelKey: "tomoshachi" | "kinoman" | "rejissyor" | "afsona";
+  biMonthlyWatched: number;
+  biMonthlyRank: number | null;
+  biMonthlyCycleKey: string;
+  biMonthlyLabelUz: string;
+  levelNumber: number;
+  levelKey: string;
   levelTitleUz: string;
   levelBadge: string;
-  nextLevelTarget: number | null;
-  nextLevelTitleUz: string | null;
+  nextLevelTarget: number;
+  nextLevelTitleUz: string;
   progressPercent: number;
   monthKey: string;
 }
@@ -503,54 +508,81 @@ export interface MonthlyViewerRankItem {
   displayName: string;
   watchedCount: number;
   levelBadge: string;
+  levelTitleUz?: string;
+  levelNumber?: number;
+}
+
+const KINO_LEVEL_TIERS: Array<{
+  min: number;
+  key: string;
+  title: string;
+  badge: string;
+}> = [
+  { min: 0, key: "tomoshachi", title: "Tomoşaçi", badge: "🎬" },
+  { min: 10, key: "kinoman", title: "Kinoman", badge: "🍿" },
+  { min: 50, key: "rejissyor", title: "Rejissyor", badge: "🎥" },
+  { min: 100, key: "afsona", title: "Afsona", badge: "🏆" },
+  { min: 200, key: "kino_ustasi", title: "Kino Ustasi", badge: "⭐" },
+  { min: 350, key: "oltin_tomoshachi", title: "Oltin Tomoşaçi", badge: "👑" },
+  { min: 500, key: "akademik", title: "Akademik", badge: "🎖" },
+  { min: 750, key: "kino_qiroli", title: "Kino Qiroli", badge: "🔥" },
+  { min: 1000, key: "super_yulduz", title: "Super Yulduz", badge: "🌟" },
+  { min: 1500, key: "mutlaq_afsona", title: "Mutlaq Afsona", badge: "💎" },
+];
+
+const ROMAN_LEVELS = [
+  "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
+  "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
+];
+
+function toRomanPrestige(n: number): string {
+  if (n >= 1 && n <= ROMAN_LEVELS.length) return ROMAN_LEVELS[n - 1];
+  return `#${n}`;
 }
 
 export function resolveKinoLevel(totalWatched: number): {
-  levelKey: "tomoshachi" | "kinoman" | "rejissyor" | "afsona";
+  levelNumber: number;
+  levelKey: string;
   levelTitleUz: string;
   levelBadge: string;
-  nextLevelTarget: number | null;
-  nextLevelTitleUz: string | null;
+  nextLevelTarget: number;
+  nextLevelTitleUz: string;
   progressPercent: number;
 } {
   const n = Math.max(0, Math.floor(totalWatched));
-  if (n >= 100) {
+
+  // Infinite prestige progression beyond 1500+ films (every +250 films = next prestige rank forever!)
+  if (n >= 1500) {
+    const step = 250;
+    const prestigeIdx = Math.floor((n - 1500) / step) + 1;
+    const curMin = 1500 + (prestigeIdx - 1) * step;
+    const nextTarget = curMin + step;
     return {
-      levelKey: "afsona",
-      levelTitleUz: "Afsona",
-      levelBadge: "🏆",
-      nextLevelTarget: null,
-      nextLevelTitleUz: null,
-      progressPercent: 100,
+      levelNumber: KINO_LEVEL_TIERS.length + prestigeIdx - 1,
+      levelKey: `mutlaq_afsona_${prestigeIdx}`,
+      levelTitleUz: `Mutlaq Afsona ${toRomanPrestige(prestigeIdx)}`,
+      levelBadge: "💎",
+      nextLevelTarget: nextTarget,
+      nextLevelTitleUz: `Mutlaq Afsona ${toRomanPrestige(prestigeIdx + 1)}`,
+      progressPercent: Math.min(99, Math.round(((n - curMin) / step) * 100)),
     };
   }
-  if (n >= 50) {
-    return {
-      levelKey: "rejissyor",
-      levelTitleUz: "Rejissyor",
-      levelBadge: "🎥",
-      nextLevelTarget: 100,
-      nextLevelTitleUz: "Afsona",
-      progressPercent: Math.round(((n - 50) / 50) * 100),
-    };
+
+  let idx = 0;
+  for (let i = 0; i < KINO_LEVEL_TIERS.length; i++) {
+    if (n >= KINO_LEVEL_TIERS[i].min) idx = i;
   }
-  if (n >= 10) {
-    return {
-      levelKey: "kinoman",
-      levelTitleUz: "Kinoman",
-      levelBadge: "🍿",
-      nextLevelTarget: 50,
-      nextLevelTitleUz: "Rejissyor",
-      progressPercent: Math.round(((n - 10) / 40) * 100),
-    };
-  }
+  const cur = KINO_LEVEL_TIERS[idx];
+  const next = KINO_LEVEL_TIERS[idx + 1]!;
+  const span = Math.max(1, next.min - cur.min);
   return {
-    levelKey: "tomoshachi",
-    levelTitleUz: "Tomoşaçi",
-    levelBadge: "🎬",
-    nextLevelTarget: 10,
-    nextLevelTitleUz: "Kinoman",
-    progressPercent: Math.round((n / 10) * 100),
+    levelNumber: idx + 1,
+    levelKey: cur.key,
+    levelTitleUz: cur.title,
+    levelBadge: cur.badge,
+    nextLevelTarget: next.min,
+    nextLevelTitleUz: next.title,
+    progressPercent: Math.max(0, Math.min(99, Math.round(((n - cur.min) / span) * 100))),
   };
 }
 
@@ -566,14 +598,47 @@ export function getTashkentMonthStartMs(dateMs: number = Date.now()): {
   return { monthKey, startMs: startUtcMs };
 }
 
+const UZ_SHORT_MONTHS = ["Yan", "Fev", "Mar", "Apr", "May", "Iyn", "Iyl", "Avg", "Sen", "Okt", "Noy", "Dek"];
+
+export function getBiMonthlyCycleInfo(dateMs: number = Date.now()): {
+  cycleKey: string;
+  labelUz: string;
+  startMs: number;
+  endMs: number;
+} {
+  const shifted = new Date(dateMs + 5 * 3600_000);
+  const y = shifted.getUTCFullYear();
+  const m = shifted.getUTCMonth(); // 0..11
+  const periodIdx = Math.floor(m / 2); // 0..5
+  const startMonth = periodIdx * 2;
+  const startMs = Date.UTC(y, startMonth, 1, 0, 0, 0) - 5 * 3600_000;
+  const endMs = Date.UTC(y, startMonth + 2, 1, 0, 0, 0) - 5 * 3600_000;
+  const cycleKey = `${y}-P${periodIdx + 1}`;
+  const labelUz = `${UZ_SHORT_MONTHS[startMonth]}–${UZ_SHORT_MONTHS[startMonth + 1]} ${y}`;
+  return { cycleKey, labelUz, startMs, endMs };
+}
+
+export function getPreviousBiMonthlyCycleInfo(dateMs: number = Date.now()): {
+  cycleKey: string;
+  labelUz: string;
+  startMs: number;
+  endMs: number;
+} {
+  const cur = getBiMonthlyCycleInfo(dateMs);
+  return getBiMonthlyCycleInfo(cur.startMs - 86_400_000);
+}
+
 export function getKinoPassport(userId: number, dateMs: number = Date.now()): KinoPassportInfo {
   processAutoWatchConfirmations(dateMs);
   const db = getDb();
   const { monthKey, startMs } = getTashkentMonthStartMs(dateMs);
+  const bi = getBiMonthlyCycleInfo(dateMs);
 
   let totalWatched = 0;
   let monthlyWatched = 0;
   let monthlyRank: number | null = null;
+  let biMonthlyWatched = 0;
+  let biMonthlyRank: number | null = null;
   try {
     const tRow = db
       .prepare("SELECT COUNT(*) AS cnt FROM history WHERE user_id = ? AND confirmed_watch = 1")
@@ -599,6 +664,28 @@ export function getKinoPassport(userId: number, dateMs: number = Date.now()): Ki
         .get(startMs, monthlyWatched) as { ahead?: number } | undefined;
       monthlyRank = Number(rankRow?.ahead || 0) + 1;
     }
+
+    const bRow = db
+      .prepare(
+        "SELECT COUNT(*) AS cnt FROM history WHERE user_id = ? AND confirmed_watch = 1 AND COALESCE(confirmed_at, watched_at) >= ? AND COALESCE(confirmed_at, watched_at) < ?"
+      )
+      .get(userId, bi.startMs, bi.endMs) as { cnt?: number } | undefined;
+    biMonthlyWatched = Number(bRow?.cnt || 0);
+
+    if (biMonthlyWatched > 0) {
+      const bRankRow = db
+        .prepare(
+          `SELECT COUNT(*) AS ahead FROM (
+             SELECT user_id, COUNT(*) AS cnt
+             FROM history
+             WHERE confirmed_watch = 1 AND COALESCE(confirmed_at, watched_at) >= ? AND COALESCE(confirmed_at, watched_at) < ?
+             GROUP BY user_id
+             HAVING cnt > ?
+           )`
+        )
+        .get(bi.startMs, bi.endMs, biMonthlyWatched) as { ahead?: number } | undefined;
+      biMonthlyRank = Number(bRankRow?.ahead || 0) + 1;
+    }
   } catch {
     // Safe fallback if history table isn't initialized yet
   }
@@ -609,9 +696,63 @@ export function getKinoPassport(userId: number, dateMs: number = Date.now()): Ki
     totalWatched,
     monthlyWatched,
     monthlyRank,
+    biMonthlyWatched,
+    biMonthlyRank,
+    biMonthlyCycleKey: bi.cycleKey,
+    biMonthlyLabelUz: bi.labelUz,
     ...lvl,
     monthKey,
   };
+}
+
+export function getBiMonthlyViewerLeaderboard(
+  limit = 10,
+  startMs?: number,
+  endMs?: number,
+  dateMs: number = Date.now()
+): MonthlyViewerRankItem[] {
+  processAutoWatchConfirmations(dateMs);
+  const db = getDb();
+  const bi = startMs !== undefined && endMs !== undefined ? { startMs, endMs } : getBiMonthlyCycleInfo(dateMs);
+  const safeLimit = Math.min(20, Math.max(1, Math.floor(limit)));
+  try {
+    const rows = db
+      .prepare(
+        `SELECT h.user_id, COUNT(*) AS cnt,
+                (SELECT COUNT(*) FROM history h2 WHERE h2.user_id = h.user_id AND h2.confirmed_watch = 1) AS total_cnt,
+                u.first_name, u.username
+         FROM history h
+         LEFT JOIN users u ON u.id = h.user_id
+         WHERE h.confirmed_watch = 1
+           AND COALESCE(h.confirmed_at, h.watched_at) >= ?
+           AND COALESCE(h.confirmed_at, h.watched_at) < ?
+         GROUP BY h.user_id
+         ORDER BY cnt DESC, total_cnt DESC
+         LIMIT ?`
+      )
+      .all(bi.startMs, bi.endMs, safeLimit) as Array<{
+        user_id: number;
+        cnt: number;
+        total_cnt: number;
+        first_name?: string | null;
+        username?: string | null;
+      }>;
+    return rows.map((r, idx) => {
+      const lvl = resolveKinoLevel(Number(r.total_cnt || 0));
+      const cleanName = (r.first_name || "").trim() || (r.username ? `@${r.username}` : `A’zo #${r.user_id}`);
+      return {
+        rank: idx + 1,
+        userId: Number(r.user_id),
+        displayName: cleanName.slice(0, 32),
+        watchedCount: Number(r.cnt || 0),
+        levelBadge: lvl.levelBadge,
+        levelTitleUz: lvl.levelTitleUz,
+        levelNumber: lvl.levelNumber,
+      };
+    });
+  } catch {
+    return [];
+  }
 }
 
 export function getMonthlyViewerLeaderboard(
@@ -651,11 +792,117 @@ export function getMonthlyViewerLeaderboard(
         displayName: cleanName.slice(0, 32),
         watchedCount: Number(r.cnt || 0),
         levelBadge: lvl.levelBadge,
+        levelTitleUz: lvl.levelTitleUz,
+        levelNumber: lvl.levelNumber,
       };
     });
   } catch {
     return [];
   }
+}
+
+export const BIMONTHLY_REWARD_DAYS = [30, 15, 10] as const; // 1st: 1 month, 2nd: 15 days, 3rd: 10 days
+const BIMONTHLY_AWARDED_KEY = "kino_passport_bimonthly_awarded_v1";
+
+export interface BiMonthlyAwardWinner {
+  rank: 1 | 2 | 3;
+  userId: number;
+  displayName: string;
+  watchedCount: number;
+  days: number;
+  expiresAt: number;
+  cycleKey: string;
+  labelUz: string;
+}
+
+function grantCustomPremiumDays(userId: number, days: number, grantedBy: string, nowMs: number): number {
+  const db = getDb();
+  const existing = db
+    .prepare("SELECT expires_at, status FROM premium WHERE user_id = ?")
+    .get(userId) as { expires_at?: number; status?: string } | undefined;
+  const activeExp =
+    existing && existing.status === "active" && Number(existing.expires_at || 0) > nowMs
+      ? Number(existing.expires_at)
+      : nowMs;
+  const expiresAt = activeExp + days * 86_400_000;
+  db.prepare(
+    `INSERT OR IGNORE INTO users (id, first_name, role, joined_at, last_active_at)
+     VALUES (?, ?, 'premium', ?, ?)`
+  ).run(userId, `A’zo ${userId}`, nowMs, nowMs);
+  db.prepare(
+    `INSERT INTO premium (user_id, plan_id, status, granted_by, started_at, expires_at)
+     VALUES (?, ?, 'active', ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       plan_id = excluded.plan_id,
+       status = 'active',
+       granted_by = excluded.granted_by,
+       expires_at = excluded.expires_at`
+  ).run(userId, `passport-${days}d`, grantedBy, nowMs, expiresAt);
+  return expiresAt;
+}
+
+export function checkAndAwardBiMonthlyPassportRewards(
+  dateMs: number = Date.now(),
+  targetCycleOverride?: { cycleKey: string; labelUz: string; startMs: number; endMs: number }
+): { cycleKey: string; labelUz: string; awarded: BiMonthlyAwardWinner[]; alreadyAwarded: boolean } {
+  const db = getDb();
+  const prevCycle = targetCycleOverride || getPreviousBiMonthlyCycleInfo(dateMs);
+
+  let awardedMap: Record<string, BiMonthlyAwardWinner[]> = {};
+  try {
+    const row = db
+      .prepare("SELECT value_json FROM settings WHERE key = ?")
+      .get(BIMONTHLY_AWARDED_KEY) as { value_json?: string } | undefined;
+    if (row?.value_json) awardedMap = JSON.parse(row.value_json);
+  } catch {
+    awardedMap = {};
+  }
+
+  if (awardedMap[prevCycle.cycleKey]) {
+    return {
+      cycleKey: prevCycle.cycleKey,
+      labelUz: prevCycle.labelUz,
+      awarded: awardedMap[prevCycle.cycleKey],
+      alreadyAwarded: true,
+    };
+  }
+
+  const top3 = getBiMonthlyViewerLeaderboard(3, prevCycle.startMs, prevCycle.endMs, dateMs);
+  if (top3.length === 0) {
+    return { cycleKey: prevCycle.cycleKey, labelUz: prevCycle.labelUz, awarded: [], alreadyAwarded: false };
+  }
+
+  const winners: BiMonthlyAwardWinner[] = [];
+  top3.forEach((item, idx) => {
+    const days = BIMONTHLY_REWARD_DAYS[idx];
+    if (!days) return;
+    const rank = (idx + 1) as 1 | 2 | 3;
+    const expiresAt = grantCustomPremiumDays(
+      item.userId,
+      days,
+      `Kino-Pasport (${prevCycle.labelUz} #${rank})`,
+      dateMs
+    );
+    winners.push({
+      rank,
+      userId: item.userId,
+      displayName: item.displayName,
+      watchedCount: item.watchedCount,
+      days,
+      expiresAt,
+      cycleKey: prevCycle.cycleKey,
+      labelUz: prevCycle.labelUz,
+    });
+  });
+
+  awardedMap[prevCycle.cycleKey] = winners;
+  db.prepare(
+    `INSERT INTO settings (key, value_json)
+     VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`
+  ).run(BIMONTHLY_AWARDED_KEY, JSON.stringify(awardedMap));
+
+  return { cycleKey: prevCycle.cycleKey, labelUz: prevCycle.labelUz, awarded: winners, alreadyAwarded: false };
 }
 
 // ===== «Qaysi daqiqada töxtadim?» (Watch Bookmarks) =====

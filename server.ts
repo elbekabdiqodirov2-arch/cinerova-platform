@@ -435,7 +435,15 @@ async function startServer() {
   app.get("/api/youtube/trending", async (req, res) => {
     try {
       const category = typeof req.query.category === "string" ? req.query.category : "trending";
-      const items = await getYouTubeTrending(category);
+      const fresh = req.query.fresh === "1" || req.query.fresh === "true";
+      const excludeRaw = typeof req.query.exclude === "string" ? req.query.exclude : "";
+      const excludeIds = excludeRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 80);
+      const items = await getYouTubeTrending(category, { fresh, excludeIds });
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.json({ ok: true, items });
     } catch {
       res.status(502).json({ error: "YouTube videolarini olib bölmadi." });
@@ -1187,11 +1195,12 @@ async function startServer() {
       return { ok: false, status: 503, reason: "no_token", message: "Bot tokeni sozlanmagan." };
     }
 
+    const tgApiBase = (process.env.TELEGRAM_BOT_API_BASE || "https://api.telegram.org").replace(/\/+$/, "");
     let sawTooLarge = false;
     for (const token of candidateTokens) {
       try {
         const tgResp = await fetch(
-          `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`
+          `${tgApiBase}/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`
         );
         const tgJson = (await tgResp.json()) as {
           ok?: boolean;
@@ -1199,7 +1208,8 @@ async function startServer() {
           result?: { file_path?: string };
         };
         if (tgJson.ok && tgJson.result?.file_path) {
-          const url = `https://api.telegram.org/file/bot${token}/${tgJson.result.file_path}`;
+          const fp = tgJson.result.file_path;
+          const url = fp.startsWith("http") ? fp : `${tgApiBase}/file/bot${token}/${fp.replace(/^\/+/, "")}`;
           tgFilePathCache.set(fileId, { url, expiresAt: Date.now() + 45 * 60_000 });
           return { ok: true, url };
         }
@@ -1215,7 +1225,7 @@ async function startServer() {
         ok: false,
         status: 413,
         reason: "too_large",
-        message: "Video hajmi 20 MB dan katta bölgani uçun uni Telegram bot içida tomoşa qilib, galereyaga saqlang.",
+        message: "Telegram Bot API standart serveri 20 MB dan katta fayllarni yuklab olishga ruxsat bermaydi. 20 MB+ (2 GB gaça) videolar uçun TELEGRAM_BOT_API_BASE (Local Bot API) kerak yoki videoni Telegram bot içida tomoşa qiling.",
       };
     }
     return {
