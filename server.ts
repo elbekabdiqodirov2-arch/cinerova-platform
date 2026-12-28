@@ -110,12 +110,14 @@ import {
   CHAT_RETENTION_MS,
   CHAT_UPLOADS_DIR,
   CHAT_UPLOAD_MAX_BYTES,
+  CHAT_VOICE_MAX_BYTES,
   MOVIE_UPLOADS_DIR,
   MOVIE_UPLOAD_MAX_BYTES,
   canSendArenaInvite,
   ensureArenaSchema,
   ensureArenaUploadDirs,
   getArenaGameByCode,
+  getArenaPlayerRating,
   insertArenaChatMessage,
   isValidArenaRoomId,
   listArenaChatMessages,
@@ -1584,12 +1586,27 @@ async function startServer() {
       return;
     }
     if (kind === "chat") {
+      const ext = path.extname(req.params.filename).toLowerCase();
+      const mimeMap: Record<string, string> = {
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webm": "audio/webm",
+        ".ogg": "audio/ogg",
+        ".opus": "audio/ogg",
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+        ".mp4": "audio/mp4",
+        ".wav": "audio/wav",
+      };
       const ok = streamLocalMediaFile(
         req,
         res,
         CHAT_UPLOADS_DIR,
         req.params.filename,
-        "image/jpeg"
+        mimeMap[ext] || "application/octet-stream"
       );
       if (!ok) res.status(404).end();
       return;
@@ -1763,6 +1780,65 @@ async function startServer() {
     }
   );
 
+  app.post(
+    "/api/arena/chat/upload-voice",
+    express.raw({ type: ["audio/*", "video/webm", "application/octet-stream"], limit: "11mb" }),
+    (req, res) => {
+      ensureArenaSchema();
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        res.status(400).json({ ok: false, error: "Ovozli xabar böş." });
+        return;
+      }
+      if (body.length > CHAT_VOICE_MAX_BYTES) {
+        res.status(413).json({ ok: false, error: "Ovozli xabar 10 MB dan oşmasligi kerak." });
+        return;
+      }
+      const roomId = String(req.headers["x-room-id"] || "public");
+      const senderId = Number(req.headers["x-user-id"] || 0);
+      const senderName = decodeURIComponent(String(req.headers["x-user-name"] || "A’zo")).slice(0, 60);
+      const senderUsername = req.headers["x-user-username"]
+        ? decodeURIComponent(String(req.headers["x-user-username"]))
+        : null;
+      const durationSec = Math.max(1, Math.min(300, Math.round(Number(req.headers["x-duration-sec"] || 1))));
+
+      if (!Number.isInteger(senderId) || senderId <= 0) {
+        res.status(400).json({ ok: false, error: "Foydalanuvçi ID kerak." });
+        return;
+      }
+      if (!isValidArenaRoomId(roomId) || !userCanAccessArenaRoom(roomId, senderId)) {
+        res.status(403).json({ ok: false, error: "Bu çatga ovozli xabar yuborib bölmaydi." });
+        return;
+      }
+      const ct = String(req.headers["content-type"] || "audio/webm").toLowerCase();
+      const ext = ct.includes("ogg")
+        ? ".ogg"
+        : ct.includes("mp4") || ct.includes("m4a")
+          ? ".m4a"
+          : ct.includes("mpeg") || ct.includes("mp3")
+            ? ".mp3"
+            : ct.includes("wav")
+              ? ".wav"
+              : ".webm";
+      const diskName = `voice_${Date.now()}_${crypto.randomBytes(5).toString("hex")}${ext}`;
+      fs.writeFileSync(path.join(CHAT_UPLOADS_DIR, diskName), body);
+
+      const saved = insertArenaChatMessage({
+        roomId,
+        senderId,
+        senderName,
+        senderUsername,
+        msgType: "voice",
+        textContent: "",
+        imageUrl: `/api/media/local/chat/${diskName}`,
+        imageDiskName: diskName,
+        durationSec,
+      });
+      broadcastNewChatMessage(saved);
+      res.json({ ok: true, message: saved });
+    }
+  );
+
   app.get("/api/arena/members", (req, res) => {
     ensureArenaSchema();
     const search = typeof req.query.search === "string" ? req.query.search : "";
@@ -1798,7 +1874,13 @@ async function startServer() {
   app.get("/api/arena/leaderboard", (req, res) => {
     ensureArenaSchema();
     const gameType = req.query.gameType === "checkers" ? "checkers" : "chess";
-    res.json({ ok: true, gameType, leaders: listArenaLeaderboard(gameType, 20) });
+    const uid = Number(req.query.uid || 0);
+    res.json({
+      ok: true,
+      gameType,
+      myRating: uid > 0 ? getArenaPlayerRating(uid, gameType) : 1200,
+      leaders: listArenaLeaderboard(gameType, 20),
+    });
   });
 
   app.post("/api/arena/invite", async (req, res) => {

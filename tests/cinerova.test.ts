@@ -6202,5 +6202,141 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes('data.startsWith("bchat:")'));
     assert.ok(tgSrc.includes("sweepExpiredBlindChatSessions()"));
   });
+
+  it("74. Upgraded Arena: 5 luxury rank tiers, 10/15/20/25+5s Fischer clocks, strong AI, voice chat, and zero-dot SVG boards", async () => {
+    const ranks = await import("../src/utils/arenaRanks.js");
+    const arenaAi = await import("../server/arenaAi.js");
+    const arenaDb = await import("../server/arenaDb.js");
+    const BOT_ID = 999_999_999;
+
+    // 1. Verify 5 rank tiers & progression math
+    assert.equal(ranks.ARENA_RANK_TIERS.length, 5);
+    assert.deepEqual(
+      ranks.ARENA_RANK_TIERS.map((t) => t.nameUz),
+      ["Bronza", "Kumuş", "Oltin", "Olmos", "Şohona"]
+    );
+    assert.equal(ranks.getArenaRankByRating(950).nameUz, "Bronza");
+    assert.equal(ranks.getArenaRankByRating(1200).nameUz, "Kumuş");
+    assert.equal(ranks.getArenaRankByRating(1600).nameUz, "Oltin");
+    assert.equal(ranks.getArenaRankByRating(1900).nameUz, "Olmos");
+    assert.equal(ranks.getArenaRankByRating(2200).nameUz, "Şohona");
+    const prog = ranks.getArenaNextRankProgress(1350);
+    assert.equal(prog.current.nameUz, "Kumuş");
+    assert.equal(prog.next?.nameUz, "Oltin");
+    assert.equal(prog.pointsNeeded, 150);
+    assert.equal(prog.progressPct, 50);
+
+    // 2. Verify 4 Fischer time controls (10, 15, 20, 25 + 5s increment)
+    assert.deepEqual(
+      ranks.ARENA_TIME_CONTROLS.map((tc) => tc.minutes),
+      [10, 15, 20, 25]
+    );
+    for (const tc of ranks.ARENA_TIME_CONTROLS) {
+      assert.equal(tc.incrementSec, 5);
+    }
+    assert.equal(ranks.normalizeTimeControlMin(15), 15);
+    assert.equal(ranks.normalizeTimeControlMin(25), 25);
+    assert.equal(ranks.normalizeTimeControlMin(99), 10);
+    assert.equal(ranks.formatClockMs(10 * 60_000), "10:00");
+    assert.equal(ranks.formatClockMs(65_000), "01:05");
+
+    // 3. Verify strong Chess Alpha-Beta AI finds Scholar's mate-in-1 (Qxf7#)
+    const mateFen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+    const topChess = arenaAi.getTopChessMoves(mateFen, 3);
+    assert.ok(topChess.length > 0);
+    assert.equal(topChess[0].move.san, "Qxf7#");
+
+    // 4. Verify Checkers Alpha-Beta AI returns legal forced capture move
+    const emptyBoard = Array.from({ length: 8 }, () => Array(8).fill(null));
+    emptyBoard[4][3] = "b";
+    emptyBoard[5][2] = "w";
+    const topCheckers = arenaAi.getTopCheckersMoves(
+      {
+        board: emptyBoard,
+        turn: "b",
+        mustContinueFrom: null,
+        lastMove: null,
+        capturedByWhite: 0,
+        capturedByBlack: 0,
+        quietKingHalfMoves: 0,
+        status: "playing",
+      },
+      3
+    );
+    assert.ok(topCheckers.length > 0);
+    assert.deepEqual(topCheckers[0].move.to, { r: 6, c: 1 });
+    assert.equal(Boolean(topCheckers[0].move.captured), true);
+
+    // 5. Verify arenaDb supports voice messages with durationSec & rated AI matches
+    arenaDb.ensureArenaSchema();
+    const voiceMsg = arenaDb.insertArenaChatMessage({
+      roomId: "game:TEST74",
+      senderId: 740001,
+      senderName: "Test Player",
+      senderUsername: null,
+      msgType: "voice",
+      textContent: "",
+      imageUrl: "/api/media/local/chat/voice_test.webm",
+      durationSec: 12,
+    });
+    assert.equal(voiceMsg.msgType, "voice");
+    assert.equal(voiceMsg.durationSec, 12);
+
+    const beforeRating = arenaDb.getArenaPlayerRating(740099, "chess");
+    const winDelta = arenaDb.recordArenaMatchResult({
+      gameType: "chess",
+      whiteId: 740099,
+      whiteName: "AI Challenger",
+      blackId: BOT_ID,
+      blackName: "CINEROVA AI",
+      winnerColor: "w",
+      isBotMatch: true,
+    });
+    assert.ok(winDelta.w >= 8);
+    assert.equal(arenaDb.getArenaPlayerRating(740099, "chess"), beforeRating + winDelta.w);
+
+    const drawDelta = arenaDb.recordArenaMatchResult({
+      gameType: "chess",
+      whiteId: 740099,
+      whiteName: "AI Challenger",
+      blackId: BOT_ID,
+      blackName: "CINEROVA AI",
+      winnerColor: "draw",
+      isBotMatch: true,
+    });
+    assert.equal(drawDelta.w, 2);
+
+    const lossDelta = arenaDb.recordArenaMatchResult({
+      gameType: "chess",
+      whiteId: 740099,
+      whiteName: "AI Challenger",
+      blackId: BOT_ID,
+      blackName: "CINEROVA AI",
+      winnerColor: "b",
+      isBotMatch: true,
+    });
+    assert.ok(lossDelta.w <= -8);
+
+    // 6. Static checks on ArenaBoards.tsx (zero move-hint dots, SVG pieces, theme, smooth slide)
+    const boardsSrc = fs.readFileSync(path.join(process.cwd(), "src/components/ArenaBoards.tsx"), "utf8");
+    assert.ok(boardsSrc.includes("ChessPieceSvg"));
+    assert.ok(boardsSrc.includes("ArenaMiniBoardPreview"));
+    assert.ok(boardsSrc.includes("translate3d("));
+    assert.ok(boardsSrc.includes("cubic-bezier(0.22, 1, 0.36, 1)"));
+    assert.ok(!boardsSrc.includes("CHESS_GLYPHS"));
+    assert.ok(!boardsSrc.includes("h-3 w-3 rounded-full bg-slate-900/40"));
+    assert.ok(!boardsSrc.includes("h-4 w-4 rounded-full bg-amber-400/85"));
+
+    // 7. Static checks on ArenaMiniApp.tsx (voice upload, photo upload, clocks, draw offers, 5 tiers)
+    const appSrc = fs.readFileSync(path.join(process.cwd(), "src/components/ArenaMiniApp.tsx"), "utf8");
+    assert.ok(appSrc.includes("/api/arena/chat/upload-voice"));
+    assert.ok(appSrc.includes("MediaRecorder"));
+    assert.ok(appSrc.includes("game:draw_offer"));
+    assert.ok(appSrc.includes("game:draw_accept"));
+    assert.ok(appSrc.includes("game:draw_decline"));
+    assert.ok(appSrc.includes("ARENA_TIME_CONTROLS"));
+    assert.ok(appSrc.includes("ARENA_RANK_TIERS"));
+    assert.ok(appSrc.includes("5 ta martaba"));
+  });
 });
 

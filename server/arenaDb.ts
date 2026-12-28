@@ -5,6 +5,7 @@ import { getDb } from "./database.ts";
 
 export const CHAT_RETENTION_MS = 48 * 60 * 60 * 1000; // 48 hours
 export const CHAT_UPLOAD_MAX_BYTES = 5 * 1024 * 1024; // 5 MB image limit for chat
+export const CHAT_VOICE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB voice message limit
 export const MOVIE_UPLOAD_MAX_BYTES = Number.MAX_SAFE_INTEGER; // No artificial software cap (server disk/Telegram limits still apply)
 
 export const UPLOADS_ROOT = path.resolve(process.cwd(), "data", "uploads");
@@ -33,11 +34,12 @@ export function ensureArenaSchema(): void {
       sender_id INTEGER NOT NULL,
       sender_name TEXT NOT NULL,
       sender_username TEXT,
-      msg_type TEXT NOT NULL DEFAULT 'text' CHECK(msg_type IN ('text', 'sticker', 'image', 'system')),
+      msg_type TEXT NOT NULL DEFAULT 'text' CHECK(msg_type IN ('text', 'sticker', 'image', 'voice', 'system')),
       text_content TEXT NOT NULL DEFAULT '',
       sticker_id TEXT,
       image_url TEXT,
       image_disk_name TEXT,
+      duration_sec INTEGER,
       reply_to_id TEXT,
       reply_preview TEXT,
       created_at INTEGER NOT NULL,
@@ -63,6 +65,13 @@ export function ensureArenaSchema(): void {
       moves_json TEXT NOT NULL DEFAULT '[]',
       winner_color TEXT,
       win_reason TEXT,
+      time_control_min INTEGER NOT NULL DEFAULT 10,
+      increment_sec INTEGER NOT NULL DEFAULT 5,
+      white_time_ms INTEGER NOT NULL DEFAULT 600000,
+      black_time_ms INTEGER NOT NULL DEFAULT 600000,
+      last_move_at INTEGER,
+      draw_offer_by TEXT,
+      rating_delta_json TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
@@ -94,10 +103,88 @@ export function ensureArenaSchema(): void {
       ON arena_invites(sender_id, target_id, created_at DESC);
   `);
 
+  // Safe migration for existing arena_chat_messages without 'voice' CHECK constraint
+  const chatTableSqlRow = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'arena_chat_messages'`)
+    .get() as { sql?: string } | undefined;
+  const chatTableSql = String(chatTableSqlRow?.sql || "");
+  if (chatTableSql && !chatTableSql.includes("'voice'")) {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE arena_chat_messages_new (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL,
+        sender_id INTEGER NOT NULL,
+        sender_name TEXT NOT NULL,
+        sender_username TEXT,
+        msg_type TEXT NOT NULL DEFAULT 'text' CHECK(msg_type IN ('text', 'sticker', 'image', 'voice', 'system')),
+        text_content TEXT NOT NULL DEFAULT '',
+        sticker_id TEXT,
+        image_url TEXT,
+        image_disk_name TEXT,
+        duration_sec INTEGER,
+        reply_to_id TEXT,
+        reply_preview TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      INSERT INTO arena_chat_messages_new (
+        id, room_id, sender_id, sender_name, sender_username,
+        msg_type, text_content, sticker_id, image_url, image_disk_name,
+        reply_to_id, reply_preview, created_at, expires_at
+      )
+      SELECT id, room_id, sender_id, sender_name, sender_username,
+        msg_type, text_content, sticker_id, image_url, image_disk_name,
+        reply_to_id, reply_preview, created_at, expires_at
+      FROM arena_chat_messages;
+      DROP TABLE arena_chat_messages;
+      ALTER TABLE arena_chat_messages_new RENAME TO arena_chat_messages;
+      CREATE INDEX IF NOT EXISTS idx_arena_chat_room_created
+        ON arena_chat_messages(room_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_arena_chat_expires
+        ON arena_chat_messages(expires_at);
+      COMMIT;
+    `);
+  } else {
+    const chatCols = db
+      .prepare(`PRAGMA table_info(arena_chat_messages)`)
+      .all() as Array<{ name: string }>;
+    if (!chatCols.some((c) => c.name === "duration_sec")) {
+      db.exec(`ALTER TABLE arena_chat_messages ADD COLUMN duration_sec INTEGER;`);
+    }
+  }
+
+  // Safe migrations for arena_games clock, draw offer & rating delta columns
+  const gameCols = db
+    .prepare(`PRAGMA table_info(arena_games)`)
+    .all() as Array<{ name: string }>;
+  const gameColNames = new Set(gameCols.map((c) => c.name));
+  if (!gameColNames.has("time_control_min")) {
+    db.exec(`ALTER TABLE arena_games ADD COLUMN time_control_min INTEGER NOT NULL DEFAULT 10;`);
+  }
+  if (!gameColNames.has("increment_sec")) {
+    db.exec(`ALTER TABLE arena_games ADD COLUMN increment_sec INTEGER NOT NULL DEFAULT 5;`);
+  }
+  if (!gameColNames.has("white_time_ms")) {
+    db.exec(`ALTER TABLE arena_games ADD COLUMN white_time_ms INTEGER NOT NULL DEFAULT 600000;`);
+  }
+  if (!gameColNames.has("black_time_ms")) {
+    db.exec(`ALTER TABLE arena_games ADD COLUMN black_time_ms INTEGER NOT NULL DEFAULT 600000;`);
+  }
+  if (!gameColNames.has("last_move_at")) {
+    db.exec(`ALTER TABLE arena_games ADD COLUMN last_move_at INTEGER;`);
+  }
+  if (!gameColNames.has("draw_offer_by")) {
+    db.exec(`ALTER TABLE arena_games ADD COLUMN draw_offer_by TEXT;`);
+  }
+  if (!gameColNames.has("rating_delta_json")) {
+    db.exec(`ALTER TABLE arena_games ADD COLUMN rating_delta_json TEXT;`);
+  }
+
   arenaSchemaReady = true;
 }
 
-export type ArenaChatMessageType = "text" | "sticker" | "image" | "system";
+export type ArenaChatMessageType = "text" | "sticker" | "image" | "voice" | "system";
 
 export interface ArenaChatMessage {
   id: string;
@@ -109,6 +196,7 @@ export interface ArenaChatMessage {
   textContent: string;
   stickerId: string | null;
   imageUrl: string | null;
+  durationSec: number | null;
   replyToId: string | null;
   replyPreview: string | null;
   createdAt: number;
@@ -184,6 +272,7 @@ function mapChatRow(row: Record<string, unknown>): ArenaChatMessage {
     textContent: String(row.text_content || ""),
     stickerId: row.sticker_id ? String(row.sticker_id) : null,
     imageUrl: row.image_url ? String(row.image_url) : null,
+    durationSec: row.duration_sec === null || row.duration_sec === undefined ? null : Number(row.duration_sec),
     replyToId: row.reply_to_id ? String(row.reply_to_id) : null,
     replyPreview: row.reply_preview ? String(row.reply_preview) : null,
     createdAt: Number(row.created_at),
@@ -202,6 +291,7 @@ export function insertArenaChatMessage(params: {
   stickerId?: string | null;
   imageUrl?: string | null;
   imageDiskName?: string | null;
+  durationSec?: number | null;
   replyToId?: string | null;
   replyPreview?: string | null;
   createdAt?: number;
@@ -217,9 +307,9 @@ export function insertArenaChatMessage(params: {
   db.prepare(
     `INSERT OR IGNORE INTO arena_chat_messages (
       id, room_id, sender_id, sender_name, sender_username,
-      msg_type, text_content, sticker_id, image_url, image_disk_name,
+      msg_type, text_content, sticker_id, image_url, image_disk_name, duration_sec,
       reply_to_id, reply_preview, created_at, expires_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     params.roomId,
@@ -231,6 +321,9 @@ export function insertArenaChatMessage(params: {
     params.stickerId || null,
     params.imageUrl || null,
     params.imageDiskName || null,
+    typeof params.durationSec === "number" && Number.isFinite(params.durationSec)
+      ? Math.max(1, Math.min(600, Math.round(params.durationSec)))
+      : null,
     params.replyToId || null,
     replyPreview,
     createdAt,
@@ -308,7 +401,9 @@ export function listArenaDmConversations(
         ? "Stiker"
         : mtype === "image"
           ? "Rasm"
-          : String(r.text_content || "").slice(0, 80);
+          : mtype === "voice"
+            ? "Ovozli xabar"
+            : String(r.text_content || "").slice(0, 80);
     seen.set(rid, {
       roomId: rid,
       peerId,
@@ -397,6 +492,13 @@ export interface ArenaGameRecord {
   moves: string[];
   winnerColor: "w" | "b" | "draw" | null;
   winReason: string | null;
+  timeControlMin: number;
+  incrementSec: number;
+  whiteTimeMs: number;
+  blackTimeMs: number;
+  lastMoveAt: number | null;
+  drawOfferBy: "w" | "b" | null;
+  ratingDelta: { w: number; b: number } | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -409,6 +511,19 @@ function mapGameRow(row: Record<string, unknown>): ArenaGameRecord {
   } catch {
     moves = [];
   }
+  let ratingDelta: { w: number; b: number } | null = null;
+  if (row.rating_delta_json) {
+    try {
+      const parsed = JSON.parse(String(row.rating_delta_json));
+      if (parsed && typeof parsed.w === "number" && typeof parsed.b === "number") {
+        ratingDelta = { w: parsed.w, b: parsed.b };
+      }
+    } catch {
+      ratingDelta = null;
+    }
+  }
+  const timeControlMin = Number(row.time_control_min || 10);
+  const incrementSec = Number(row.increment_sec ?? 5);
   return {
     id: String(row.id),
     roomCode: String(row.room_code),
@@ -431,6 +546,25 @@ function mapGameRow(row: Record<string, unknown>): ArenaGameRecord {
         ? row.winner_color
         : null,
     winReason: row.win_reason ? String(row.win_reason) : null,
+    timeControlMin,
+    incrementSec,
+    whiteTimeMs:
+      row.white_time_ms === null || row.white_time_ms === undefined
+        ? timeControlMin * 60_000
+        : Number(row.white_time_ms),
+    blackTimeMs:
+      row.black_time_ms === null || row.black_time_ms === undefined
+        ? timeControlMin * 60_000
+        : Number(row.black_time_ms),
+    lastMoveAt:
+      row.last_move_at === null || row.last_move_at === undefined
+        ? null
+        : Number(row.last_move_at),
+    drawOfferBy:
+      row.draw_offer_by === "w" || row.draw_offer_by === "b"
+        ? row.draw_offer_by
+        : null,
+    ratingDelta,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -453,8 +587,10 @@ export function saveArenaGame(game: ArenaGameRecord): ArenaGameRecord {
       id, room_code, game_type, mode, status,
       white_id, white_name, black_id, black_name,
       turn, state_json, moves_json, winner_color, win_reason,
+      time_control_min, increment_sec, white_time_ms, black_time_ms,
+      last_move_at, draw_offer_by, rating_delta_json,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       status = excluded.status,
       white_id = excluded.white_id,
@@ -466,6 +602,13 @@ export function saveArenaGame(game: ArenaGameRecord): ArenaGameRecord {
       moves_json = excluded.moves_json,
       winner_color = excluded.winner_color,
       win_reason = excluded.win_reason,
+      time_control_min = excluded.time_control_min,
+      increment_sec = excluded.increment_sec,
+      white_time_ms = excluded.white_time_ms,
+      black_time_ms = excluded.black_time_ms,
+      last_move_at = excluded.last_move_at,
+      draw_offer_by = excluded.draw_offer_by,
+      rating_delta_json = excluded.rating_delta_json,
       updated_at = excluded.updated_at`
   ).run(
     game.id,
@@ -482,6 +625,13 @@ export function saveArenaGame(game: ArenaGameRecord): ArenaGameRecord {
     JSON.stringify(game.moves),
     game.winnerColor,
     game.winReason,
+    game.timeControlMin,
+    game.incrementSec,
+    game.whiteTimeMs,
+    game.blackTimeMs,
+    game.lastMoveAt,
+    game.drawOfferBy,
+    game.ratingDelta ? JSON.stringify(game.ratingDelta) : null,
     game.createdAt,
     game.updatedAt
   );
@@ -530,6 +680,32 @@ export function listOpenArenaGames(gameType?: "chess" | "checkers"): ArenaGameRe
   return rows.map(mapGameRow);
 }
 
+export const ARENA_AI_BASE_RATING = 1650;
+
+export function getArenaPlayerRating(userId: number | null, gameType: "chess" | "checkers"): number {
+  if (!userId) return 1200;
+  if (userId === -1) return ARENA_AI_BASE_RATING;
+  if (userId <= 0) return 1200;
+  ensureArenaSchema();
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT rating FROM arena_player_stats WHERE user_id = ? AND game_type = ?`)
+    .get(userId, gameType) as { rating?: number } | undefined;
+  return row?.rating ? Number(row.rating) : 1200;
+}
+
+export function listActiveTimedArenaGames(): ArenaGameRecord[] {
+  ensureArenaSchema();
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT * FROM arena_games
+       WHERE status = 'playing' AND last_move_at IS NOT NULL`
+    )
+    .all() as Array<Record<string, unknown>>;
+  return rows.map(mapGameRow);
+}
+
 export function recordArenaMatchResult(params: {
   gameType: "chess" | "checkers";
   whiteId: number | null;
@@ -537,7 +713,8 @@ export function recordArenaMatchResult(params: {
   blackId: number | null;
   blackName: string | null;
   winnerColor: "w" | "b" | "draw";
-}): void {
+  isBotMatch?: boolean;
+}): { w: number; b: number } {
   ensureArenaSchema();
   const db = getDb();
   const now = Date.now();
@@ -555,53 +732,58 @@ export function recordArenaMatchResult(params: {
     return { wins: 0, losses: 0, draws: 0, rating: 1200 };
   };
 
-  if (
-    !params.whiteId ||
-    !params.blackId ||
-    params.whiteId <= 0 ||
-    params.blackId <= 0
-  ) {
-    return;
+  const wHuman = Boolean(params.whiteId && params.whiteId > 0);
+  const bHuman = Boolean(params.blackId && params.blackId > 0);
+  if (!wHuman && !bHuman) return { w: 0, b: 0 };
+
+  const ws = wHuman ? getStat(params.whiteId!, params.whiteName || "Oqlar") : { wins: 0, losses: 0, draws: 0, rating: ARENA_AI_BASE_RATING };
+  const bs = bHuman ? getStat(params.blackId!, params.blackName || "Qoralar") : { wins: 0, losses: 0, draws: 0, rating: ARENA_AI_BASE_RATING };
+
+  const isBot = Boolean(params.isBotMatch || !wHuman || !bHuman);
+  const k = isBot ? 28 : 32;
+  const expectedW = 1 / (1 + Math.pow(10, (bs.rating - ws.rating) / 400));
+  const scoreW = params.winnerColor === "w" ? 1 : params.winnerColor === "b" ? 0 : 0.5;
+  let deltaW = Math.round(k * (scoreW - expectedW));
+  if (params.winnerColor === "w" && deltaW < 8) deltaW = 8;
+  if (params.winnerColor === "b" && deltaW > -8) deltaW = -8;
+  if (params.winnerColor === "draw" && isBot) deltaW = wHuman ? 2 : -2;
+  const deltaB = -deltaW;
+
+  if (wHuman) {
+    db.prepare(
+      `UPDATE arena_player_stats
+       SET display_name = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, rating = ?, updated_at = ?
+       WHERE user_id = ? AND game_type = ?`
+    ).run(
+      (params.whiteName || "Oqlar").slice(0, 60),
+      params.winnerColor === "w" ? 1 : 0,
+      params.winnerColor === "b" ? 1 : 0,
+      params.winnerColor === "draw" ? 1 : 0,
+      Math.max(100, ws.rating + deltaW),
+      now,
+      params.whiteId!,
+      params.gameType
+    );
   }
 
-  const ws = getStat(params.whiteId, params.whiteName || "Oqlar");
-  const bs = getStat(params.blackId, params.blackName || "Qoralar");
+  if (bHuman) {
+    db.prepare(
+      `UPDATE arena_player_stats
+       SET display_name = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, rating = ?, updated_at = ?
+       WHERE user_id = ? AND game_type = ?`
+    ).run(
+      (params.blackName || "Qoralar").slice(0, 60),
+      params.winnerColor === "b" ? 1 : 0,
+      params.winnerColor === "w" ? 1 : 0,
+      params.winnerColor === "draw" ? 1 : 0,
+      Math.max(100, bs.rating + deltaB),
+      now,
+      params.blackId!,
+      params.gameType
+    );
+  }
 
-  const expectedW = 1 / (1 + Math.pow(10, (bs.rating - ws.rating) / 400));
-  const scoreW =
-    params.winnerColor === "w" ? 1 : params.winnerColor === "b" ? 0 : 0.5;
-  const K = 24;
-  const delta = Math.round(K * (scoreW - expectedW));
-
-  db.prepare(
-    `UPDATE arena_player_stats
-     SET display_name = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, rating = ?, updated_at = ?
-     WHERE user_id = ? AND game_type = ?`
-  ).run(
-    (params.whiteName || "Oqlar").slice(0, 60),
-    params.winnerColor === "w" ? 1 : 0,
-    params.winnerColor === "b" ? 1 : 0,
-    params.winnerColor === "draw" ? 1 : 0,
-    Math.max(400, ws.rating + delta),
-    now,
-    params.whiteId,
-    params.gameType
-  );
-
-  db.prepare(
-    `UPDATE arena_player_stats
-     SET display_name = ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, rating = ?, updated_at = ?
-     WHERE user_id = ? AND game_type = ?`
-  ).run(
-    (params.blackName || "Qoralar").slice(0, 60),
-    params.winnerColor === "b" ? 1 : 0,
-    params.winnerColor === "w" ? 1 : 0,
-    params.winnerColor === "draw" ? 1 : 0,
-    Math.max(400, bs.rating - delta),
-    now,
-    params.blackId,
-    params.gameType
-  );
+  return { w: deltaW, b: deltaB };
 }
 
 export function listArenaLeaderboard(gameType: "chess" | "checkers", limit: number = 15) {

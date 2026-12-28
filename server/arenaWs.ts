@@ -15,8 +15,11 @@ import {
   ensureArenaSchema,
   generateRoomCode,
   getArenaGameByCode,
+  getArenaPlayerRating,
   insertArenaChatMessage,
   isValidArenaRoomId,
+  listActiveTimedArenaGames,
+  listArenaChatMessages,
   listOpenArenaGames,
   recordArenaMatchResult,
   saveArenaGame,
@@ -30,7 +33,18 @@ import {
   ARENA_HOST_BOT_USERNAME,
   generateDiscussionBotReply,
 } from "./arenaFeatures.ts";
-import { listArenaChatMessages } from "./arenaDb.ts";
+import {
+  evaluateCheckersState,
+  evaluateChessPositionForTurn,
+  generateAiGameChatReply,
+  pickAiCheckersMove,
+  pickAiChessMove,
+} from "./arenaAi.ts";
+import {
+  ARENA_INCREMENT_SEC,
+  normalizeTimeControlMin,
+  type ArenaTimeControlMin,
+} from "../src/utils/arenaRanks.ts";
 
 interface ConnectedClient {
   ws: WebSocket;
@@ -45,6 +59,7 @@ interface QueueEntry {
   name: string;
   username: string | null;
   gameType: "chess" | "checkers";
+  timeControlMin: ArenaTimeControlMin;
   joinedAt: number;
 }
 
@@ -174,13 +189,22 @@ export function serializeGameForClient(game: ArenaGameRecord) {
     status: game.status,
     whiteId: game.whiteId,
     whiteName: game.whiteName,
+    whiteRating: getArenaPlayerRating(game.whiteId, game.gameType),
     blackId: game.blackId,
     blackName: game.blackName,
+    blackRating: getArenaPlayerRating(game.blackId, game.gameType),
     turn: game.turn,
     state: parsedState,
     moves: game.moves,
     winnerColor: game.winnerColor,
     winReason: game.winReason,
+    timeControlMin: game.timeControlMin,
+    incrementSec: game.incrementSec,
+    whiteTimeMs: game.whiteTimeMs,
+    blackTimeMs: game.blackTimeMs,
+    lastMoveAt: game.lastMoveAt,
+    drawOfferBy: game.drawOfferBy,
+    ratingDelta: game.ratingDelta,
     createdAt: game.createdAt,
     updatedAt: game.updatedAt,
   };
@@ -208,6 +232,8 @@ export function createArenaGameRoom(params: {
   opponentId?: number | null;
   opponentName?: string | null;
   preferredColor?: "w" | "b" | "random";
+  timeControlMin?: ArenaTimeControlMin;
+  incrementSec?: number;
 }): ArenaGameRecord {
   ensureArenaSchema();
   let roomCode = generateRoomCode();
@@ -217,6 +243,13 @@ export function createArenaGameRoom(params: {
   const now = Date.now();
   const isBot = params.mode === "bot";
   const hasOpponent = isBot || (params.opponentId && params.opponentId > 0);
+  const timeControlMin = normalizeTimeControlMin(params.timeControlMin);
+  const incrementSec =
+    typeof params.incrementSec === "number" && params.incrementSec >= 0
+      ? Math.floor(params.incrementSec)
+      : ARENA_INCREMENT_SEC;
+  const initialMs = timeControlMin * 60_000;
+
   const assignCreatorWhite =
     params.preferredColor === "w"
       ? true
@@ -234,7 +267,7 @@ export function createArenaGameRoom(params: {
     whiteName = params.creatorName;
     if (isBot) {
       blackId = -1;
-      blackName = "CINEROVA Bot (Maşq)";
+      blackName = "CINEROVA AI";
     } else if (params.opponentId) {
       blackId = params.opponentId;
       blackName = params.opponentName || `Öyinçi ${params.opponentId}`;
@@ -244,7 +277,7 @@ export function createArenaGameRoom(params: {
     blackName = params.creatorName;
     if (isBot) {
       whiteId = -1;
-      whiteName = "CINEROVA Bot (Maşq)";
+      whiteName = "CINEROVA AI";
     } else if (params.opponentId) {
       whiteId = params.opponentId;
       whiteName = params.opponentName || `Öyinçi ${params.opponentId}`;
@@ -266,6 +299,13 @@ export function createArenaGameRoom(params: {
     moves: [],
     winnerColor: null,
     winReason: null,
+    timeControlMin,
+    incrementSec,
+    whiteTimeMs: initialMs,
+    blackTimeMs: initialMs,
+    lastMoveAt: hasOpponent ? now : null,
+    drawOfferBy: null,
+    ratingDelta: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -302,8 +342,10 @@ export function joinArenaGameRoom(
   } else {
     return { ok: false, error: "Xona töliq." };
   }
+  const now = Date.now();
   game.status = "playing";
-  game.updatedAt = Date.now();
+  game.lastMoveAt = now;
+  game.updatedAt = now;
   saveArenaGame(game);
   broadcastArenaToRoom(`game:${game.roomCode}`, {
     type: "game:state",
@@ -314,25 +356,27 @@ export function joinArenaGameRoom(
 }
 
 function finalizeGameResult(game: ArenaGameRecord, winnerColor: "w" | "b" | "draw", reason: string): void {
+  const delta = recordArenaMatchResult({
+    gameType: game.gameType,
+    whiteId: game.whiteId,
+    whiteName: game.whiteName,
+    blackId: game.blackId,
+    blackName: game.blackName,
+    winnerColor,
+    isBotMatch: game.mode === "bot",
+  });
   game.status = "finished";
   game.winnerColor = winnerColor;
   game.winReason = reason;
+  game.drawOfferBy = null;
+  game.ratingDelta = delta;
+  game.lastMoveAt = null;
   game.updatedAt = Date.now();
   saveArenaGame(game);
   const existingTimer = botMoveTimers.get(game.roomCode);
   if (existingTimer) {
     clearTimeout(existingTimer);
     botMoveTimers.delete(game.roomCode);
-  }
-  if (game.mode !== "bot") {
-    recordArenaMatchResult({
-      gameType: game.gameType,
-      whiteId: game.whiteId,
-      whiteName: game.whiteName,
-      blackId: game.blackId,
-      blackName: game.blackName,
-      winnerColor,
-    });
   }
 }
 
@@ -353,6 +397,36 @@ export function applyArenaGameMove(params: {
     return { ok: false, error: "Hozir sizning navbatingiz emas." };
   }
 
+  const now = Date.now();
+  // Authoritative Fischer clock deduction (only deduct elapsed time after match has started)
+  if (game.lastMoveAt && game.moves.length > 0) {
+    const elapsed = Math.max(0, now - game.lastMoveAt);
+    if (activeColor === "w") {
+      game.whiteTimeMs = Math.max(0, game.whiteTimeMs - elapsed);
+      if (game.whiteTimeMs <= 0) {
+        finalizeGameResult(game, "b", "Oqlarning vaqti tugadi!");
+        broadcastArenaToRoom(`game:${game.roomCode}`, {
+          type: "game:state",
+          game: serializeGameForClient(game),
+        });
+        broadcastLobbyUpdate();
+        return { ok: true, game };
+      }
+    } else {
+      game.blackTimeMs = Math.max(0, game.blackTimeMs - elapsed);
+      if (game.blackTimeMs <= 0) {
+        finalizeGameResult(game, "w", "Qoralarning vaqti tugadi!");
+        broadcastArenaToRoom(`game:${game.roomCode}`, {
+          type: "game:state",
+          game: serializeGameForClient(game),
+        });
+        broadcastLobbyUpdate();
+        return { ok: true, game };
+      }
+    }
+  }
+
+  let turnSwitched = true;
   if (game.gameType === "chess") {
     let parsed: { fen: string } = { fen: new Chess().fen() };
     try {
@@ -380,41 +454,84 @@ export function applyArenaGameMove(params: {
     }
 
     const nextTurn: "w" | "b" = chess.turn();
+    // Add +incrementSec (default 5s) after completing move
+    const incMs = (game.incrementSec || 0) * 1000;
+    if (activeColor === "w") game.whiteTimeMs += incMs;
+    else game.blackTimeMs += incMs;
+
+    game.turn = nextTurn;
+    game.moves = [...game.moves, applied.san];
+    game.drawOfferBy = null;
+    game.lastMoveAt = now;
+
     let statusLabel = "playing";
     let reason: string | null = null;
     if (chess.isCheckmate()) {
       statusLabel = activeColor === "w" ? "white_won" : "black_won";
       reason = "Şoh va Mot!";
+      game.stateJson = JSON.stringify({
+        fen: chess.fen(),
+        inCheck: chess.isCheck(),
+        lastMove: { from: applied.from, to: applied.to, san: applied.san, piece: applied.piece, captured: Boolean(applied.captured) },
+        status: statusLabel,
+        reason,
+      });
       finalizeGameResult(game, activeColor, reason);
     } else if (chess.isStalemate()) {
       statusLabel = "draw";
       reason = "Pat — durang.";
+      game.stateJson = JSON.stringify({
+        fen: chess.fen(),
+        inCheck: false,
+        lastMove: { from: applied.from, to: applied.to, san: applied.san, piece: applied.piece, captured: Boolean(applied.captured) },
+        status: statusLabel,
+        reason,
+      });
       finalizeGameResult(game, "draw", reason);
     } else if (chess.isThreefoldRepetition()) {
       statusLabel = "draw";
       reason = "Uç marta takrorlaniş — durang.";
+      game.stateJson = JSON.stringify({
+        fen: chess.fen(),
+        inCheck: false,
+        lastMove: { from: applied.from, to: applied.to, san: applied.san, piece: applied.piece, captured: Boolean(applied.captured) },
+        status: statusLabel,
+        reason,
+      });
       finalizeGameResult(game, "draw", reason);
     } else if (chess.isInsufficientMaterial()) {
       statusLabel = "draw";
       reason = "Mot qiliş uçun donalar yetarli emas — durang.";
+      game.stateJson = JSON.stringify({
+        fen: chess.fen(),
+        inCheck: false,
+        lastMove: { from: applied.from, to: applied.to, san: applied.san, piece: applied.piece, captured: Boolean(applied.captured) },
+        status: statusLabel,
+        reason,
+      });
       finalizeGameResult(game, "draw", reason);
     } else if (chess.isDraw()) {
       statusLabel = "draw";
       reason = "Durang.";
+      game.stateJson = JSON.stringify({
+        fen: chess.fen(),
+        inCheck: false,
+        lastMove: { from: applied.from, to: applied.to, san: applied.san, piece: applied.piece, captured: Boolean(applied.captured) },
+        status: statusLabel,
+        reason,
+      });
       finalizeGameResult(game, "draw", reason);
+    } else {
+      game.stateJson = JSON.stringify({
+        fen: chess.fen(),
+        inCheck: chess.isCheck(),
+        lastMove: { from: applied.from, to: applied.to, san: applied.san, piece: applied.piece, captured: Boolean(applied.captured) },
+        status: statusLabel,
+        reason,
+      });
+      game.updatedAt = now;
+      saveArenaGame(game);
     }
-
-    game.turn = nextTurn;
-    game.moves = [...game.moves, applied.san];
-    game.stateJson = JSON.stringify({
-      fen: chess.fen(),
-      inCheck: chess.isCheck(),
-      lastMove: { from: applied.from, to: applied.to, san: applied.san },
-      status: statusLabel,
-      reason,
-    });
-    game.updatedAt = Date.now();
-    saveArenaGame(game);
   } else {
     let state: CheckersState;
     try {
@@ -443,10 +560,19 @@ export function applyArenaGameMove(params: {
       return { ok: false, error: res.error };
     }
     const nextState = res.state;
+    turnSwitched = nextState.turn !== activeColor;
+    // Grant +5s Fischer increment when the full turn completes
+    if (turnSwitched) {
+      const incMs = (game.incrementSec || 0) * 1000;
+      if (activeColor === "w") game.whiteTimeMs += incMs;
+      else game.blackTimeMs += incMs;
+    }
     const sep = res.move.captured ? "×" : "-";
     const notation = `${formatCheckersCoord(res.move.from)}${sep}${formatCheckersCoord(res.move.to)}`;
     game.turn = nextState.turn;
     game.moves = [...game.moves, notation];
+    game.drawOfferBy = null;
+    game.lastMoveAt = now;
     game.stateJson = JSON.stringify(nextState);
     if (nextState.status === "white_won") {
       finalizeGameResult(game, "w", nextState.reason || "Oqlar ğalaba qozondi!");
@@ -455,7 +581,7 @@ export function applyArenaGameMove(params: {
     } else if (nextState.status === "draw") {
       finalizeGameResult(game, "draw", nextState.reason || "Durang.");
     } else {
-      game.updatedAt = Date.now();
+      game.updatedAt = now;
       saveArenaGame(game);
     }
   }
@@ -482,58 +608,68 @@ function schedulePracticeBotMove(roomCode: string): void {
   if (prev) clearTimeout(prev);
   const timer = setTimeout(() => {
     botMoveTimers.delete(roomCode);
-    const game = getArenaGameByCode(roomCode);
-    if (!game || game.status !== "playing" || game.mode !== "bot") return;
-    const isBotTurn =
-      (game.turn === "w" && game.whiteId === -1) ||
-      (game.turn === "b" && game.blackId === -1);
-    if (!isBotTurn) return;
+    void (async () => {
+      const game = getArenaGameByCode(roomCode);
+      if (!game || game.status !== "playing" || game.mode !== "bot") return;
+      const isBotTurn =
+        (game.turn === "w" && game.whiteId === -1) ||
+        (game.turn === "b" && game.blackId === -1);
+      if (!isBotTurn) return;
 
-    if (game.gameType === "chess") {
-      try {
-        const parsed = JSON.parse(game.stateJson) as { fen: string };
-        const chess = new Chess(parsed.fen);
-        const moves = chess.moves({ verbose: true });
-        if (moves.length === 0) return;
-        // Favor captures & checks for enjoyable practice
-        const scored = moves.map((m) => {
-          let score = Math.random() * 0.5;
-          if (m.captured) {
-            const val: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
-            score += (val[m.captured] || 1) * 2;
+      if (game.gameType === "chess") {
+        try {
+          const parsed = JSON.parse(game.stateJson) as { fen: string };
+          const aiPick = await pickAiChessMove(parsed.fen, game.moves.length);
+          if (!aiPick) return;
+          applyArenaGameMove({
+            roomCode,
+            userId: -1,
+            isBotTurn: true,
+            move: { from: aiPick.from, to: aiPick.to, promotion: aiPick.promotion },
+          });
+          if (aiPick.comment) {
+            const msg = insertArenaChatMessage({
+              roomId: `game:${roomCode}`,
+              senderId: -1,
+              senderName: "CINEROVA AI",
+              senderUsername: "cinerova_ai",
+              msgType: "text",
+              textContent: aiPick.comment,
+            });
+            broadcastNewChatMessage(msg);
           }
-          if (m.san.includes("#")) score += 100;
-          else if (m.san.includes("+")) score += 1.5;
-          if (["d4", "d5", "e4", "e5", "c4", "c5"].includes(m.to)) score += 0.35;
-          return { m, score };
-        });
-        scored.sort((a, b) => b.score - a.score);
-        const pick = scored[0].m;
-        applyArenaGameMove({
-          roomCode,
-          userId: -1,
-          isBotTurn: true,
-          move: { from: pick.from, to: pick.to, promotion: pick.promotion || "q" },
-        });
-      } catch {
-        // Ignore practice bot error
+        } catch {
+          // Ignore AI transient error
+        }
+      } else {
+        try {
+          const state = JSON.parse(game.stateJson) as CheckersState;
+          const aiPick = await pickAiCheckersMove(state, game.moves.length);
+          const fallback = aiPick?.move || pickBotCheckersMove(state);
+          if (!fallback) return;
+          applyArenaGameMove({
+            roomCode,
+            userId: -1,
+            isBotTurn: true,
+            move: { from: fallback.from, to: fallback.to },
+          });
+          if (aiPick?.comment) {
+            const msg = insertArenaChatMessage({
+              roomId: `game:${roomCode}`,
+              senderId: -1,
+              senderName: "CINEROVA AI",
+              senderUsername: "cinerova_ai",
+              msgType: "text",
+              textContent: aiPick.comment,
+            });
+            broadcastNewChatMessage(msg);
+          }
+        } catch {
+          // Ignore AI transient error
+        }
       }
-    } else {
-      try {
-        const state = JSON.parse(game.stateJson) as CheckersState;
-        const pick = pickBotCheckersMove(state);
-        if (!pick) return;
-        applyArenaGameMove({
-          roomCode,
-          userId: -1,
-          isBotTurn: true,
-          move: { from: pick.from, to: pick.to },
-        });
-      } catch {
-        // Ignore practice bot error
-      }
-    }
-  }, 600);
+    })();
+  }, 550);
   botMoveTimers.set(roomCode, timer);
 }
 
@@ -546,7 +682,11 @@ function tryMatchQueue(gameType: "chess" | "checkers"): void {
   const queue = randomQueues[gameType];
   while (queue.length >= 2) {
     const p1 = queue.shift()!;
-    const p2Idx = queue.findIndex((q) => q.userId !== p1.userId);
+    // Prefer exact same time control first, fallback to any waiting player
+    let p2Idx = queue.findIndex((q) => q.userId !== p1.userId && q.timeControlMin === p1.timeControlMin);
+    if (p2Idx === -1) {
+      p2Idx = queue.findIndex((q) => q.userId !== p1.userId);
+    }
     if (p2Idx === -1) {
       queue.unshift(p1);
       break;
@@ -560,6 +700,8 @@ function tryMatchQueue(gameType: "chess" | "checkers"): void {
       opponentId: p2.userId,
       opponentName: p2.name,
       preferredColor: "random",
+      timeControlMin: p1.timeControlMin,
+      incrementSec: ARENA_INCREMENT_SEC,
     });
     const payload = {
       type: "match:found",
@@ -570,6 +712,36 @@ function tryMatchQueue(gameType: "chess" | "checkers"): void {
     broadcastLobbyUpdate();
   }
 }
+
+export function sweepExpiredArenaClocks(nowMs: number = Date.now()): ArenaGameRecord[] {
+  const active = listActiveTimedArenaGames();
+  const expired: ArenaGameRecord[] = [];
+  for (const game of active) {
+    if (!game.lastMoveAt || game.moves.length === 0) continue;
+    const elapsed = Math.max(0, nowMs - game.lastMoveAt);
+    const remMs = (game.turn === "w" ? game.whiteTimeMs : game.blackTimeMs) - elapsed;
+    if (remMs <= 0) {
+      if (game.turn === "w") {
+        game.whiteTimeMs = 0;
+        finalizeGameResult(game, "b", "Oqlarning vaqti tugadi!");
+      } else {
+        game.blackTimeMs = 0;
+        finalizeGameResult(game, "w", "Qoralarning vaqti tugadi!");
+      }
+      expired.push(game);
+      broadcastArenaToRoom(`game:${game.roomCode}`, {
+        type: "game:state",
+        game: serializeGameForClient(game),
+      });
+    }
+  }
+  if (expired.length > 0) {
+    broadcastLobbyUpdate();
+  }
+  return expired;
+}
+
+let clockSweepInterval: NodeJS.Timeout | null = null;
 
 let cleanupInterval: NodeJS.Timeout | null = null;
 let wssInstance: WebSocketServer | null = null;
@@ -594,6 +766,17 @@ export function attachArenaWebSocket(server: HttpServer): WebSocketServer {
       }
     }, 15 * 60 * 1000);
     cleanupInterval.unref?.();
+  }
+
+  if (!clockSweepInterval) {
+    clockSweepInterval = setInterval(() => {
+      try {
+        sweepExpiredArenaClocks();
+      } catch {
+        // Ignore transient clock sweep error
+      }
+    }, 1000);
+    clockSweepInterval.unref?.();
   }
 
   const wss = new WebSocketServer({ server, path: "/ws/arena" });
@@ -700,7 +883,39 @@ export function attachArenaWebSocket(server: HttpServer): WebSocketServer {
           replyPreview: msg.replyPreview ? String(msg.replyPreview) : null,
         });
         broadcastNewChatMessage(saved);
-        if (msgType === "text" && client.userId !== ARENA_HOST_BOT_ID) {
+        if (msgType === "text" && roomId.startsWith("game:")) {
+          const roomCode = roomId.slice("game:".length).toUpperCase();
+          const g = getArenaGameByCode(roomCode);
+          if (g && g.mode === "bot" && client.userId !== -1) {
+            const statusText =
+              g.status === "finished"
+                ? `Yakunlandi (${g.winReason || ""})`
+                : `${g.turn === "w" ? "Oqlar" : "Qoralar"} navbati`;
+            void generateAiGameChatReply({
+              gameType: g.gameType,
+              userMessage: textContent,
+              movesCount: g.moves.length,
+              statusText,
+            })
+              .then((reply) => {
+                if (!reply) return;
+                const botMsg = insertArenaChatMessage({
+                  roomId,
+                  senderId: -1,
+                  senderName: "CINEROVA AI",
+                  senderUsername: "cinerova_ai",
+                  msgType: "text",
+                  textContent: reply,
+                  replyToId: saved.id,
+                  replyPreview: textContent.slice(0, 72),
+                });
+                broadcastNewChatMessage(botMsg);
+              })
+              .catch(() => undefined);
+            return;
+          }
+        }
+        if (msgType === "text" && !roomId.startsWith("game:") && client.userId !== ARENA_HOST_BOT_ID) {
           const recent = listArenaChatMessages(roomId, 6).map((m) => `${m.senderName}: ${m.textContent}`);
           void generateDiscussionBotReply({
             roomId,
@@ -729,17 +944,20 @@ export function attachArenaWebSocket(server: HttpServer): WebSocketServer {
 
       if (type === "match:join") {
         const gameType = msg.gameType === "checkers" ? "checkers" : "chess";
+        const timeControlMin = normalizeTimeControlMin(msg.timeControlMin);
         removeFromQueues(client.userId);
         randomQueues[gameType].push({
           userId: client.userId,
           name: client.name,
           username: client.username,
           gameType,
+          timeControlMin,
           joinedAt: Date.now(),
         });
         safeSend(ws, {
           type: "match:queued",
           gameType,
+          timeControlMin,
           position: randomQueues[gameType].length,
         });
         tryMatchQueue(gameType);
@@ -757,6 +975,7 @@ export function attachArenaWebSocket(server: HttpServer): WebSocketServer {
       if (type === "game:create") {
         const gameType = msg.gameType === "checkers" ? "checkers" : "chess";
         const mode = msg.mode === "bot" ? "bot" : "friend";
+        const timeControlMin = normalizeTimeControlMin(msg.timeControlMin);
         const preferredColor =
           msg.preferredColor === "w" || msg.preferredColor === "b"
             ? msg.preferredColor
@@ -767,6 +986,8 @@ export function attachArenaWebSocket(server: HttpServer): WebSocketServer {
           creatorId: client.userId,
           creatorName: client.name,
           preferredColor,
+          timeControlMin,
+          incrementSec: ARENA_INCREMENT_SEC,
         });
         client.rooms.add(`game:${game.roomCode}`);
         safeSend(ws, {
@@ -831,6 +1052,97 @@ export function attachArenaWebSocket(server: HttpServer): WebSocketServer {
         return;
       }
 
+      if (type === "game:draw_offer") {
+        const roomCode = String(msg.roomCode || "").trim().toUpperCase();
+        const game = getArenaGameByCode(roomCode);
+        if (!game || game.status !== "playing") return;
+        const mySide: "w" | "b" | null =
+          game.whiteId === client.userId ? "w" : game.blackId === client.userId ? "b" : null;
+        if (!mySide) return;
+
+        if (game.mode === "bot") {
+          let evalScore = 0;
+          try {
+            if (game.gameType === "chess") {
+              const p = JSON.parse(game.stateJson) as { fen: string };
+              evalScore = evaluateChessPositionForTurn(p.fen);
+              const aiSide: "w" | "b" = game.whiteId === -1 ? "w" : "b";
+              if (game.turn !== aiSide) evalScore = -evalScore;
+            } else {
+              const st = JSON.parse(game.stateJson) as CheckersState;
+              const raw = evaluateCheckersState(st);
+              evalScore = game.whiteId === -1 ? raw : -raw;
+            }
+          } catch {
+            evalScore = 100;
+          }
+          if (game.moves.length >= 16 && evalScore <= 45) {
+            finalizeGameResult(game, "draw", "Özaro kelishuv — durang.");
+            broadcastArenaToRoom(`game:${game.roomCode}`, {
+              type: "game:state",
+              game: serializeGameForClient(game),
+            });
+            broadcastLobbyUpdate();
+          } else {
+            const replyMsg = insertArenaChatMessage({
+              roomId: `game:${game.roomCode}`,
+              senderId: -1,
+              senderName: "CINEROVA AI",
+              senderUsername: "cinerova_ai",
+              msgType: "text",
+              textContent:
+                game.moves.length < 16
+                  ? "Hali erta — öyinni davom ettiramiz!"
+                  : "Men ustunlikdaman, durang qabul qilmayman!",
+            });
+            broadcastNewChatMessage(replyMsg);
+          }
+          return;
+        }
+
+        game.drawOfferBy = mySide;
+        game.updatedAt = Date.now();
+        saveArenaGame(game);
+        broadcastArenaToRoom(`game:${game.roomCode}`, {
+          type: "game:state",
+          game: serializeGameForClient(game),
+        });
+        return;
+      }
+
+      if (type === "game:draw_accept") {
+        const roomCode = String(msg.roomCode || "").trim().toUpperCase();
+        const game = getArenaGameByCode(roomCode);
+        if (!game || game.status !== "playing" || !game.drawOfferBy) return;
+        const mySide: "w" | "b" | null =
+          game.whiteId === client.userId ? "w" : game.blackId === client.userId ? "b" : null;
+        if (!mySide || game.drawOfferBy === mySide) return;
+        finalizeGameResult(game, "draw", "Özaro kelişuv — durang.");
+        broadcastArenaToRoom(`game:${game.roomCode}`, {
+          type: "game:state",
+          game: serializeGameForClient(game),
+        });
+        broadcastLobbyUpdate();
+        return;
+      }
+
+      if (type === "game:draw_decline") {
+        const roomCode = String(msg.roomCode || "").trim().toUpperCase();
+        const game = getArenaGameByCode(roomCode);
+        if (!game || game.status !== "playing" || !game.drawOfferBy) return;
+        const mySide: "w" | "b" | null =
+          game.whiteId === client.userId ? "w" : game.blackId === client.userId ? "b" : null;
+        if (!mySide || game.drawOfferBy === mySide) return;
+        game.drawOfferBy = null;
+        game.updatedAt = Date.now();
+        saveArenaGame(game);
+        broadcastArenaToRoom(`game:${game.roomCode}`, {
+          type: "game:state",
+          game: serializeGameForClient(game),
+        });
+        return;
+      }
+
       if (type === "game:rematch") {
         const roomCode = String(msg.roomCode || "").trim().toUpperCase();
         const prev = getArenaGameByCode(roomCode);
@@ -849,7 +1161,9 @@ export function attachArenaWebSocket(server: HttpServer): WebSocketServer {
                 ? prev.whiteId
                 : undefined,
           opponentName: prev.whiteName || "Qoralar",
-          preferredColor: "w",
+          preferredColor: prev.mode === "bot" ? (prev.whiteId === -1 ? "w" : "b") : "w",
+          timeControlMin: normalizeTimeControlMin(prev.timeControlMin),
+          incrementSec: prev.incrementSec,
         });
         client.rooms.add(`game:${nextGame.roomCode}`);
         broadcastArenaToRoom(`game:${prev.roomCode}`, {

@@ -3,14 +3,17 @@ import {
   ArrowLeft,
   Bot,
   Check,
+  Clock,
   Copy,
   Crown,
   Download,
   Film,
   Flag,
+  Handshake,
   Image as ImageIcon,
   Lock,
   MessageCircle,
+  Mic,
   RefreshCw,
   Reply,
   RotateCw,
@@ -18,6 +21,7 @@ import {
   Send,
   Smile,
   Sparkles,
+  Square,
   Trophy,
   UserPlus,
   Users,
@@ -37,8 +41,20 @@ import { AtmosphereBackdrop } from "./AtmosphereBackdrop";
 import { SeasonalStage } from "./SeasonalStage";
 import { playArenaSound } from "../utils/arenaAudio";
 import {
+  ARENA_DEFAULT_RATING,
+  ARENA_RANK_TIERS,
+  ARENA_TIME_CONTROLS,
+  formatClockMs,
+  getArenaNextRankProgress,
+  getArenaRankByRating,
+  type ArenaRankTierId,
+  type ArenaTimeControlMin,
+} from "../utils/arenaRanks";
+import {
   ArenaCheckersBoard,
   ArenaChessBoard,
+  ArenaMiniBoardPreview,
+  ChessPieceSvg,
   type CheckersStateClient,
 } from "./ArenaBoards";
 
@@ -97,10 +113,11 @@ interface ArenaChatMsg {
   senderId: number;
   senderName: string;
   senderUsername: string | null;
-  msgType: "text" | "sticker" | "image" | "system";
+  msgType: "text" | "sticker" | "image" | "voice" | "system";
   textContent: string;
   stickerId: string | null;
   imageUrl: string | null;
+  durationSec?: number | null;
   replyToId: string | null;
   replyPreview: string | null;
   createdAt: number;
@@ -133,13 +150,22 @@ interface ArenaGame {
   status: "waiting" | "playing" | "finished";
   whiteId: number | null;
   whiteName: string | null;
+  whiteRating?: number;
   blackId: number | null;
   blackName: string | null;
+  blackRating?: number;
   turn: "w" | "b";
   state: Record<string, unknown>;
   moves: string[];
   winnerColor: "w" | "b" | "draw" | null;
   winReason: string | null;
+  timeControlMin?: number;
+  incrementSec?: number;
+  whiteTimeMs?: number;
+  blackTimeMs?: number;
+  lastMoveAt?: number | null;
+  drawOfferBy?: "w" | "b" | null;
+  ratingDelta?: { w: number; b: number } | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -284,13 +310,31 @@ export function ArenaMiniApp() {
 
   // Games state
   const [selectedGameType, setSelectedGameType] = useState<GameType>(initialGameParam);
+  const [selectedTimeMin, setSelectedTimeMin] = useState<ArenaTimeControlMin>(10);
+  const [myChessRating, setMyChessRating] = useState<number>(ARENA_DEFAULT_RATING);
+  const [myCheckersRating, setMyCheckersRating] = useState<number>(ARENA_DEFAULT_RATING);
+  const [previewTierId, setPreviewTierId] = useState<ArenaRankTierId | null>(null);
   const [lobbyGames, setLobbyGames] = useState<ArenaGame[]>([]);
   const [activeGame, setActiveGame] = useState<ArenaGame | null>(null);
   const [joinCodeInput, setJoinCodeInput] = useState(initialRoomParam);
   const [flipped, setFlipped] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [clockTickNow, setClockTickNow] = useState<number>(() => Date.now());
+  const [incrementFlash, setIncrementFlash] = useState<"w" | "b" | null>(null);
   const [gameChatMessages, setGameChatMessages] = useState<ArenaChatMsg[]>([]);
   const [gameChatInput, setGameChatInput] = useState("");
+  const [gameChatUploading, setGameChatUploading] = useState(false);
+  const gameChatFileInputRef = useRef<HTMLInputElement | null>(null);
+  const gameChatEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Voice recording state (shared between in-game chat and main chat)
+  const [recordingVoiceRoom, setRecordingVoiceRoom] = useState<string | null>(null);
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceChunksRef = useRef<Blob[]>([]);
+  const voiceTimerRef = useRef<number | null>(null);
+  const voiceStartTsRef = useRef<number>(0);
+  const voiceCancelledRef = useRef<boolean>(false);
 
   // Chat state
   const [activeRoomId, setActiveRoomId] = useState<string>(() =>
@@ -413,14 +457,40 @@ export function ArenaMiniApp() {
         if (Array.isArray(data.leaders)) setQuizLeaders(data.leaders);
         return;
       }
-      const resp = await fetch(`/api/arena/leaderboard?gameType=${gt}`);
+      const resp = await fetch(
+        `/api/arena/leaderboard?gameType=${gt}&uid=${identity.userId}`
+      );
       if (!resp.ok) return;
       const data = await resp.json();
       if (Array.isArray(data.leaders)) setLeaders(data.leaders);
+      if (typeof data.myRating === "number" && Number.isFinite(data.myRating)) {
+        if (gt === "chess") setMyChessRating(data.myRating);
+        else setMyCheckersRating(data.myRating);
+      }
     } catch {
       // Ignore
     }
-  }, []);
+  }, [identity.userId]);
+
+  const loadMyRatings = useCallback(async () => {
+    if (!identity.userId) return;
+    try {
+      const [chessResp, checkersResp] = await Promise.all([
+        fetch(`/api/arena/leaderboard?gameType=chess&uid=${identity.userId}`),
+        fetch(`/api/arena/leaderboard?gameType=checkers&uid=${identity.userId}`),
+      ]);
+      if (chessResp.ok) {
+        const d = await chessResp.json();
+        if (typeof d?.myRating === "number") setMyChessRating(d.myRating);
+      }
+      if (checkersResp.ok) {
+        const d = await checkersResp.json();
+        if (typeof d?.myRating === "number") setMyCheckersRating(d.myRating);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [identity.userId]);
 
   const loadQuiz = useCallback(async (round: number) => {
     setQuizLoading(true);
@@ -519,6 +589,7 @@ export function ArenaMiniApp() {
     void loadDiscussionMovies();
     void loadMembers("");
     void loadLeaderboard(leaderGame);
+    void loadMyRatings();
     void loadQuiz(0);
     void loadQuizLeaders();
   }, [
@@ -528,6 +599,7 @@ export function ArenaMiniApp() {
     loadDiscussionMovies,
     loadMembers,
     loadLeaderboard,
+    loadMyRatings,
     loadQuiz,
     loadQuizLeaders,
     activeRoomId,
@@ -631,10 +703,16 @@ export function ArenaMiniApp() {
           if (!game) return;
           const prev = activeGameRef.current;
           setActiveGame(game);
+          setClockTickNow(Date.now());
           if (game.status === "finished" && prev?.status !== "finished") {
             playArenaSound("win", soundRef.current);
             void loadLeaderboard(game.gameType);
+            void loadMyRatings();
           } else if (game.moves.length > (prev?.moves.length || 0)) {
+            if (prev && prev.turn !== game.turn) {
+              setIncrementFlash(prev.turn);
+              window.setTimeout(() => setIncrementFlash(null), 950);
+            }
             const lastNote = game.moves[game.moves.length - 1] || "";
             if (lastNote.includes("+") || lastNote.includes("#")) {
               playArenaSound("check", soundRef.current);
@@ -669,6 +747,29 @@ export function ArenaMiniApp() {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages.length]);
+
+  useEffect(() => {
+    gameChatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [gameChatMessages.length]);
+
+  // Live Fischer clock tick for active games
+  useEffect(() => {
+    if (!activeGame || activeGame.status !== "playing") return;
+    if (!activeGame.lastMoveAt || activeGame.moves.length === 0) return;
+    const t = window.setInterval(() => setClockTickNow(Date.now()), 200);
+    return () => window.clearInterval(t);
+  }, [activeGame?.id, activeGame?.status, activeGame?.lastMoveAt, activeGame?.moves.length]);
+
+  // Clean up microphone recorder on unmount
+  useEffect(() => {
+    return () => {
+      if (voiceTimerRef.current) window.clearInterval(voiceTimerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        voiceCancelledRef.current = true;
+        mediaRecorderRef.current.stop();
+      }
+    };
+  }, []);
 
   // Debounced member search
   useEffect(() => {
@@ -733,7 +834,9 @@ export function ArenaMiniApp() {
           ? "Stiker"
           : replyTarget.msgType === "image"
             ? "Rasm"
-            : replyTarget.textContent.slice(0, 80)
+            : replyTarget.msgType === "voice"
+              ? "Ovozli xabar"
+              : replyTarget.textContent.slice(0, 80)
         : null,
     });
     if (!ok) {
@@ -759,7 +862,7 @@ export function ArenaMiniApp() {
     }
   };
 
-  const handleUploadChatImage = async (file: File) => {
+  const handleUploadImageToRoom = async (file: File, targetRoomId: string, isGameChat: boolean) => {
     if (!file.type.startsWith("image/")) {
       showToast("Faqat rasm faylini tanlang.", "err");
       return;
@@ -768,17 +871,19 @@ export function ArenaMiniApp() {
       showToast("Rasm hajmi 5 MB dan oshmasligi kerak.", "err");
       return;
     }
-    setUploadingImage(true);
+    if (isGameChat) setGameChatUploading(true);
+    else setUploadingImage(true);
     try {
+      const caption = isGameChat ? gameChatInput.trim() : chatInput.trim();
       const resp = await fetch("/api/arena/chat/upload-image", {
         method: "POST",
         headers: {
           "Content-Type": file.type || "image/jpeg",
-          "X-Room-Id": activeRoomId,
+          "X-Room-Id": targetRoomId,
           "X-User-Id": String(identity.userId),
           "X-User-Name": encodeURIComponent(identity.name),
           ...(identity.username ? { "X-User-Username": encodeURIComponent(identity.username) } : {}),
-          ...(chatInput.trim() ? { "X-Caption": encodeURIComponent(chatInput.trim()) } : {}),
+          ...(caption ? { "X-Caption": encodeURIComponent(caption) } : {}),
         },
         body: file,
       });
@@ -787,17 +892,154 @@ export function ArenaMiniApp() {
         showToast(data?.error || "Rasm yuborilmadi.", "err");
         return;
       }
-      setChatInput("");
-      if (data.message) {
-        setChatMessages((prev) =>
-          prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message]
-        );
+      if (isGameChat) {
+        setGameChatInput("");
+        if (data.message) {
+          setGameChatMessages((prev) =>
+            prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message]
+          );
+        }
+      } else {
+        setChatInput("");
+        if (data.message) {
+          setChatMessages((prev) =>
+            prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message]
+          );
+        }
       }
     } catch {
       showToast("Rasm yuklaşda tarmoq xatoligi.", "err");
     } finally {
-      setUploadingImage(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (isGameChat) {
+        setGameChatUploading(false);
+        if (gameChatFileInputRef.current) gameChatFileInputRef.current.value = "";
+      } else {
+        setUploadingImage(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleUploadChatImage = (file: File) => handleUploadImageToRoom(file, activeRoomId, false);
+
+  const uploadVoiceBlob = async (blob: Blob, targetRoomId: string, durationSec: number) => {
+    const isGameChat = targetRoomId.startsWith("game:");
+    if (isGameChat) setGameChatUploading(true);
+    else setUploadingImage(true);
+    try {
+      const resp = await fetch("/api/arena/chat/upload-voice", {
+        method: "POST",
+        headers: {
+          "Content-Type": blob.type || "audio/webm",
+          "X-Room-Id": targetRoomId,
+          "X-User-Id": String(identity.userId),
+          "X-User-Name": encodeURIComponent(identity.name),
+          ...(identity.username ? { "X-User-Username": encodeURIComponent(identity.username) } : {}),
+          "X-Duration-Sec": String(Math.max(1, Math.round(durationSec))),
+        },
+        body: blob,
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.ok) {
+        showToast(data?.error || "Ovozli xabar yuborilmadi.", "err");
+        return;
+      }
+      if (data.message) {
+        if (isGameChat) {
+          setGameChatMessages((prev) =>
+            prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message]
+          );
+        } else {
+          setChatMessages((prev) =>
+            prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message]
+          );
+        }
+      }
+    } catch {
+      showToast("Ovozli xabar yuklaşda xatolik.", "err");
+    } finally {
+      if (isGameChat) setGameChatUploading(false);
+      else setUploadingImage(false);
+    }
+  };
+
+  const startVoiceRecording = async (targetRoomId: string) => {
+    if (recordingVoiceRoom) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      showToast("Brauzeringiz mikrofon yozuvini qöllab-quvvatlamaydi.", "err");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredMime = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus",
+        "audio/mp4",
+      ].find((m) => {
+        try {
+          return MediaRecorder.isTypeSupported(m);
+        } catch {
+          return false;
+        }
+      });
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      voiceChunksRef.current = [];
+      voiceCancelledRef.current = false;
+      voiceStartTsRef.current = Date.now();
+      setVoiceSeconds(0);
+      setRecordingVoiceRoom(targetRoomId);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) voiceChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        if (voiceTimerRef.current) {
+          window.clearInterval(voiceTimerRef.current);
+          voiceTimerRef.current = null;
+        }
+        const elapsedSec = Math.max(1, Math.round((Date.now() - voiceStartTsRef.current) / 1000));
+        const chunks = voiceChunksRef.current;
+        const mime = recorder.mimeType || preferredMime || "audio/webm";
+        const wasCancelled = voiceCancelledRef.current;
+        voiceChunksRef.current = [];
+        mediaRecorderRef.current = null;
+        setRecordingVoiceRoom(null);
+        setVoiceSeconds(0);
+        if (!wasCancelled && chunks.length > 0) {
+          const blob = new Blob(chunks, { type: mime });
+          if (blob.size > 10 * 1024 * 1024) {
+            showToast("Ovozli xabar 10 MB dan oşmasligi kerak.", "err");
+            return;
+          }
+          void uploadVoiceBlob(blob, targetRoomId, elapsedSec);
+        }
+      };
+
+      recorder.start(250);
+      voiceTimerRef.current = window.setInterval(() => {
+        const sec = Math.floor((Date.now() - voiceStartTsRef.current) / 1000);
+        setVoiceSeconds(sec);
+        if (sec >= 120) {
+          recorder.stop();
+        }
+      }, 300);
+    } catch {
+      showToast("Mikrofonga ruxsat berilmadi.", "err");
+    }
+  };
+
+  const stopVoiceRecording = (cancel: boolean) => {
+    const rec = mediaRecorderRef.current;
+    if (!rec) return;
+    voiceCancelledRef.current = cancel;
+    if (rec.state !== "inactive") {
+      rec.stop();
     }
   };
 
@@ -873,6 +1115,43 @@ export function ArenaMiniApp() {
     : null;
 
   const isMyTurn = Boolean(activeGame && activeGame.status === "playing" && myColor === activeGame.turn);
+
+  // Active match rank & luxury board theme
+  const mySelectedGameRating =
+    selectedGameType === "checkers" ? myCheckersRating : myChessRating;
+  const myLobbyRankProgress = getArenaNextRankProgress(mySelectedGameRating);
+  const matchWhiteRating = activeGame?.whiteRating ?? ARENA_DEFAULT_RATING;
+  const matchBlackRating = activeGame?.blackRating ?? ARENA_DEFAULT_RATING;
+  const matchWhiteRank = getArenaRankByRating(matchWhiteRating);
+  const matchBlackRank = getArenaRankByRating(matchBlackRating);
+  const matchRankTheme = useMemo(() => {
+    if (previewTierId) {
+      return ARENA_RANK_TIERS.find((t) => t.id === previewTierId) || ARENA_RANK_TIERS[0];
+    }
+    if (activeGame) {
+      return getArenaRankByRating(Math.max(matchWhiteRating, matchBlackRating));
+    }
+    return getArenaRankByRating(mySelectedGameRating);
+  }, [previewTierId, activeGame, matchWhiteRating, matchBlackRating, mySelectedGameRating]);
+
+  // Live Fischer clock display calculation
+  const baseWhiteMs = activeGame?.whiteTimeMs ?? (activeGame?.timeControlMin ?? 10) * 60_000;
+  const baseBlackMs = activeGame?.blackTimeMs ?? (activeGame?.timeControlMin ?? 10) * 60_000;
+  const clockActiveElapsed =
+    activeGame &&
+    activeGame.status === "playing" &&
+    activeGame.lastMoveAt &&
+    activeGame.moves.length > 0
+      ? Math.max(0, clockTickNow - activeGame.lastMoveAt)
+      : 0;
+  const displayWhiteMs =
+    activeGame?.turn === "w" ? Math.max(0, baseWhiteMs - clockActiveElapsed) : baseWhiteMs;
+  const displayBlackMs =
+    activeGame?.turn === "b" ? Math.max(0, baseBlackMs - clockActiveElapsed) : baseBlackMs;
+  const myDelta =
+    activeGame?.ratingDelta && myColor
+      ? activeGame.ratingDelta[myColor]
+      : null;
 
   const enrichedMembers = useMemo(
     () =>
@@ -1037,22 +1316,56 @@ export function ArenaMiniApp() {
         {activeTab === "games" && !activeGame && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left: Game setup & matchmaking */}
-            <section className="lg:col-span-7 rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-6 space-y-6">
-              <div className="space-y-1">
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight text-balance">
-                  Şaxmat va Şaşka onlayn
-                </h1>
-                <p className="text-sm text-slate-400">
-                  Döstlar bilan maxsus xona orqali yoki tasodifiy raqib bilan jonli bellashing.
-                </p>
+            <section className="lg:col-span-7 rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight text-balance">
+                    Şaxmat va Şaşka onlayn
+                  </h1>
+                  <p className="text-sm text-slate-400">
+                    Ball töplang, 5 ta martabaga kötariling va haşamatli taxtalarda öynang.
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="inline-flex items-center gap-1.5 text-sm font-bold text-white">
+                    <span>{myLobbyRankProgress.current.badgeIcon}</span>
+                    <span style={{ color: myLobbyRankProgress.current.accentHex }}>
+                      {myLobbyRankProgress.current.nameUz}
+                    </span>
+                  </div>
+                  <div className="text-xs font-mono text-slate-300 tabular-nums">
+                    {mySelectedGameRating} ball
+                  </div>
+                </div>
               </div>
 
-              {/* Game selector */}
+              {/* Personal rank progress */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                  <span>{myLobbyRankProgress.current.boardDescUz}</span>
+                  <span>
+                    {myLobbyRankProgress.next
+                      ? `${myLobbyRankProgress.next.badgeIcon} ${myLobbyRankProgress.next.nameUz}ga ${myLobbyRankProgress.pointsNeeded} ball`
+                      : "Eng yuqori martaba!"}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${myLobbyRankProgress.progressPct}%`,
+                      backgroundColor: myLobbyRankProgress.current.accentHex,
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Game selector with sculpted SVG icons */}
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setSelectedGameType("chess")}
-                  className="p-4 rounded-xl border text-left transition space-y-1"
+                  className="p-4 rounded-xl border text-left transition flex items-center gap-3.5"
                   style={
                     selectedGameType === "chess"
                       ? selectedBtnStyle
@@ -1063,16 +1376,18 @@ export function ArenaMiniApp() {
                         }
                   }
                 >
-                  <div className="text-3xl leading-none">♔</div>
-                  <div className="text-base font-bold">Şaxmat</div>
-                  <div className="text-xs opacity-80 tabular-nums">
-                    Navbatda: {queues.chess}
+                  <ChessPieceSvg code="wK" theme={matchRankTheme} className="w-11 h-11 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-base font-bold leading-tight">Şaxmat</div>
+                    <div className="text-xs opacity-80 tabular-nums mt-0.5">
+                      {myChessRating} ball · Navbat {queues.chess}
+                    </div>
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedGameType("checkers")}
-                  className="p-4 rounded-xl border text-left transition space-y-1"
+                  className="p-4 rounded-xl border text-left transition flex items-center gap-3.5"
                   style={
                     selectedGameType === "checkers"
                       ? selectedBtnStyle
@@ -1083,12 +1398,59 @@ export function ArenaMiniApp() {
                         }
                   }
                 >
-                  <div className="text-3xl leading-none">⛀</div>
-                  <div className="text-base font-bold">Şaşka</div>
-                  <div className="text-xs opacity-80 tabular-nums">
-                    Navbatda: {queues.checkers}
+                  <span
+                    className="w-10 h-10 rounded-full shrink-0 border-2 flex items-center justify-center"
+                    style={{
+                      background: `radial-gradient(circle at 32% 28%, #fff, ${matchRankTheme.whitePieceFill} 45%, ${matchRankTheme.whitePieceAccent})`,
+                      borderColor: matchRankTheme.whitePieceStroke,
+                    }}
+                  >
+                    <span
+                      className="w-6 h-6 rounded-full border"
+                      style={{ borderColor: `${matchRankTheme.whitePieceStroke}66` }}
+                    />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-base font-bold leading-tight">Şaşka</div>
+                    <div className="text-xs opacity-80 tabular-nums mt-0.5">
+                      {myCheckersRating} ball · Navbat {queues.checkers}
+                    </div>
                   </div>
                 </button>
+              </div>
+
+              {/* 4 Fischer Time Controls (10 / 15 / 20 / 25 min + 5s per move) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-200 inline-flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-amber-400" />
+                    <span>Vaqt nazorati (har yurişda +5 soniya)</span>
+                  </span>
+                  <span className="font-mono text-amber-300 tabular-nums">{selectedTimeMin}+5</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {ARENA_TIME_CONTROLS.map((tc) => {
+                    const active = selectedTimeMin === tc.minutes;
+                    return (
+                      <button
+                        key={tc.minutes}
+                        type="button"
+                        onClick={() => setSelectedTimeMin(tc.minutes)}
+                        className={`rounded-xl border px-3 py-2.5 text-center transition tabular-nums ${
+                          active
+                            ? "text-white shadow"
+                            : "border-slate-700/80 bg-slate-900/70 text-slate-300 hover:bg-slate-800/80"
+                        }`}
+                        style={active ? selectedBtnStyle : undefined}
+                      >
+                        <div className="text-sm font-bold leading-tight whitespace-nowrap">
+                          {tc.minutes} + 5s
+                        </div>
+                        <div className="text-[11px] opacity-75 mt-0.5">{tc.descUz}</div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Play modes */}
@@ -1096,7 +1458,7 @@ export function ArenaMiniApp() {
                 <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <p className="text-sm font-semibold text-amber-200">
-                      {queuedGameType === "chess" ? "Şaxmat" : "Şaşka"} uçun tasodifiy raqib qidirilmoqda...
+                      {queuedGameType === "chess" ? "Şaxmat" : "Şaşka"} ({selectedTimeMin}+5) uçun tasodifiy raqib qidirilmoqda...
                     </p>
                     <p className="text-xs text-slate-300">
                       Yana bir öyinçi qöşilganda öyin avtomatik boşlanadi.
@@ -1115,7 +1477,11 @@ export function ArenaMiniApp() {
                   <button
                     type="button"
                     onClick={() =>
-                      sendWs({ type: "match:join", gameType: selectedGameType })
+                      sendWs({
+                        type: "match:join",
+                        gameType: selectedGameType,
+                        timeControlMin: selectedTimeMin,
+                      })
                     }
                     className="h-12 px-4 rounded-xl border text-sm font-semibold whitespace-nowrap transition"
                     style={selectedBtnStyle}
@@ -1129,6 +1495,7 @@ export function ArenaMiniApp() {
                         type: "game:create",
                         gameType: selectedGameType,
                         mode: "friend",
+                        timeControlMin: selectedTimeMin,
                       })
                     }
                     className="h-12 px-4 rounded-xl border text-sm font-semibold whitespace-nowrap transition"
@@ -1143,11 +1510,13 @@ export function ArenaMiniApp() {
                         type: "game:create",
                         gameType: selectedGameType,
                         mode: "bot",
+                        timeControlMin: selectedTimeMin,
                       })
                     }
-                    className="h-12 px-4 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-sm font-semibold text-slate-200 whitespace-nowrap transition"
+                    className="h-12 px-4 rounded-xl border border-violet-500/45 bg-violet-950/50 hover:bg-violet-900/50 text-sm font-semibold text-violet-100 whitespace-nowrap transition inline-flex items-center justify-center gap-1.5"
                   >
-                    Bot bilan maşq
+                    <Bot className="h-4 w-4 shrink-0" />
+                    <span>AI bilan öynaş</span>
                   </button>
                 </div>
               )}
@@ -1193,7 +1562,7 @@ export function ArenaMiniApp() {
                 <div className="py-10 text-center text-sm text-slate-400 space-y-2">
                   <p>Hozirça oçiq xonalar yöq.</p>
                   <p className="text-xs text-slate-500">
-                    «Döst bilan xona» tugmasini bosib birinçi böling yoki tasodifiy raqib qidiring.
+                    «Döst bilan xona» tugmasini bosib birinçi böling yoki AI bilan bellashing.
                   </p>
                 </div>
               ) : (
@@ -1204,9 +1573,12 @@ export function ArenaMiniApp() {
                       className="py-3 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-white truncate">
-                          {g.gameType === "chess" ? "♔ Şaxmat" : "⛀ Şaşka"} ·{" "}
-                          <span className="font-mono text-sky-300">{g.roomCode}</span>
+                        <p className="text-sm font-semibold text-white truncate tabular-nums">
+                          {g.gameType === "chess" ? "Şaxmat" : "Şaşka"} ·{" "}
+                          <span className="font-mono text-sky-300">{g.roomCode}</span> ·{" "}
+                          <span className="text-amber-300 font-mono text-xs">
+                            {g.timeControlMin || 10}+{g.incrementSec ?? 5}
+                          </span>
                         </p>
                         <p className="text-xs text-slate-400 truncate">
                           {g.whiteName || "Kutilmoqda"} — {g.blackName || "Raqib kutilmoqda"}
@@ -1226,13 +1598,13 @@ export function ArenaMiniApp() {
               )}
 
               <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-                <span>Döstni Telegramdan çaqiriş:</span>
+                <span>Martaba va doskalar:</span>
                 <button
                   type="button"
-                  onClick={() => setActiveTab("members")}
-                  className="text-sky-400 hover:text-sky-300 font-semibold"
+                  onClick={() => setActiveTab("leaderboard")}
+                  className="text-amber-300 hover:text-amber-200 font-semibold"
                 >
-                  A’zolar röyxati
+                  5 ta martaba & Reyting
                 </button>
               </div>
             </aside>
@@ -1255,9 +1627,16 @@ export function ArenaMiniApp() {
                     <ArrowLeft className="h-4 w-4" />
                   </button>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-white truncate">
+                    <p className="text-sm font-bold text-white truncate tabular-nums">
                       {activeGame.gameType === "chess" ? "Şaxmat" : "Şaşka"} ·{" "}
-                      <span className="font-mono text-sky-300">{activeGame.roomCode}</span>
+                      <span className="font-mono text-sky-300">{activeGame.roomCode}</span> ·{" "}
+                      <span className="text-amber-300 font-mono text-xs">
+                        {activeGame.timeControlMin || 10}+{activeGame.incrementSec ?? 5}
+                      </span>{" "}
+                      ·{" "}
+                      <span className="text-xs font-semibold" style={{ color: matchRankTheme.accentHex }}>
+                        {matchRankTheme.badgeIcon} {matchRankTheme.nameUz}
+                      </span>
                     </p>
                     <p className="text-xs text-slate-400">
                       {activeGame.status === "waiting"
@@ -1271,11 +1650,11 @@ export function ArenaMiniApp() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <button
                     type="button"
                     onClick={() => copyRoomCode(activeGame.roomCode)}
-                    className="h-9 px-3 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
+                    className="h-9 px-3 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                     <span>Kod</span>
@@ -1289,48 +1668,133 @@ export function ArenaMiniApp() {
                     <RotateCw className="h-4 w-4" />
                   </button>
                   {activeGame.status === "playing" && myColor && (
-                    <button
-                      type="button"
-                      onClick={() => sendWs({ type: "game:resign", roomCode: activeGame.roomCode })}
-                      className="h-9 px-3 rounded-lg border border-red-500/40 bg-red-950/40 hover:bg-red-900/50 text-xs font-semibold text-red-200 inline-flex items-center gap-1.5"
-                    >
-                      <Flag className="h-3.5 w-3.5" />
-                      <span>Taslim</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={activeGame.drawOfferBy === myColor}
+                        onClick={() => sendWs({ type: "game:draw_offer", roomCode: activeGame.roomCode })}
+                        className="h-9 px-3 rounded-lg border border-amber-500/40 bg-amber-950/35 hover:bg-amber-900/45 disabled:opacity-50 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Handshake className="h-3.5 w-3.5" />
+                        <span>{activeGame.drawOfferBy === myColor ? "Taklif yuborildi" : "Durang"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => sendWs({ type: "game:resign", roomCode: activeGame.roomCode })}
+                        className="h-9 px-3 rounded-lg border border-red-500/40 bg-red-950/40 hover:bg-red-900/50 text-xs font-semibold text-red-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Flag className="h-3.5 w-3.5" />
+                        <span>Taslim</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
 
-              {/* Players indicator */}
-              <div className="grid grid-cols-2 gap-2 text-xs">
+              {/* Incoming draw offer banner */}
+              {activeGame.status === "playing" &&
+                myColor &&
+                activeGame.drawOfferBy &&
+                activeGame.drawOfferBy !== myColor && (
+                  <div className="rounded-xl border border-amber-400/60 bg-amber-950/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold text-amber-100 inline-flex items-center gap-1.5">
+                      <Handshake className="h-4 w-4 text-amber-300" />
+                      Raqibingiz durang taklif qildi. Qabul qilasizmi?
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => sendWs({ type: "game:draw_accept", roomCode: activeGame.roomCode })}
+                        className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                      >
+                        Qabul qiliş
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => sendWs({ type: "game:draw_decline", roomCode: activeGame.roomCode })}
+                        className="h-8 px-3 rounded-lg border border-slate-600 text-slate-200 hover:bg-slate-800 font-semibold"
+                      >
+                        Rad etiş
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              {/* Players + Live Fischer Clocks */}
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div
-                  className={`rounded-lg border px-3 py-2 flex items-center justify-between ${
+                  className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 transition ${
                     activeGame.turn === "w" && activeGame.status === "playing"
-                      ? "border-sky-400 bg-sky-950/40 text-white"
+                      ? "border-sky-400 bg-sky-950/40 text-white shadow-[0_0_16px_rgba(56,189,248,0.16)]"
                       : "border-slate-800 bg-slate-900/60 text-slate-300"
                   }`}
                 >
-                  <span className="truncate font-semibold">
-                    Oqlar: {activeGame.whiteName || "Kutilmoqda"}
-                  </span>
-                  {myColor === "w" && <span className="text-sky-300 shrink-0 ml-1">Siz</span>}
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate flex items-center gap-1.5">
+                      <span>{matchWhiteRank.badgeIcon}</span>
+                      <span className="truncate">{activeGame.whiteName || "Kutilmoqda"}</span>
+                      {myColor === "w" && <span className="text-sky-300 text-[10px] shrink-0">Siz</span>}
+                    </div>
+                    <div className="text-[11px] text-slate-400 tabular-nums">
+                      Oqlar · {matchWhiteRank.nameUz} · {matchWhiteRating}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div
+                      className={`font-mono text-base font-bold tabular-nums leading-none ${
+                        displayWhiteMs < 60_000 && activeGame.status === "playing"
+                          ? "text-red-400"
+                          : "text-white"
+                      }`}
+                    >
+                      {formatClockMs(displayWhiteMs)}
+                    </div>
+                    {incrementFlash === "w" && (
+                      <div className="text-[10px] font-mono font-bold text-emerald-400 mt-0.5">
+                        +{activeGame.incrementSec ?? 5}s
+                      </div>
+                    )}
+                  </div>
                 </div>
+
                 <div
-                  className={`rounded-lg border px-3 py-2 flex items-center justify-between ${
+                  className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 transition ${
                     activeGame.turn === "b" && activeGame.status === "playing"
-                      ? "border-sky-400 bg-sky-950/40 text-white"
+                      ? "border-sky-400 bg-sky-950/40 text-white shadow-[0_0_16px_rgba(56,189,248,0.16)]"
                       : "border-slate-800 bg-slate-900/60 text-slate-300"
                   }`}
                 >
-                  <span className="truncate font-semibold">
-                    Qoralar: {activeGame.blackName || "Kutilmoqda"}
-                  </span>
-                  {myColor === "b" && <span className="text-sky-300 shrink-0 ml-1">Siz</span>}
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate flex items-center gap-1.5">
+                      <span>{matchBlackRank.badgeIcon}</span>
+                      <span className="truncate">{activeGame.blackName || "Kutilmoqda"}</span>
+                      {myColor === "b" && <span className="text-sky-300 text-[10px] shrink-0">Siz</span>}
+                    </div>
+                    <div className="text-[11px] text-slate-400 tabular-nums">
+                      Qoralar · {matchBlackRank.nameUz} · {matchBlackRating}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div
+                      className={`font-mono text-base font-bold tabular-nums leading-none ${
+                        displayBlackMs < 60_000 && activeGame.status === "playing"
+                          ? "text-red-400"
+                          : "text-white"
+                      }`}
+                    >
+                      {formatClockMs(displayBlackMs)}
+                    </div>
+                    {incrementFlash === "b" && (
+                      <div className="text-[10px] font-mono font-bold text-emerald-400 mt-0.5">
+                        +{activeGame.incrementSec ?? 5}s
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Board */}
-              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-3 sm:p-5">
+              {/* Luxury Board */}
+              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-3 sm:p-5 space-y-3">
                 {activeGame.gameType === "chess" ? (
                   <ArenaChessBoard
                     fen={String((activeGame.state as { fen?: string }).fen || "")}
@@ -1341,6 +1805,7 @@ export function ArenaMiniApp() {
                     lastMove={
                       (activeGame.state as { lastMove?: { from: string; to: string } | null }).lastMove || null
                     }
+                    theme={matchRankTheme}
                     onMove={(from, to, promotion) =>
                       sendWs({
                         type: "game:move",
@@ -1355,6 +1820,7 @@ export function ArenaMiniApp() {
                     myColor={myColor}
                     flipped={flipped}
                     canMove={isMyTurn}
+                    theme={matchRankTheme}
                     onMove={(from, to) =>
                       sendWs({
                         type: "game:move",
@@ -1367,15 +1833,30 @@ export function ArenaMiniApp() {
 
                 {activeGame.status === "finished" && (
                   <div className="mt-4 rounded-xl border border-slate-700 bg-slate-900/90 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-bold text-white">
-                        {activeGame.winnerColor === "draw"
-                          ? "Durang!"
-                          : activeGame.winnerColor === myColor
-                            ? "Tabriklaymiz, siz yutdingiz!"
-                            : activeGame.winnerColor === "w"
-                              ? "Oqlar ğalaba qozondi!"
-                              : "Qoralar ğalaba qozondi!"}
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold text-white flex items-center gap-2 flex-wrap">
+                        <span>
+                          {activeGame.winnerColor === "draw"
+                            ? "Durang!"
+                            : activeGame.winnerColor === myColor
+                              ? "Tabriklaymiz, siz yutdingiz!"
+                              : activeGame.winnerColor === "w"
+                                ? "Oqlar ğalaba qozondi!"
+                                : "Qoralar ğalaba qozondi!"}
+                        </span>
+                        {myDelta !== null && (
+                          <span
+                            className={`font-mono text-xs font-bold tabular-nums px-2 py-0.5 rounded-md ${
+                              myDelta > 0
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : myDelta < 0
+                                  ? "bg-red-500/20 text-red-300"
+                                  : "bg-slate-700/60 text-slate-200"
+                            }`}
+                          >
+                            {myDelta > 0 ? `+${myDelta}` : myDelta} ball
+                          </span>
+                        )}
                       </p>
                       <p className="text-xs text-slate-400">{activeGame.winReason}</p>
                     </div>
@@ -1385,7 +1866,7 @@ export function ArenaMiniApp() {
                         onClick={() =>
                           sendWs({ type: "game:rematch", roomCode: activeGame.roomCode })
                         }
-                        className="h-10 px-4 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5"
+                        className="h-10 px-4 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                         style={selectedBtnStyle}
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
@@ -1394,7 +1875,7 @@ export function ArenaMiniApp() {
                       <button
                         type="button"
                         onClick={() => setActiveGame(null)}
-                        className="h-10 px-4 rounded-lg border border-slate-700 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                        className="h-10 px-4 rounded-lg border border-slate-700 text-xs font-semibold text-slate-200 hover:bg-slate-800 whitespace-nowrap"
                       >
                         Lobbi
                       </button>
@@ -1420,11 +1901,11 @@ export function ArenaMiniApp() {
               </div>
             </div>
 
-            {/* Right: Move list + In-game chat */}
+            {/* Right: Move list + Rich In-game chat (Text + Voice + Photo) */}
             <aside className="lg:col-span-4 space-y-4">
               <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-4 space-y-2">
                 <h3 className="text-sm font-bold text-white">Yurişlar tarixi</h3>
-                <div className="max-h-40 overflow-y-auto font-mono text-xs text-slate-300 grid grid-cols-2 gap-x-4 gap-y-1 tabular-nums">
+                <div className="max-h-36 overflow-y-auto font-mono text-xs text-slate-300 grid grid-cols-2 gap-x-4 gap-y-1 tabular-nums">
                   {activeGame.moves.length === 0 ? (
                     <span className="col-span-2 text-slate-500 font-sans">
                       Hali yuriş qilinmagan.
@@ -1440,50 +1921,150 @@ export function ArenaMiniApp() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 flex flex-col h-72 overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-slate-800 text-xs font-bold text-white">
-                  Öyin içidagi suhbat
+              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 flex flex-col h-[22rem] overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between text-xs">
+                  <span className="font-bold text-white">Öyin içidagi suhbat</span>
+                  <span className="text-[11px] text-slate-400">Matn · Ovoz · Rasm</span>
                 </div>
-                <div className="flex-1 overflow-y-auto p-3 space-y-2 text-xs">
+                <div className="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs">
+                  {gameChatMessages.length === 0 && (
+                    <p className="text-center text-slate-500 py-8">
+                      Raqibga matn, ovozli xabar yoki rasm yuboring.
+                    </p>
+                  )}
                   {gameChatMessages.map((m) => (
                     <div
                       key={m.id}
-                      className={`max-w-[85%] rounded-xl px-3 py-1.5 ${
+                      className={`max-w-[88%] rounded-xl px-3 py-2 space-y-1 ${
                         m.senderId === identity.userId
                           ? "ml-auto text-white"
-                          : "mr-auto bg-slate-800 text-slate-100"
+                          : m.senderId === ARENA_HOST_BOT_ID
+                            ? "mr-auto bg-violet-950/75 text-violet-50 border border-violet-400/35"
+                            : "mr-auto bg-slate-800 text-slate-100"
                       }`}
                       style={m.senderId === identity.userId ? { backgroundColor: palette.baseBg } : undefined}
                     >
                       {m.senderId !== identity.userId && (
-                        <div className="text-[10px] font-semibold text-sky-300 mb-0.5">
+                        <div className="text-[10px] font-semibold text-sky-300">
                           {m.senderName}
                         </div>
                       )}
-                      {m.textContent}
+                      {m.msgType === "image" && m.imageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setLightboxImage(m)}
+                          className="block overflow-hidden rounded-lg border border-white/10"
+                        >
+                          <img
+                            src={m.imageUrl}
+                            alt={m.textContent || "Öyin rasmi"}
+                            className="max-h-44 w-auto object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        </button>
+                      )}
+                      {m.msgType === "voice" && m.imageUrl && (
+                        <div className="space-y-1 min-w-[180px]">
+                          <div className="text-[10px] opacity-80 inline-flex items-center gap-1 tabular-nums">
+                            <Mic className="h-3 w-3" />
+                            <span>Ovozli xabar · {m.durationSec || 1}s</span>
+                          </div>
+                          <audio
+                            controls
+                            preload="metadata"
+                            src={m.imageUrl}
+                            className="w-full h-8 max-w-[230px]"
+                          />
+                        </div>
+                      )}
+                      {m.textContent && (
+                        <p className="whitespace-pre-wrap break-words">{m.textContent}</p>
+                      )}
                     </div>
                   ))}
+                  <div ref={gameChatEndRef} />
                 </div>
-                <form
-                  onSubmit={handleSendGameChat}
-                  className="p-2 border-t border-slate-800 flex items-center gap-1.5"
-                >
-                  <input
-                    type="text"
-                    value={gameChatInput}
-                    onChange={(e) => setGameChatInput(e.target.value)}
-                    placeholder="Raqibga yoziş..."
-                    className="flex-1 h-9 rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white focus:outline-none focus:border-sky-400"
-                  />
-                  <button
-                    type="submit"
-                    className="h-9 w-9 rounded-lg border flex items-center justify-center shrink-0"
-                    style={selectedBtnStyle}
-                    aria-label="Yuboriş"
+
+                <input
+                  ref={gameChatFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f && activeGame) {
+                      void handleUploadImageToRoom(f, `game:${activeGame.roomCode}`, true);
+                    }
+                  }}
+                />
+
+                {recordingVoiceRoom === `game:${activeGame.roomCode}` ? (
+                  <div className="p-2 border-t border-slate-800 bg-red-950/35 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-red-200 font-mono tabular-nums pl-1">
+                      <Mic className="h-4 w-4 text-red-400" />
+                      <span>Yozilmoqda: {voiceSeconds}s</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => stopVoiceRecording(true)}
+                        className="h-8 px-2.5 rounded-lg border border-slate-600 text-[11px] font-semibold text-slate-200 hover:bg-slate-800"
+                      >
+                        Bekor
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stopVoiceRecording(false)}
+                        className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white inline-flex items-center gap-1"
+                      >
+                        <Square className="h-3 w-3 fill-current" />
+                        <span>Yuboriş</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleSendGameChat}
+                    className="p-2 border-t border-slate-800 flex items-center gap-1.5"
                   >
-                    <Send className="h-4 w-4" />
-                  </button>
-                </form>
+                    <button
+                      type="button"
+                      disabled={gameChatUploading}
+                      onClick={() => gameChatFileInputRef.current?.click()}
+                      className="h-9 w-9 rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 flex items-center justify-center text-slate-200 shrink-0 disabled:opacity-50"
+                      aria-label="Rasm yuboriş"
+                      title="Rasm yuboriş"
+                    >
+                      <ImageIcon className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={gameChatUploading}
+                      onClick={() => void startVoiceRecording(`game:${activeGame.roomCode}`)}
+                      className="h-9 w-9 rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 flex items-center justify-center text-slate-200 shrink-0 disabled:opacity-50"
+                      aria-label="Ovozli xabar yozish"
+                      title="Ovozli xabar"
+                    >
+                      <Mic className="h-4 w-4" />
+                    </button>
+                    <input
+                      type="text"
+                      value={gameChatInput}
+                      onChange={(e) => setGameChatInput(e.target.value)}
+                      placeholder={gameChatUploading ? "Yuklanmoqda..." : "Raqibga yoziş..."}
+                      className="flex-1 min-w-0 h-9 rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white focus:outline-none focus:border-sky-400"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!gameChatInput.trim()}
+                      className="h-9 w-9 rounded-lg border flex items-center justify-center shrink-0 disabled:opacity-40"
+                      style={selectedBtnStyle}
+                      aria-label="Yuboriş"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  </form>
+                )}
               </div>
             </aside>
           </div>
@@ -1928,6 +2509,20 @@ export function ArenaMiniApp() {
                                 />
                               </button>
                             )}
+                            {msg.msgType === "voice" && msg.imageUrl && (
+                              <div className="space-y-1 min-w-[200px] mb-1">
+                                <div className="text-[11px] opacity-80 inline-flex items-center gap-1 tabular-nums">
+                                  <Mic className="h-3.5 w-3.5" />
+                                  <span>Ovozli xabar · {msg.durationSec || 1}s</span>
+                                </div>
+                                <audio
+                                  controls
+                                  preload="metadata"
+                                  src={msg.imageUrl}
+                                  className="w-full h-9 max-w-[260px]"
+                                />
+                              </div>
+                            )}
                             {msg.textContent && (
                               <p className="whitespace-pre-wrap break-words">{msg.textContent}</p>
                             )}
@@ -2019,7 +2614,9 @@ export function ArenaMiniApp() {
                         ? "Stiker"
                         : replyTarget.msgType === "image"
                           ? "Rasm"
-                          : replyTarget.textContent}
+                          : replyTarget.msgType === "voice"
+                            ? "Ovozli xabar"
+                            : replyTarget.textContent}
                     </span>
                   </div>
                   <button
@@ -2033,63 +2630,98 @@ export function ArenaMiniApp() {
               )}
 
               {/* Input bar */}
-              <form
-                onSubmit={handleSendChatText}
-                className="p-2.5 border-t border-slate-800 bg-slate-900/80 flex items-center gap-2"
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleUploadChatImage(f);
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setStickerOpen((v) => !v)}
-                  className="h-11 w-11 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 flex items-center justify-center text-slate-200 shrink-0"
-                  aria-label="Stikerlar"
+              {recordingVoiceRoom === activeRoomId ? (
+                <div className="p-2.5 border-t border-slate-800 bg-red-950/35 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm text-red-200 font-mono tabular-nums pl-2">
+                    <Mic className="h-4 w-4 text-red-400" />
+                    <span>Ovoz yozilmoqda: {voiceSeconds}s</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(true)}
+                      className="h-10 px-3.5 rounded-xl border border-slate-600 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                    >
+                      Bekor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(false)}
+                      className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                      <span>Yuboriş</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSendChatText}
+                  className="p-2.5 border-t border-slate-800 bg-slate-900/80 flex items-center gap-2"
                 >
-                  <Smile className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={uploadingImage}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-11 w-11 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 flex items-center justify-center text-slate-200 shrink-0 disabled:opacity-50"
-                  aria-label="Rasm yuboriş"
-                >
-                  <ImageIcon className="h-5 w-5" />
-                </button>
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  onPaste={(e) => {
-                    const file = Array.from(e.clipboardData.files).find((f) =>
-                      f.type.startsWith("image/")
-                    );
-                    if (file) {
-                      e.preventDefault();
-                      void handleUploadChatImage(file);
-                    }
-                  }}
-                  placeholder={uploadingImage ? "Rasm yuklanmoqda..." : "Xabar yozing..."}
-                  className="flex-1 h-11 rounded-xl border border-slate-700 bg-slate-950 px-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
-                />
-                <button
-                  type="submit"
-                  disabled={!chatInput.trim()}
-                  className="h-11 w-11 rounded-xl border flex items-center justify-center shrink-0 disabled:opacity-40 transition"
-                  style={selectedBtnStyle}
-                  aria-label="Yuboriş"
-                >
-                  <Send className="h-5 w-5" />
-                </button>
-              </form>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadChatImage(f);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setStickerOpen((v) => !v)}
+                    className="h-11 w-11 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 flex items-center justify-center text-slate-200 shrink-0"
+                    aria-label="Stikerlar"
+                  >
+                    <Smile className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-11 w-11 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 flex items-center justify-center text-slate-200 shrink-0 disabled:opacity-50"
+                    aria-label="Rasm yuboriş"
+                  >
+                    <ImageIcon className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={() => void startVoiceRecording(activeRoomId)}
+                    className="h-11 w-11 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 flex items-center justify-center text-slate-200 shrink-0 disabled:opacity-50"
+                    aria-label="Ovozli xabar"
+                  >
+                    <Mic className="h-5 w-5" />
+                  </button>
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onPaste={(e) => {
+                      const file = Array.from(e.clipboardData.files).find((f) =>
+                        f.type.startsWith("image/")
+                      );
+                      if (file) {
+                        e.preventDefault();
+                        void handleUploadChatImage(file);
+                      }
+                    }}
+                    placeholder={uploadingImage ? "Yuklanmoqda..." : "Xabar yozing..."}
+                    className="flex-1 min-w-0 h-11 rounded-xl border border-slate-700 bg-slate-950 px-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatInput.trim()}
+                    className="h-11 w-11 rounded-xl border flex items-center justify-center shrink-0 disabled:opacity-40 transition"
+                    style={selectedBtnStyle}
+                    aria-label="Yuboriş"
+                  >
+                    <Send className="h-5 w-5" />
+                  </button>
+                </form>
+              )}
             </section>
           </div>
         )}
@@ -2177,98 +2809,188 @@ export function ArenaMiniApp() {
 
         {/* ================= LEADERBOARD TAB ================= */}
         {activeTab === "leaderboard" && (
-          <section className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="font-display text-xl font-bold text-white flex items-center gap-2">
-                <Trophy className="h-5 w-5 text-amber-400" />
-                <span>Eng yaxşi öyinçilar</span>
-              </h1>
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-900 rounded-lg border border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setLeaderGame("chess")}
-                  className="h-9 px-3 rounded-md text-xs font-semibold"
-                  style={leaderGame === "chess" ? selectedBtnStyle : { color: "#cbd5e1" }}
-                >
-                  ♔ Şaxmat
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLeaderGame("checkers")}
-                  className="h-9 px-3 rounded-md text-xs font-semibold"
-                  style={leaderGame === "checkers" ? selectedBtnStyle : { color: "#cbd5e1" }}
-                >
-                  ⛀ Şaşka
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLeaderGame("quiz")}
-                  className="h-9 px-3 rounded-md text-xs font-semibold"
-                  style={leaderGame === "quiz" ? selectedBtnStyle : { color: "#cbd5e1" }}
-                >
-                  🏆 Viktorina
-                </button>
-              </div>
-            </div>
+          <section className="space-y-5">
+            {/* 5-tier luxury rank showcase */}
+            {leaderGame !== "quiz" && (
+              <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-white">
+                      5 ta martaba · Doska va toşlar
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Ballingiz oşgan sari taxta va toşlar avtomatik haşamatliroq körinişga ötadi.
+                    </p>
+                  </div>
+                  {previewTierId && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTierId(null)}
+                      className="text-xs font-semibold text-sky-400 hover:text-sky-300"
+                    >
+                      Özimning martabamga qaytariş
+                    </button>
+                  )}
+                </div>
 
-            {leaderGame === "quiz" ? (
-              quizLeaders.length === 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  {ARENA_RANK_TIERS.map((tier) => {
+                    const activeRating =
+                      leaderGame === "checkers" ? myCheckersRating : myChessRating;
+                    const myCurrentTier = getArenaRankByRating(activeRating);
+                    const isMine = myCurrentTier.id === tier.id;
+                    const isPreviewed = previewTierId === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        onClick={() =>
+                          setPreviewTierId((prev) => (prev === tier.id ? null : tier.id))
+                        }
+                        className={`rounded-xl border p-3 text-left transition flex sm:flex-col items-center sm:items-start gap-3 ${
+                          isMine || isPreviewed
+                            ? "bg-slate-800/80"
+                            : "bg-slate-900/60 hover:bg-slate-800/50 border-slate-800"
+                        }`}
+                        style={{
+                          borderColor: isPreviewed
+                            ? "#38BDF8"
+                            : isMine
+                              ? tier.accentHex
+                              : undefined,
+                        }}
+                      >
+                        <ArenaMiniBoardPreview
+                          theme={tier}
+                          mode={leaderGame === "checkers" ? "checkers" : "chess"}
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                            <span>{tier.badgeIcon}</span>
+                            <span style={{ color: tier.accentHex }}>{tier.nameUz}</span>
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-300 tabular-nums">
+                            {tier.maxRating === null
+                              ? `${tier.minRating}+ ball`
+                              : `${tier.minRating}–${tier.maxRating} ball`}
+                          </div>
+                          <div className="text-[11px] text-slate-400 leading-snug">
+                            {tier.boardDescUz}
+                          </div>
+                          {isMine && (
+                            <div className="text-[10px] font-semibold text-emerald-300 pt-0.5">
+                              Sizning martabangiz
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-slate-800 bg-[#0F172A]/85 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h1 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                  <Trophy className="h-5 w-5 text-amber-400" />
+                  <span>Eng yaxşi öyinçilar</span>
+                </h1>
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-900 rounded-lg border border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setLeaderGame("chess")}
+                    className="h-9 px-3 rounded-md text-xs font-semibold"
+                    style={leaderGame === "chess" ? selectedBtnStyle : { color: "#cbd5e1" }}
+                  >
+                    Şaxmat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeaderGame("checkers")}
+                    className="h-9 px-3 rounded-md text-xs font-semibold"
+                    style={leaderGame === "checkers" ? selectedBtnStyle : { color: "#cbd5e1" }}
+                  >
+                    Şaşka
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeaderGame("quiz")}
+                    className="h-9 px-3 rounded-md text-xs font-semibold"
+                    style={leaderGame === "quiz" ? selectedBtnStyle : { color: "#cbd5e1" }}
+                  >
+                    Viktorina
+                  </button>
+                </div>
+              </div>
+
+              {leaderGame === "quiz" ? (
+                quizLeaders.length === 0 ? (
+                  <div className="py-12 text-center text-sm text-slate-400">
+                    Hali Kino viktorinasi natijalari yöq. Birinçi bölib öynab köring!
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-800">
+                    {quizLeaders.map((row, idx) => (
+                      <div
+                        key={row.userId}
+                        className="py-3 flex items-center justify-between gap-3 text-sm tabular-nums"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-6 text-center font-mono text-slate-400">
+                            {idx === 0 ? <Crown className="h-4 w-4 text-amber-400 mx-auto" /> : idx + 1}
+                          </span>
+                          <span className="font-semibold text-white truncate">
+                            {row.displayName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs text-slate-300 shrink-0">
+                          <span>{row.correctTotal} töğri</span>
+                          <span className="text-slate-500">{row.gamesPlayed} tur</span>
+                          <span className="font-mono font-bold text-sky-300">{row.score} ball</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              ) : leaders.length === 0 ? (
                 <div className="py-12 text-center text-sm text-slate-400">
-                  Hali Kino viktorinasi natijalari yöq. Birinçi bölib öynab köring!
+                  Hali yakunlangan öyinlar yöq. AI yoki döstlar bilan öynab ball töplang!
                 </div>
               ) : (
                 <div className="divide-y divide-slate-800">
-                  {quizLeaders.map((row, idx) => (
-                    <div
-                      key={row.userId}
-                      className="py-3 flex items-center justify-between gap-3 text-sm tabular-nums"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-6 text-center font-mono text-slate-400">
-                          {idx === 0 ? <Crown className="h-4 w-4 text-amber-400 mx-auto" /> : idx + 1}
-                        </span>
-                        <span className="font-semibold text-white truncate">
-                          {row.displayName}
-                        </span>
+                  {leaders.map((row, idx) => {
+                    const tier = getArenaRankByRating(row.rating);
+                    return (
+                      <div
+                        key={row.userId}
+                        className="py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 text-sm tabular-nums"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-6 text-center font-mono text-slate-400 shrink-0">
+                            {idx === 0 ? <Crown className="h-4 w-4 text-amber-400 mx-auto" /> : idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <span className="font-semibold text-white truncate block">
+                              {row.displayName}
+                            </span>
+                            <span className="text-[11px] font-medium" style={{ color: tier.accentHex }}>
+                              {tier.badgeIcon} {tier.nameUz}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 sm:gap-4 text-xs text-slate-300 shrink-0">
+                          <span className="text-emerald-300">{row.wins} ğ</span>
+                          <span className="text-slate-400">{row.draws} d</span>
+                          <span className="text-red-300/80">{row.losses} m</span>
+                          <span className="font-mono font-bold text-amber-300 text-sm">{row.rating}</span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-4 text-xs text-slate-300 shrink-0">
-                        <span>{row.correctTotal} töğri</span>
-                        <span className="text-slate-500">{row.gamesPlayed} tur</span>
-                        <span className="font-mono font-bold text-sky-300">{row.score} ball</span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
-              )
-            ) : leaders.length === 0 ? (
-              <div className="py-12 text-center text-sm text-slate-400">
-                Hali yakunlangan onlayn öyinlar yöq. Birinçi bölib ğalaba qozoning!
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-800">
-                {leaders.map((row, idx) => (
-                  <div
-                    key={row.userId}
-                    className="py-3 flex items-center justify-between gap-3 text-sm tabular-nums"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-6 text-center font-mono text-slate-400">
-                        {idx === 0 ? <Crown className="h-4 w-4 text-amber-400 mx-auto" /> : idx + 1}
-                      </span>
-                      <span className="font-semibold text-white truncate">
-                        {row.displayName}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-4 text-xs text-slate-300 shrink-0">
-                      <span>{row.wins} ğalaba</span>
-                      <span className="text-slate-500">{row.draws} durang</span>
-                      <span className="text-slate-500">{row.losses} mağl.</span>
-                      <span className="font-mono font-bold text-amber-300">{row.rating}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+              )}
+            </div>
           </section>
         )}
       </main>
