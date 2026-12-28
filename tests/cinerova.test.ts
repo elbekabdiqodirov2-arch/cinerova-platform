@@ -6089,5 +6089,118 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(ytUiSrc.includes("playNextNow"), "Manual next button must be wired");
     assert.ok(ytUiSrc.includes("AUTOPLAY_KEY"), "Auto-next preference must persist");
   });
+
+  it("73. 5 daqiqalik anonim suhbat (#6): qiziqiş böyiça ulaniş, xavfsizlik filtri, 👍 ikki tomonlama tanışuv, şikoyat/24s blok va limit", async () => {
+    const bc = await import("../server/blindChat.ts");
+    const t0 = Date.now();
+    const u1 = 910001001;
+    const u2 = 910001002;
+    const u3 = 910001003;
+    const uVip = 910001004;
+
+    // 1. Safety filter blocks links, @handles, phone numbers, profanity, and 18+ terms while allowing normal chat
+    assert.equal(bc.checkBlindChatMessageSafety("Salom, qaysi kinoni yaxşi körasiz?").allowed, true);
+    assert.equal(bc.checkBlindChatMessageSafety("https://t.me/somegroup").allowed, false);
+    assert.equal(bc.checkBlindChatMessageSafety("t.me/cinerova_bot").allowed, false);
+    assert.equal(bc.checkBlindChatMessageSafety("Menga @my_username ga yozing").allowed, false);
+    assert.equal(bc.checkBlindChatMessageSafety("+998 90 123 45 67").allowed, false);
+    assert.equal(bc.checkBlindChatMessageSafety("991234567").allowed, false);
+    assert.equal(bc.checkBlindChatMessageSafety("send nudes 18+").allowed, false);
+    assert.equal(bc.checkBlindChatMessageSafety("porno sayt").allowed, false);
+    assert.equal(bc.checkBlindChatMessageSafety("jalab").allowed, false);
+
+    // 2. Interest matching: u1 waits on 'kino', u2 joins 'sport' (should NOT match u1), u3 joins 'kino' (exact match!)
+    const r1 = bc.enqueueOrMatchBlindChat({ userId: u1, interest: "kino", isUnlimited: false, nowMs: t0 });
+    assert.equal(r1.status, "waiting");
+    const r2 = bc.enqueueOrMatchBlindChat({ userId: u2, interest: "sport", isUnlimited: false, nowMs: t0 + 10 });
+    assert.equal(r2.status, "waiting");
+    const r3 = bc.enqueueOrMatchBlindChat({ userId: u3, interest: "kino", isUnlimited: false, nowMs: t0 + 20 });
+    assert.equal(r3.status, "matched");
+    assert.equal(r3.partnerId, u1);
+    assert.equal(bc.getBlindChatQueueEntry(u1), null);
+    assert.equal(bc.getBlindChatQueueEntry(u3), null);
+    assert.ok(bc.getBlindChatQueueEntry(u2));
+    bc.leaveBlindChatQueue(u2);
+
+    // 3. Timer sweep: 1-minute warning fires once, then 5-minute expiry transitions to 'decision'
+    const earlySweep = bc.sweepExpiredBlindChatSessions(t0 + 2 * 60_000);
+    assert.equal(earlySweep.oneMinWarnings.length, 0);
+    assert.equal(earlySweep.expiredSessions.length, 0);
+
+    const warnSweep = bc.sweepExpiredBlindChatSessions(t0 + 4 * 60_000 + 30_000);
+    assert.ok(warnSweep.oneMinWarnings.some((s) => s.id === r3.session.id));
+    const warnSweep2 = bc.sweepExpiredBlindChatSessions(t0 + 4 * 60_000 + 40_000);
+    assert.equal(warnSweep2.oneMinWarnings.some((s) => s.id === r3.session.id), false);
+
+    const expSweep = bc.sweepExpiredBlindChatSessions(t0 + 5 * 60_000 + 100);
+    assert.ok(expSweep.expiredSessions.some((s) => s.id === r3.session.id));
+    assert.equal(bc.getActiveBlindChatForUser(u1), null);
+
+    // 4. Mutual reveal rule: ONLY reveals when BOTH press 👍
+    const like1 = bc.recordBlindChatDecision(r3.session.id, u1, true, t0 + 5 * 60_000 + 200);
+    assert.equal(like1.state, "waiting_partner");
+    const like2 = bc.recordBlindChatDecision(r3.session.id, u3, true, t0 + 5 * 60_000 + 300);
+    assert.equal(like2.state, "revealed");
+
+    // 5. Skip closes cleanly without reveal
+    const sSkipA = bc.enqueueOrMatchBlindChat({ userId: u1, interest: "any", isUnlimited: false, nowMs: t0 + 6 * 60_000 });
+    assert.equal(sSkipA.status, "waiting");
+    const sSkipB = bc.enqueueOrMatchBlindChat({ userId: u2, interest: "any", isUnlimited: false, nowMs: t0 + 6 * 60_000 + 5 });
+    assert.equal(sSkipB.status, "matched");
+    bc.finishBlindChatSession(sSkipB.session.id, "manual", t0 + 6 * 60_000 + 50);
+    const skipOut = bc.recordBlindChatDecision(sSkipB.session.id, u2, false, t0 + 6 * 60_000 + 60);
+    assert.equal(skipOut.state, "closed");
+    assert.equal(bc.recordBlindChatDecision(sSkipB.session.id, u1, true, t0 + 6 * 60_000 + 70).state, "already_decided");
+
+    // 6. Report immediately closes, blocks pair permanently, and auto-bans at 2 reports
+    const bad1 = bc.enqueueOrMatchBlindChat({ userId: u1, interest: "any", isUnlimited: false, nowMs: t0 + 7 * 60_000 });
+    assert.equal(bad1.status, "waiting");
+    const bad2 = bc.enqueueOrMatchBlindChat({ userId: u3, interest: "any", isUnlimited: false, nowMs: t0 + 7 * 60_000 + 10 });
+    assert.equal(bad2.status, "matched");
+    const rep1 = bc.reportBlindChatPartner(bad2.session.id, u1, t0 + 7 * 60_000 + 20);
+    assert.equal(rep1.ok, true);
+    assert.equal(rep1.partnerId, u3);
+    assert.equal(rep1.banned, false);
+    assert.equal(bc.isBlindChatPairBlocked(u1, u3), true);
+
+    // Blocked pair (u1 & u3) must NOT rematch
+    bc.enqueueOrMatchBlindChat({ userId: u1, interest: "any", isUnlimited: false, nowMs: t0 + 8 * 60_000 });
+    const tryRematch = bc.enqueueOrMatchBlindChat({ userId: u3, interest: "any", isUnlimited: false, nowMs: t0 + 8 * 60_000 + 5 });
+    assert.equal(tryRematch.status, "waiting");
+    bc.leaveBlindChatQueue(u1);
+    bc.leaveBlindChatQueue(u3);
+
+    // Second report on u3 triggers 24h auto-ban
+    bc.enqueueOrMatchBlindChat({ userId: u2, interest: "any", isUnlimited: false, nowMs: t0 + 9 * 60_000 });
+    const repMatch2 = bc.enqueueOrMatchBlindChat({ userId: u3, interest: "any", isUnlimited: false, nowMs: t0 + 9 * 60_000 + 5 });
+    assert.equal(repMatch2.status, "matched");
+    const rep2 = bc.reportBlindChatPartner(repMatch2.session.id, u2, t0 + 9 * 60_000 + 10);
+    assert.equal(rep2.banned, true);
+    const bannedAttempt = bc.enqueueOrMatchBlindChat({ userId: u3, interest: "any", isUnlimited: false, nowMs: t0 + 9 * 60_000 + 20 });
+    assert.equal(bannedAttempt.status, "banned");
+
+    // 7. Free user daily limit = 5/day while VIP/unlimited bypasses limit
+    const usageU1 = bc.getBlindChatDailyUsage(u1, t0 + 9 * 60_000);
+    assert.equal(usageU1.limit, 5);
+    assert.ok(usageU1.used >= 2);
+    while (bc.getBlindChatDailyUsage(u1, t0 + 9 * 60_000).remaining > 0) {
+      bc.enqueueOrMatchBlindChat({ userId: uVip, interest: "any", isUnlimited: true, nowMs: t0 + 10 * 60_000 });
+      const mm = bc.enqueueOrMatchBlindChat({ userId: u1, interest: "any", isUnlimited: false, nowMs: t0 + 10 * 60_000 + 5 });
+      assert.equal(mm.status, "matched");
+      bc.finishBlindChatSession(mm.session.id, "manual", t0 + 10 * 60_000 + 10);
+    }
+    const overLimit = bc.enqueueOrMatchBlindChat({ userId: u1, interest: "any", isUnlimited: false, nowMs: t0 + 11 * 60_000 });
+    assert.equal(overLimit.status, "limit_reached");
+    const vipOk = bc.enqueueOrMatchBlindChat({ userId: uVip, interest: "kino", isUnlimited: true, nowMs: t0 + 11 * 60_000 });
+    assert.equal(vipOk.status, "waiting");
+    bc.leaveBlindChatQueue(uVip);
+
+    // 8. Static check: Engagement Hub exposes 🔥 5 daqiqalik suhbat button and bchat: handlers exist
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    assert.ok(tgSrc.includes('callback_data: "bchat:menu"'));
+    assert.ok(tgSrc.includes("5 daqiqalik suhbat"));
+    assert.ok(tgSrc.includes('data.startsWith("bchat:")'));
+    assert.ok(tgSrc.includes("sweepExpiredBlindChatSessions()"));
+  });
 });
 
