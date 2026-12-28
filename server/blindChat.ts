@@ -37,18 +37,12 @@ export const BLIND_CHAT_AGE_GROUPS: ReadonlyArray<{ key: BlindChatAgeGroup; labe
 
 export type BlindChatInterest =
   | "any"
-  | "kino"
-  | "music"
-  | "sport"
-  | "humor"
   | "love"
-  | "tech"
   | "books"
-  | "travel"
-  | "food"
+  | "kino"
   | "games"
-  | "life"
-  | "business";
+  | "music"
+  | "humor";
 
 export interface BlindChatInterestMeta {
   key: BlindChatInterest;
@@ -57,18 +51,12 @@ export interface BlindChatInterestMeta {
 
 export const BLIND_CHAT_INTERESTS: BlindChatInterestMeta[] = [
   { key: "any", labelUz: "🌐 Farqi yöq" },
-  { key: "kino", labelUz: "🎬 Kino" },
-  { key: "music", labelUz: "🎧 Musiqa" },
-  { key: "sport", labelUz: "⚽ Sport" },
-  { key: "humor", labelUz: "😂 Kulgi" },
   { key: "love", labelUz: "❤️ Tanışuv" },
-  { key: "tech", labelUz: "💻 Texno & AI" },
   { key: "books", labelUz: "📚 Kitoblar" },
-  { key: "travel", labelUz: "✈️ Sayohat" },
-  { key: "food", labelUz: "🍔 Taomlar" },
-  { key: "games", labelUz: "🎮 Öyinlar" },
-  { key: "life", labelUz: "🌙 Hayotiy" },
-  { key: "business", labelUz: "💼 Biznes" },
+  { key: "kino", labelUz: "🎬 Kino" },
+  { key: "games", labelUz: "🎮 Öyin" },
+  { key: "music", labelUz: "🎧 Musiqa" },
+  { key: "humor", labelUz: "😂 Kulgu" },
 ];
 
 export type BlindChatSessionStatus = "active" | "decision" | "revealed" | "closed";

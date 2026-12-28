@@ -6109,10 +6109,10 @@ describe("CINEROVA Platform Testlari", () => {
     assert.equal(bc.checkBlindChatMessageSafety("porno sayt").allowed, false);
     assert.equal(bc.checkBlindChatMessageSafety("jalab").allowed, false);
 
-    // 2. Interest matching: u1 waits on 'kino', u2 joins 'sport' (should NOT match u1), u3 joins 'kino' (exact match!)
+    // 2. Interest matching: u1 waits on 'kino', u2 joins 'games' (should NOT match u1), u3 joins 'kino' (exact match!)
     const r1 = bc.enqueueOrMatchBlindChat({ userId: u1, interest: "kino", isUnlimited: false, nowMs: t0 });
     assert.equal(r1.status, "waiting");
-    const r2 = bc.enqueueOrMatchBlindChat({ userId: u2, interest: "sport", isUnlimited: false, nowMs: t0 + 10 });
+    const r2 = bc.enqueueOrMatchBlindChat({ userId: u2, interest: "games", isUnlimited: false, nowMs: t0 + 10 });
     assert.equal(r2.status, "waiting");
     const r3 = bc.enqueueOrMatchBlindChat({ userId: u3, interest: "kino", isUnlimited: false, nowMs: t0 + 20 });
     assert.equal(r3.status, "matched");
@@ -6339,12 +6339,17 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(appSrc.includes("5 ta martaba"));
   });
 
-  it("75. Upgraded 5-min Anonymous Chat: gender/age/pref matching, 13 interests, live online count, per-msg buttons, appeals, penalty reversal, and 35-min AI review", async () => {
+  it("75. Upgraded 5-min Anonymous Chat: gender/age/pref matching, 6 chosen interests, live online count, per-msg buttons, appeals, penalty reversal, 35-min AI review & referral highlights", async () => {
     const bc = await import("../server/blindChat.js");
+    const tgMod = await import("../server/telegram.js");
     bc.ensureBlindChatSchema();
 
-    // 1. Verify expanded interests (12 topics + any = 13) and exact 5 age brackets
-    assert.equal(bc.BLIND_CHAT_INTERESTS.length, 13);
+    // 1. Verify exact 6 chosen interests + any = 7 total and exact 5 age brackets
+    assert.equal(bc.BLIND_CHAT_INTERESTS.length, 7);
+    assert.deepEqual(
+      bc.BLIND_CHAT_INTERESTS.map((i) => i.key),
+      ["any", "love", "books", "kino", "games", "music", "humor"]
+    );
     assert.deepEqual(
       bc.BLIND_CHAT_AGE_GROUPS.map((a) => a.key),
       ["15-25", "25-30", "30-35", "35-40", "40+"]
@@ -6362,17 +6367,17 @@ describe("CINEROVA Platform Testlari", () => {
     bc.upsertBlindChatProfile(uF1, { gender: "female", ageGroup: "15-25", preferredGender: "male" }, t0);
     assert.equal(bc.isBlindChatProfileComplete(bc.getBlindChatProfile(uM1)), true);
 
-    const q1 = bc.enqueueOrMatchBlindChat({ userId: uM1, interest: "tech", isUnlimited: true, nowMs: t0 });
+    const q1 = bc.enqueueOrMatchBlindChat({ userId: uM1, interest: "kino", isUnlimited: true, nowMs: t0 });
     assert.equal(q1.status, "waiting");
-    const q2 = bc.enqueueOrMatchBlindChat({ userId: uM2, interest: "tech", isUnlimited: true, nowMs: t0 + 10 });
+    const q2 = bc.enqueueOrMatchBlindChat({ userId: uM2, interest: "kino", isUnlimited: true, nowMs: t0 + 10 });
     assert.equal(q2.status, "waiting"); // Incompatible genders do NOT match
 
     const online = bc.getBlindChatOnlineStats(t0 + 20);
     assert.ok(online.waitingCount >= 2);
-    assert.ok(online.byInterest.tech >= 2);
+    assert.ok(online.byInterest.kino >= 2);
     assert.ok(online.totalOnline >= 2);
 
-    const matched = bc.enqueueOrMatchBlindChat({ userId: uF1, interest: "tech", isUnlimited: true, nowMs: t0 + 30 });
+    const matched = bc.enqueueOrMatchBlindChat({ userId: uF1, interest: "kino", isUnlimited: true, nowMs: t0 + 30 });
     assert.equal(matched.status, "matched");
     assert.equal(matched.partnerId, uM1);
     bc.leaveBlindChatQueue(uM2);
@@ -6455,6 +6460,20 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes("bchat:set_pref:"));
     assert.ok(tgSrc.includes("listDueAiAppealReports()"));
     assert.ok(tgSrc.includes("Anonim şikoyatlar"));
+
+    // 8. Referral & promo posts include all latest features (Anonim Suhbat, Şaxmat & Şaşka, YouTube)
+    assert.ok(tgMod.CINEROVA_LATEST_FEATURE_HIGHLIGHTS.length >= 9);
+    const vipRef = tgMod.buildVipReferralForwardPost({ refLink: "https://t.me/CINEROVA_Bot?start=ref_75", publicMoviesCount: 150 });
+    assert.ok(vipRef.text.includes("5 daqiqalik Anonim Suhbat"));
+    assert.ok(vipRef.text.includes("Yangilangan Şaxmat & Şaşka"));
+    assert.ok(vipRef.text.includes("AI tekşiruvi"));
+    assert.ok(vipRef.text.includes("avtomatik ötadigan lenta"));
+    const invRef = tgMod.buildInviteForwardPost({ refLink: "https://t.me/CINEROVA_Bot?start=ref_75", publicMoviesCount: 150 });
+    assert.ok(invRef.text.includes("5 daqiqalik Anonim Suhbat"));
+    assert.ok(invRef.text.includes("Yangilangan Şaxmat & Şaşka"));
+    const conRef = tgMod.buildContestForwardPost({ refLink: "https://t.me/CINEROVA_Bot?start=c_75", drawDay: 15, minReferrals: 5 });
+    assert.ok(conRef.text.includes("Anonim Suhbat"));
+    assert.ok(conRef.text.includes("Şaxmat & Şaşka"));
   });
 });
 

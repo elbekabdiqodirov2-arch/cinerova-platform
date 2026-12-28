@@ -6102,6 +6102,18 @@ function stripHtmlToPlainPost(html: string): string {
     .trim();
 }
 
+export const CINEROVA_LATEST_FEATURE_HIGHLIGHTS: ReadonlyArray<string> = [
+  "• <b>Aqlli qidiruv</b> — nomi, <b>kadri</b>, <b>video</b> yoki <b>ovozi</b> bilan 1 soniyada topadi",
+  "• <b>Xatçöp</b> — serialni töxtagan daqiqangizdan ertaga davom etasiz",
+  "• <b>Kino-Pasport</b> — darajangiz oşadi va <b>har 2 oyda Top-3 ga bepul ⭐ Premium</b> beriladi",
+  "• <b>5 daqiqalik Anonim Suhbat</b> — jins/yoş/qiziqiş böyiça moslaş, jonli onlayn soni, xabar tagida şikoyat va 35 daqiqada <b>AI tekşiruvi</b>",
+  "• <b>Yangilangan Şaxmat & Şaşka</b> — 5 haşamatli martaba (Bronza–Şohona), 10/15/20/25+5s taymer, kuçli AI, jonli yozişuv, ovoz va rasm",
+  "• <b>YouTube</b> — botning özida reklamasiz, keyingi qöşiq/videoga avtomatik ötadigan lenta",
+  "• <b>30+ jonli guruh öyinlari</b> — solo, botga qarşi, 2–4 kişilik va şeriklikda",
+  "• <b>Kunlik sirli sovğa</b>, <b>Ovoz beriş</b>, <b>Obunalar</b> va <b>AI Yordamçi</b>",
+  "• <b>Şaxsiy kino bot</b> oçiş imkoni va qulay guruh nazorati",
+];
+
 export interface ForwardPromoPost {
   text: string;
   copyText: string;
@@ -6132,7 +6144,8 @@ export function buildContestForwardPost(params: {
     "🎬 <b>CINEROVA</b> — hamma yangi kinolar, seriallar va köngiloçar imkoniyatlar bitta botda:",
     libraryLine,
     "• Tez va reklamasiz tomosha, barcha qismlar tartibli",
-    "• Içida <b>YouTube</b>, <b>30+ jonli guruh öyinlari</b> va <b>Kino-Pasport</b> bor",
+    "• <b>5 daq. Anonim Suhbat</b> (jins/yoş/AI tekşiruvi), <b>Şaxmat & Şaşka</b> (5 martaba, kuçli AI, ovozli çat)",
+    "• Içida <b>YouTube</b> (avto-keyingi video), <b>30+ jonli guruh öyinlari</b> va <b>Kino-Pasport</b> bor",
     "",
     titleLine,
     "🎁 Sovğa: <b>1 oylik (30 kun) bepul ⭐ Premium</b> obuna",
@@ -6176,6 +6189,7 @@ export function buildInviteForwardPost(params: {
       libraryLine,
       "• Tayyor özbekça tarjima kinolar va seriallar bazasi",
       "• Kadr, ovoz yoki nom bilan 1 soniyada qidiruv",
+      "• <b>Şaxmat & Şaşka</b>, <b>5 daq. Anonim Suhbat</b> va <b>YouTube</b> imkoniyatlari",
       "• Döstlar taklif qilib muddatni <b>bepul</b> uzaytiriş imkoni",
       "",
       "👇 <b>Hoziroq kirib köring:</b>",
@@ -6205,7 +6219,9 @@ export function buildInviteForwardPost(params: {
     "• Nomi, <b>kadri</b> yoki <b>ovozi</b> bilan 1 soniyada topadi",
     "• <b>Xatçöp</b> — töxtagan daqiqangizdan ertaga davom etasiz",
     "• <b>Kino-Pasport</b> — har 2 oyda Top-3 ga <b>bepul ⭐ Premium</b>!",
-    "• Içida <b>YouTube</b> va <b>30+ jonli guruh öyinlari</b> ham bor",
+    "• <b>5 daqiqalik Anonim Suhbat</b> — jins/yoş/qiziqiş böyiça moslaş, jonli onlayn va <b>AI adolat tekşiruvi</b>",
+    "• <b>Yangilangan Şaxmat & Şaşka</b> — 5 martaba, 10/15/20/25+5s taymer, kuçli AI va ovozli çat",
+    "• Içida <b>YouTube</b> (avto-keyingi video) va <b>30+ jonli guruh öyinlari</b> ham bor",
     "",
     "👇 <b>Bir marta kiring — boşqa kino bot qidirmaysiz:</b>",
     params.refLink,
@@ -6244,13 +6260,7 @@ export function buildVipReferralForwardPost(params: {
     "",
     "🎬 <b>CINEROVA</b>’ga bir marta kiring — boşqa kanal va bot qidirmaysiz:",
     libraryLine,
-    "• <b>Aqlli qidiruv</b> — nomi, <b>kadri</b>, <b>video</b> yoki <b>ovozi</b> bilan 1 soniyada topadi",
-    "• <b>Xatçöp</b> — serialni töxtagan daqiqangizdan ertaga davom etasiz",
-    "• <b>Kino-Pasport</b> — darajangiz oşadi va <b>har 2 oyda Top-3 ga bepul ⭐ Premium</b> beriladi",
-    "• <b>YouTube</b> — botning özida reklamasiz, har safar yangilanib turadigan video lenta",
-    "• <b>30+ jonli guruh öyinlari</b> — solo, botga qarşi, 2–4 kişilik va şeriklikda",
-    "• <b>Kunlik sirli sovğa</b>, <b>Ovoz beriş</b>, <b>Obunalar</b> va <b>AI Yordamçi</b>",
-    "• <b>Şaxsiy kino bot</b> oçiş imkoni va qulay guruh nazorati",
+    ...CINEROVA_LATEST_FEATURE_HIGHLIGHTS,
     "",
     "👑 <b>BEPUL 3 OYLIK VIP AKSIYASI:</b>",
     `🎁 Kamida <b>${reqRefs} ta</b> döstingizni şaxsiy havolangiz bilan taklif qiling — sizga <b>3 oylik (${rewardDays} kun) BEPUL 👑 VIP</b> tarifi beriladi!`,
@@ -10051,7 +10061,7 @@ export function buildInlineQueryResults(params: {
       type: "article",
       id: `vip_${params.userId}`,
       title: "🎁 3 oylik BEPUL VIP (Töliq post)",
-      description: `70 döst → 90 kun VIP · ${publicMoviesCount > 0 ? `${publicMoviesCount}+ film` : "HD kinolar"}, YouTube, 30+ öyin`,
+      description: `70 döst → 90 kun VIP · ${publicMoviesCount > 0 ? `${publicMoviesCount}+ film` : "HD kinolar"}, Anonim Suhbat, Şaxmat & Şaşka, YouTube`,
       input_message_content: {
         message_text: vipPost.text,
         parse_mode: "HTML",
@@ -22036,11 +22046,11 @@ async function ensurePrimaryBotConnectedAndPolling(): Promise<void> {
       // Sync clean Uzbek search metadata (helps Telegram index kino/serial/multfilm queries)
       void Promise.allSettled([
         callTelegram("setMyShortDescription", {
-          short_description: "🔥 HD kinolar, YouTube, 30+ öyin, Xatçöp va AI! 70 döst qöşib 3 oylik bepul VIP oling — hoziroq kiring!",
+          short_description: "🔥 HD kinolar, Anonim Suhbat, Şaxmat/Şaşka, YouTube va AI! 70 döst qöşib 3 oylik bepul VIP oling!",
         }),
         callTelegram("setMyDescription", {
           description:
-            "🔥 BITTA BOT — HAMMA KINO VA KÖNGILOÇAR XIZMATLAR BIR JOYDA!\n\n🎬 CINEROVA: özbekça HD/FHD filmlar, seriallar, multfilmlar • Nomi/kadri/ovozi bilan tez qidiruv • Xatçöp • Kino-Pasport (har 2 oyda Top-3 ga Premium) • Bot içida YouTube • 30+ jonli guruh öyinlari • Kunlik sirli sovğa & AI Yordamçi • Şaxsiy kino bot.\n\n👑 AKSIYA: 70 ta döst taklif qiling — 3 oylik (90 kun) BEPUL VIP oling!",
+            "🔥 BITTA BOT — HAMMA KINO VA KÖNGILOÇAR XIZMATLAR BIR JOYDA!\n\n🎬 CINEROVA: HD/FHD kinolar, seriallar, multfilmlar • Nomi/kadri/ovozi bilan qidiruv • Xatçöp • Kino-Pasport • 5 daq. Anonim Suhbat (jins/yoş, jonli onlayn, AI tekşiruvi) • Yangilangan Şaxmat & Şaşka (5 martaba, kuçli AI, ovozli çat) • Bot içida YouTube • 30+ jonli guruh öyinlari • AI Yordamçi & Şaxsiy kino bot.\n\n👑 AKSIYA: 70 ta döst taklif qiling — 3 oylik (90 kun) BEPUL VIP oling!",
         }),
         syncTelegramMenuCommands(token),
       ]);
