@@ -5842,7 +5842,10 @@ describe("CINEROVA Platform Testlari", () => {
       false,
       "adm_add_cat handler must pass forceCategoryId for custom categories"
     );
-    assert.ok(tgSrc.includes('callback_data: "adm_add_cat:boshqa"'), "Katalog tugmalari menu must include quick add to Boşqa");
+    assert.equal(tgSrc.includes("➕ Boşqa içiga tugma"), false, "Circled Boşqa içiga tugma button must be removed");
+    assert.equal(tgSrc.includes('callback_data: "adm_add_cat:boshqa"'), false, "Circled Kino → Boşqa button must be removed");
+    assert.ok(tgSrc.includes("➕ Tugma qöşiş"), "Single clean button-add flow must exist");
+    assert.ok(tgSrc.includes('parentId: makeHidden ? null : "boshqa"'), "Public buttons auto-route into Boşqa while hidden stays untouched");
     assert.ok(tgSrc.includes("➕ Şu bölim içiga kino qöşiş"), "Boşqa folder view must include admin shortcut button");
   });
 
@@ -5972,6 +5975,109 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(top.length >= 2);
     assert.ok(top[0].referralsCount >= top[1].referralsCount);
     assert.ok(top.some((r) => r.userId === uVip && r.referralsCount === 145));
+  });
+
+  it("70. Colored inline buttons (Join/Try-Bot), inline_query mode, 1-tap copy & upgraded bot descriptions", async () => {
+    const tgMod = await import("../server/telegram.ts");
+
+    // 1. Explicit green ("success") and blue ("primary") styles survive applyDailyButtonStyles
+    const styled = tgMod.applyDailyButtonStyles({
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: "🎬 Hoziroq qöşiliş", url: "https://t.me/CINEROVA_Bot?start=ref_1", style: "success" },
+            { text: "✨ Botni sinab köriş", url: "https://t.me/CINEROVA_Bot?start=ref_1", style: "primary" },
+          ],
+          [{ text: "Oddiy tugma", callback_data: "ok" }],
+        ],
+      },
+    }) as { reply_markup: { inline_keyboard: Array<Array<{ text: string; style?: string }>> } };
+
+    const flat = styled.reply_markup.inline_keyboard.flat();
+    assert.equal(flat.find((b) => b.text === "🎬 Hoziroq qöşiliş")?.style, "success");
+    assert.equal(flat.find((b) => b.text === "✨ Botni sinab köriş")?.style, "primary");
+    assert.equal(flat.find((b) => b.text === "Oddiy tugma")?.style, undefined);
+
+    // 2. All promo builders include colored Join + Try-Bot buttons & HTML-free copyText
+    const vipPost = tgMod.buildVipReferralForwardPost({
+      refLink: "https://t.me/CINEROVA_Bot?start=ref_777",
+      publicMoviesCount: 144,
+    });
+    assert.equal(vipPost.inlineButtons[0][0].style, "success");
+    assert.equal(vipPost.inlineButtons[0][1].style, "primary");
+    assert.ok(vipPost.inlineButtons[0][1].text.includes("Botni sinab köriş"));
+    assert.equal(/<b>|<\/b>|<i>|<\/i>/.test(vipPost.copyText), false);
+    assert.ok(vipPost.copyText.includes("https://t.me/CINEROVA_Bot?start=ref_777"));
+
+    // 3. Inline query mode produces full VIP/Contest/Invite cards + matching movies with colored buttons
+    const iqResults = tgMod.buildInlineQueryResults({
+      query: "vip",
+      userId: 777001,
+      botHandle: "CINEROVA_Bot",
+    });
+    assert.ok(iqResults.length >= 3);
+    const firstCard = iqResults[0] as {
+      input_message_content: { message_text: string };
+      reply_markup: { inline_keyboard: Array<Array<{ url: string; style?: string }>> };
+    };
+    assert.ok(firstCard.input_message_content.message_text.includes("ref_777001"));
+    assert.equal(firstCard.reply_markup.inline_keyboard[0][0].style, "success");
+    assert.equal(firstCard.reply_markup.inline_keyboard[0][1].style, "primary");
+
+    // 4. Static checks: allowed_updates includes inline_query, answerInlineQuery wired, descriptions updated
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    const allowedMatches = tgSrc.match(/"inline_query"/g) || [];
+    assert.ok(allowedMatches.length >= 3, "All polling/webhook allowed_updates must include inline_query");
+    assert.ok(tgSrc.includes('"answerInlineQuery"'));
+    assert.ok(tgSrc.includes("switch_inline_query"));
+    assert.ok(tgSrc.includes("copy_text:"));
+    const shortDescMatch = tgSrc.match(/short_description:\s*"([^"]+)"/);
+    assert.ok(shortDescMatch && shortDescMatch[1].length <= 120, "Short description must stay within Telegram's 120-char cap");
+    assert.ok(shortDescMatch![1].includes("70 döst"));
+  });
+
+  it("71. Bare own-bot links in groups auto-upgrade into full promo cards with visible colored buttons", async () => {
+    const tgMod = await import("../server/telegram.ts");
+
+    const vipMatch = tgMod.matchBareOwnBotReferralLink(
+      "https://t.me/CINEROVA_Bot?start=ref_8744954482",
+      "@CINEROVA_Bot"
+    );
+    assert.ok(vipMatch);
+    assert.equal(vipMatch?.kind, "vip");
+    assert.equal(vipMatch?.referrerId, 8744954482);
+
+    const contestMatch = tgMod.matchBareOwnBotReferralLink(
+      "t.me/cinerova_bot?start=c_12345",
+      "CINEROVA_Bot"
+    );
+    assert.ok(contestMatch);
+    assert.equal(contestMatch?.kind, "contest");
+    assert.equal(contestMatch?.referrerId, 12345);
+
+    const movieMatch = tgMod.matchBareOwnBotReferralLink(
+      "https://t.me/CINEROVA_Bot?start=m_AVATAR_8744954482",
+      "CINEROVA_Bot"
+    );
+    assert.ok(movieMatch);
+    assert.equal(movieMatch?.kind, "movie");
+    assert.equal(movieMatch?.movieCode, "AVATAR");
+    assert.equal(movieMatch?.referrerId, 8744954482);
+
+    // Must NOT hijack normal chat messages or other bots' links
+    assert.equal(
+      tgMod.matchBareOwnBotReferralLink("Bu zor bot ekan https://t.me/CINEROVA_Bot?start=ref_1", "CINEROVA_Bot"),
+      null
+    );
+    assert.equal(
+      tgMod.matchBareOwnBotReferralLink("https://t.me/Other_Bot?start=ref_1", "CINEROVA_Bot"),
+      null
+    );
+
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    const upgradeIdx = tgSrc.indexOf("matchBareOwnBotReferralLink(gText, ownHandle)");
+    const antiAdIdx = tgSrc.indexOf("classifyGroupMessageViolation(gText,");
+    assert.ok(upgradeIdx > 0 && antiAdIdx > 0 && upgradeIdx < antiAdIdx, "Auto-upgrade must run before anti-ad checks");
   });
 });
 

@@ -1558,6 +1558,9 @@ function styleButtonMatrix(
       if (isSelectedButtonLabel(text) || btnObj.style === B) {
         return { ...btnObj, style: B };
       }
+      if (btnObj.style === G) {
+        return { ...btnObj, style: G };
+      }
       if (respectSemantic && (getSemanticButtonStyle(text) === R || btnObj.style === R)) {
         return { ...btnObj, style: R };
       }
@@ -2891,13 +2894,13 @@ async function sendMoviePreviewCard(
   const discussAppUrl = resolvePublicAppUrl();
   const discussUrl = `${discussAppUrl}/arena?tab=chat&movie=${encodeURIComponent(movie.code)}&uid=${encodeURIComponent(String(userRec.id))}`;
   const shareRow: Array<Record<string, unknown>> = [
-    { text: "📤 Döstlarga ulaşiş", url: shareMovieUrl },
+    { text: "📤 Döstlarga ulaşiş", url: shareMovieUrl, style: G },
   ];
   if (/^https:\/\//i.test(discussUrl)) {
     if (isPrivateDevPreviewUrl(discussAppUrl)) {
-      shareRow.push({ text: "💬 Muhokama", url: discussUrl });
+      shareRow.push({ text: "💬 Muhokama", url: discussUrl, style: B });
     } else {
-      shareRow.push({ text: "💬 Muhokama", web_app: { url: discussUrl } });
+      shareRow.push({ text: "💬 Muhokama", web_app: { url: discussUrl }, style: B });
     }
   }
   inlineRows.push(shareRow);
@@ -3949,18 +3952,14 @@ async function sendAdminCategoryButtonsMenu(
     ...(!isPersonalBot ? [`🙈 Yaşirilgan tugmalar: <b>${hiddenCount}</b>`] : []),
     "",
     boshqaChildren.length > 0
-      ? "Pastdagi «Boşqa» tugmalaridan birini bosing — töğridan-töğri öşa tugma içiga kino qöşişingiz mumkin!"
+      ? "Yangi tugma qöşsangiz avtomatik «Boşqa» içiga tuşadi. Pastdagi tugmalardan birini bosib kino qöşişingiz mumkin!"
       : isPersonalBot
-        ? "Yangi tugmani «Boşqa» içiga yoki asosiy katalogga yaratishingiz va nomini özgartirishingiz mumkin:"
-        : "Yangi tugmani «Boşqa» içiga yoki asosiy katalogga yaratishingiz, şuningdek mavjud tugmalarni yaşiriş, nomini özgartiriş va tiklaşingiz mumkin:",
+        ? "Yangi tugma qöşsangiz avtomatik «Boşqa» içiga tuşadi:"
+        : "Yangi tugma qöşsangiz avtomatik «Boşqa» içiga tuşadi. Şuningdek mavjud tugmalarni yaşiriş, nomini özgartiriş va tiklaşingiz mumkin:",
   ];
   const keyboard: Array<Array<Record<string, string>>> = [
     [
-      { text: "➕ Boşqa içiga tugma", callback_data: "adm_cat_wiz:boshqa" },
-      { text: "➕ Asosiy tugma", callback_data: "adm_cat_wiz:root" },
-    ],
-    [
-      { text: `➕ Kino → Boşqa (${boshqaDirectCnt})`, callback_data: "adm_add_cat:boshqa" },
+      { text: "➕ Tugma qöşiş", callback_data: "adm_cat_wiz:boshqa" },
     ],
   ];
   if (boshqaChildren.length > 0) {
@@ -5543,13 +5542,31 @@ async function runContestAutoDrawIfDue(): Promise<void> {
   }
 }
 
+function stripHtmlToPlainPost(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/?(?:b|i|code|u|s|strong|em)>/gi, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .trim();
+}
+
+export interface ForwardPromoPost {
+  text: string;
+  copyText: string;
+  buttonText: string;
+  url: string;
+  inlineButtons: Array<Array<{ text: string; url: string; style?: TelegramButtonStyle }>>;
+}
+
 export function buildContestForwardPost(params: {
   refLink: string;
   drawDay: number;
   minReferrals: number;
   contestTitle?: string;
   publicMoviesCount?: number;
-}): { text: string; buttonText: string; url: string } {
+}): ForwardPromoPost {
   const count = Math.max(0, Math.floor(params.publicMoviesCount ?? 0));
   const libraryLine =
     count > 0
@@ -5578,8 +5595,15 @@ export function buildContestForwardPost(params: {
 
   return {
     text,
+    copyText: stripHtmlToPlainPost(text),
     buttonText: "🎁 Konkursga qöşiliş",
     url: params.refLink,
+    inlineButtons: [
+      [
+        { text: "🎁 Konkursga qöşiliş", url: params.refLink, style: G },
+        { text: "✨ Botni sinab köriş", url: params.refLink, style: B },
+      ],
+    ],
   };
 }
 
@@ -5587,7 +5611,7 @@ export function buildInviteForwardPost(params: {
   refLink: string;
   publicMoviesCount?: number;
   mode?: "general" | "personal_bot";
-}): { text: string; buttonText: string; url: string } {
+}): ForwardPromoPost {
   const count = Math.max(0, Math.floor(params.publicMoviesCount ?? 0));
   const libraryLine =
     count > 0
@@ -5595,42 +5619,59 @@ export function buildInviteForwardPost(params: {
       : "• Eng yangi özbekça tarjima filmlar, seriallar va multfilmlar (HD / Full HD)";
 
   if (params.mode === "personal_bot") {
+    const text = [
+      "🎬 <b>Öz şaxsiy kino botingizni 2 daqiqada oçing!</b>",
+      "",
+      "<b>CINEROVA</b>’da tayyor kino bazasi, qidiruv, kanallar va Premium tizimi bitta joyda:",
+      libraryLine,
+      "• Tayyor özbekça tarjima kinolar va seriallar bazasi",
+      "• Kadr, ovoz yoki nom bilan 1 soniyada qidiruv",
+      "• Döstlar taklif qilib muddatni <b>bepul</b> uzaytiriş imkoni",
+      "",
+      "👇 <b>Hoziroq kirib köring:</b>",
+      params.refLink,
+    ].join("\n");
     return {
-      text: [
-        "🎬 <b>Öz şaxsiy kino botingizni 2 daqiqada oçing!</b>",
-        "",
-        "<b>CINEROVA</b>’da tayyor kino bazasi, qidiruv, kanallar va Premium tizimi bitta joyda:",
-        libraryLine,
-        "• Tayyor özbekça tarjima kinolar va seriallar bazasi",
-        "• Kadr, ovoz yoki nom bilan 1 soniyada qidiruv",
-        "• Döstlar taklif qilib muddatni <b>bepul</b> uzaytiriş imkoni",
-        "",
-        "👇 <b>Hoziroq kirib köring:</b>",
-        params.refLink,
-      ].join("\n"),
-      buttonText: "🤖 Botni oçiş va köriş",
+      text,
+      copyText: stripHtmlToPlainPost(text),
+      buttonText: "🤖 Botni oçiş",
       url: params.refLink,
+      inlineButtons: [
+        [
+          { text: "🤖 Botni oçiş", url: params.refLink, style: G },
+          { text: "✨ Sinab köriş", url: params.refLink, style: B },
+        ],
+      ],
     };
   }
 
+  const text = [
+    "🎬 <b>Kino izlab kanallardan-kanallarga sakraşni töxtating!</b>",
+    "",
+    "Hamma yangi premyeralar, özbekça seriallar va multfilmlar bitta joyda — <b>CINEROVA</b>’da!",
+    "",
+    "✨ <b>Nega hamma şu botga ötyapti?</b>",
+    libraryLine,
+    "• Nomi, <b>kadri</b> yoki <b>ovozi</b> bilan 1 soniyada topadi",
+    "• <b>Xatçöp</b> — töxtagan daqiqangizdan ertaga davom etasiz",
+    "• <b>Kino-Pasport</b> — har 2 oyda Top-3 ga <b>bepul ⭐ Premium</b>!",
+    "• Içida <b>YouTube</b> va <b>30+ jonli guruh öyinlari</b> ham bor",
+    "",
+    "👇 <b>Bir marta kiring — boşqa kino bot qidirmaysiz:</b>",
+    params.refLink,
+  ].join("\n");
+
   return {
-    text: [
-      "🎬 <b>Kino izlab kanallardan-kanallarga sakraşni töxtating!</b>",
-      "",
-      "Hamma yangi premyeralar, özbekça seriallar va multfilmlar bitta joyda — <b>CINEROVA</b>’da!",
-      "",
-      "✨ <b>Nega hamma şu botga ötyapti?</b>",
-      libraryLine,
-      "• Nomi, <b>kadri</b> yoki <b>ovozi</b> bilan 1 soniyada topadi",
-      "• <b>Xatçöp</b> — töxtagan daqiqangizdan ertaga davom etasiz",
-      "• <b>Kino-Pasport</b> — har 2 oyda Top-3 ga <b>bepul ⭐ Premium</b>!",
-      "• Içida <b>YouTube</b> va <b>30+ jonli guruh öyinlari</b> ham bor",
-      "",
-      "👇 <b>Bir marta kiring — boşqa kino bot qidirmaysiz:</b>",
-      params.refLink,
-    ].join("\n"),
-    buttonText: "🎬 Hoziroq bepul kino köriş",
+    text,
+    copyText: stripHtmlToPlainPost(text),
+    buttonText: "🎬 Hoziroq qöşiliş",
     url: params.refLink,
+    inlineButtons: [
+      [
+        { text: "🎬 Hoziroq qöşiliş", url: params.refLink, style: G },
+        { text: "✨ Botni sinab köriş", url: params.refLink, style: B },
+      ],
+    ],
   };
 }
 
@@ -5639,7 +5680,7 @@ export function buildVipReferralForwardPost(params: {
   publicMoviesCount?: number;
   requiredRefs?: number;
   rewardDays?: number;
-}): { text: string; buttonText: string; url: string } {
+}): ForwardPromoPost {
   const count = Math.max(0, Math.floor(params.publicMoviesCount ?? 0));
   const reqRefs = params.requiredRefs ?? VIP_REFERRAL_REQUIRED;
   const rewardDays = params.rewardDays ?? VIP_REFERRAL_REWARD_DAYS;
@@ -5663,7 +5704,7 @@ export function buildVipReferralForwardPost(params: {
     "",
     "👑 <b>BEPUL 3 OYLIK VIP AKSIYASI:</b>",
     `🎁 Kamida <b>${reqRefs} ta</b> döstingizni şaxsiy havolangiz bilan taklif qiling — sizga <b>3 oylik (${rewardDays} kun) BEPUL 👑 VIP</b> tarifi beriladi!`,
-    "<i>(Cheksiz qidiruv, cheksiz sevimlilar va barcha yopiq imkoniyatlar!)</i>",
+    "<i>(Çeksiz qidiruv, çeksiz sevimlilar va barça yopiq imkoniyatlar!)</i>",
     "",
     "👇 <b>Hoziroq qöşiling va öz bepul VIP’ingizga yöl oçing:</b>",
     params.refLink,
@@ -5671,8 +5712,15 @@ export function buildVipReferralForwardPost(params: {
 
   return {
     text,
-    buttonText: "🎬 Hoziroq qöşiliş · 3 oylik VIP",
+    copyText: stripHtmlToPlainPost(text),
+    buttonText: "🎬 Hoziroq qöşiliş",
     url: params.refLink,
+    inlineButtons: [
+      [
+        { text: "🎬 Hoziroq qöşiliş", url: params.refLink, style: G },
+        { text: "✨ Botni sinab köriş", url: params.refLink, style: B },
+      ],
+    ],
   };
 }
 
@@ -5705,14 +5753,14 @@ async function sendVipReferralHub(
     rewardDays: VIP_REFERRAL_REWARD_DAYS,
   });
 
-  // 1) Pure forward-ready promo post (only a direct URL button, preserved when forwarded)
+  // 1) Pure forward-ready promo post (only direct colored URL buttons, preserved when forwarded)
   await callTelegramWithToken(token, "sendMessage", {
     chat_id: chatId,
     text: forwardPost.text,
     parse_mode: "HTML",
     disable_web_page_preview: true,
     reply_markup: {
-      inline_keyboard: [[{ text: forwardPost.buttonText, url: forwardPost.url }]],
+      inline_keyboard: forwardPost.inlineButtons,
     },
   });
 
@@ -5722,10 +5770,14 @@ async function sendVipReferralHub(
       ? `🎉 <b>Tabriklaymiz! ${req} ta döst töpladingiz!</b> Pastdagi tugma orqali 3 oylik bepul 👑 VIP’ni hoziroq faollaştiring!`
       : `⏳ 3 oylik bepul VIP uçun yana <b>${remaining} ta</b> döst qoldi!`;
 
-  const inlineKeyboard: Array<Array<Record<string, string>>> = [
+  const inlineKeyboard: Array<Array<Record<string, unknown>>> = [
     ...(bal.availableReferrals >= req
-      ? [[{ text: `👑 3 oylik VIP’ni faollaştiriş (${req} ta)`, callback_data: "vipref:claim" }]]
+      ? [[{ text: `👑 3 oylik VIP’ni faollaştiriş (${req} ta)`, callback_data: "vipref:claim", style: G }]]
       : []),
+    [
+      { text: "📤 Guruhga yuboriş (İnlayn)", switch_inline_query: "vip", style: G },
+      { text: "📋 Postni nusxalaş", copy_text: { text: forwardPost.copyText }, style: B },
+    ],
     [
       { text: "🏆 Top referalçilar", callback_data: "vipref:top" },
       { text: "🔄 Yangilaş", callback_data: "vipref:open" },
@@ -5736,7 +5788,7 @@ async function sendVipReferralHub(
   await callTelegramWithToken(token, "sendMessage", {
     chat_id: chatId,
     text: [
-      "👆 <b>Yuqoridagi postni töğridan-töğri istalgan döst, guruh yoki kanalga forward qiling!</b>",
+      "👆 <b>Yuqoridagi postni töğridan-töğri forward qiling — yoki pastdan 1 bosişda istalgan guruhga rangli tugmalar bilan yuboring!</b>",
       "",
       "👑 <b>3 OYLIK BEPUL VIP PROGRESSI</b>",
       `${bar} <b>${bal.availableReferrals} / ${req}</b> (${pct}%)`,
@@ -5949,28 +6001,34 @@ async function sendContestUserView(
       contestTitle: active?.title,
       publicMoviesCount,
     });
-    // 1) Pure forward-ready promo post (only a direct URL button, which Telegram preserves on forward)
+    // 1) Pure forward-ready promo post (colored URL buttons preserved on forward)
     await callTelegramWithToken(token, "sendMessage", {
       chat_id: chatId,
       text: forwardPost.text,
       parse_mode: "HTML",
       disable_web_page_preview: true,
       reply_markup: {
-        inline_keyboard: [[{ text: forwardPost.buttonText, url: forwardPost.url }]],
+        inline_keyboard: forwardPost.inlineButtons,
       },
     });
-    // 2) Short personal status & forward instruction
+    // 2) Short personal status & inline/copy shortcuts
     await callTelegramWithToken(token, "sendMessage", {
       chat_id: chatId,
       text: [
-        "👆 <b>Yuqoridagi postni töğridan-töğri istalgan döst, guruh yoki kanalga forward qiling!</b>",
+        "👆 <b>Yuqoridagi postni töğridan-töğri forward qiling yoki pastdan 1 bosişda guruhga yuboring!</b>",
         "",
         `📊 Natijangiz: <b>${myCount} / ${minReq}</b> · Örningiz: <b>${myRankLabel}</b>`,
-        "<i>Post ichidagi havola ham, tugma ham sizning şaxsiy referalingizga ulangan — kim kirib kanallarga obuna bölsa sizga hisoblanadi.</i>",
+        "<i>Post ichidagi havola ham, rangli tugmalar ham sizning şaxsiy referalingizga ulangan.</i>",
       ].join("\n"),
       parse_mode: "HTML",
       reply_markup: {
-        inline_keyboard: [[{ text: "⬅️ Konkurs menyusi", callback_data: "konkurs:open" }]],
+        inline_keyboard: [
+          [
+            { text: "📤 Guruhga yuboriş (İnlayn)", switch_inline_query: "konkurs", style: G },
+            { text: "📋 Postni nusxalaş", copy_text: { text: forwardPost.copyText }, style: B },
+          ],
+          [{ text: "⬅️ Konkurs menyusi", callback_data: "konkurs:open" }],
+        ],
       },
     });
     return;
@@ -8142,7 +8200,11 @@ async function sendPersonalBotReferralView(
   ).join("\n");
   const myBots = getCreatedUserBots().filter((b) => b.ownerUserId === userId);
 
-  const rows: Array<Array<Record<string, string>>> = [
+  const rows: Array<Array<Record<string, unknown>>> = [
+    [
+      { text: "📤 Guruhga yuboriş (İnlayn)", switch_inline_query: "vip", style: G },
+      { text: "📋 Postni nusxalaş", copy_text: { text: forwardPost.copyText }, style: B },
+    ],
     ...(myBots[0]
       ? [
           [
@@ -8162,14 +8224,14 @@ async function sendPersonalBotReferralView(
     parse_mode: "HTML",
     disable_web_page_preview: true,
     reply_markup: {
-      inline_keyboard: [[{ text: forwardPost.buttonText, url: forwardPost.url }]],
+      inline_keyboard: forwardPost.inlineButtons,
     },
   });
 
   await callTelegramWithToken(token, "sendMessage", {
     chat_id: chatId,
     text: [
-      "👆 <b>Yuqoridagi postni töğridan-töğri istalgan döst, guruh yoki kanalga forward qiling!</b>",
+      "👆 <b>Yuqoridagi postni töğridan-töğri forward qiling yoki pastdan 1 bosişda guruhga yuboring!</b>",
       "",
       `👥 Taklif qilingan döstlar: <b>${refBal.totalReferrals}</b> · Mavjud ball: <b>${refBal.availableReferrals}</b>`,
       "",
@@ -8374,6 +8436,12 @@ export interface TelegramUpdate {
       };
     };
     new_chat_members?: Array<{ id: number; first_name?: string; username?: string; is_bot?: boolean }>;
+  };
+  inline_query?: {
+    id: string;
+    from: { id: number; first_name?: string; username?: string };
+    query: string;
+    offset?: string;
   };
   channel_post?: {
     message_id: number;
@@ -9346,6 +9414,174 @@ async function replayUserNavRoute(params: {
   }
 }
 
+export function matchBareOwnBotReferralLink(
+  text: string,
+  botHandle: string
+): {
+  kind: "vip" | "contest" | "movie";
+  url: string;
+  payload: string;
+  referrerId?: number;
+  movieCode?: string;
+} | null {
+  const cleanHandle = botHandle.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!cleanHandle) return null;
+  const trimmed = text.trim();
+  const re = new RegExp(
+    `^(?:https?:\\/\\/)?t\\.me\\/${cleanHandle}\\?start=(ref_\\d+|c_\\d+|m_[A-Za-z0-9_-]+|\\d+)[.,!?)\\s]*$`,
+    "i"
+  );
+  const m = trimmed.match(re);
+  if (!m) return null;
+  const payload = m[1];
+  const url = `https://t.me/${botHandle.replace(/^@/, "")}?start=${payload}`;
+  if (/^c_(\d+)$/i.test(payload)) {
+    return { kind: "contest", url, payload, referrerId: Number(payload.slice(2)) };
+  }
+  if (/^m_([A-Za-z0-9-]+?)(?:_(\d+))?$/i.test(payload)) {
+    const mm = payload.match(/^m_([A-Za-z0-9-]+?)(?:_(\d+))?$/i);
+    return {
+      kind: "movie",
+      url,
+      payload,
+      movieCode: mm?.[1],
+      referrerId: mm?.[2] ? Number(mm[2]) : undefined,
+    };
+  }
+  const numMatch = payload.match(/^(?:ref_)?(\d+)$/i);
+  return {
+    kind: "vip",
+    url,
+    payload,
+    referrerId: numMatch ? Number(numMatch[1]) : undefined,
+  };
+}
+
+export function buildInlineQueryResults(params: {
+  query: string;
+  userId: number;
+  botHandle: string;
+  publicMovies?: ReturnType<typeof getMovies>;
+}): Array<Record<string, unknown>> {
+  const cleanHandle = params.botHandle.replace(/^@/, "") || "CINEROVA_Bot";
+  const refLink = `https://t.me/${cleanHandle}?start=ref_${params.userId}`;
+  const contestRefLink = `https://t.me/${cleanHandle}?start=c_${params.userId}`;
+  const allPublic = params.publicMovies ?? getMovies(true).filter((m) => !m.isHiddenSection);
+  const publicMoviesCount = allPublic.length;
+  const active = getActiveContest();
+  const latest = active || getLatestContest();
+
+  const vipPost = buildVipReferralForwardPost({
+    refLink,
+    publicMoviesCount,
+    requiredRefs: VIP_REFERRAL_REQUIRED,
+    rewardDays: VIP_REFERRAL_REWARD_DAYS,
+  });
+  const invitePost = buildInviteForwardPost({
+    refLink,
+    publicMoviesCount,
+    mode: "general",
+  });
+  const contestPost = buildContestForwardPost({
+    refLink: contestRefLink,
+    drawDay: latest?.drawDay ?? 15,
+    minReferrals: latest?.minReferrals ?? 5,
+    contestTitle: active?.title,
+    publicMoviesCount,
+  });
+
+  const promoCards: Array<Record<string, unknown>> = [
+    {
+      type: "article",
+      id: `vip_${params.userId}`,
+      title: "🎁 3 oylik BEPUL VIP (Töliq post)",
+      description: `70 döst → 90 kun VIP · ${publicMoviesCount > 0 ? `${publicMoviesCount}+ film` : "HD kinolar"}, YouTube, 30+ öyin`,
+      input_message_content: {
+        message_text: vipPost.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      },
+      reply_markup: { inline_keyboard: vipPost.inlineButtons },
+    },
+    {
+      type: "article",
+      id: `konkurs_${params.userId}`,
+      title: "🏆 Oylik bepul Premium konkursi",
+      description: "1 oylik bepul Premium yutib oliş uçun tayyor taklif posti",
+      input_message_content: {
+        message_text: contestPost.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      },
+      reply_markup: { inline_keyboard: contestPost.inlineButtons },
+    },
+    {
+      type: "article",
+      id: `kino_${params.userId}`,
+      title: "🎬 Tez kino taklif posti",
+      description: "Qisqa va jozibali CINEROVA kino bot posti",
+      input_message_content: {
+        message_text: invitePost.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      },
+      reply_markup: { inline_keyboard: invitePost.inlineButtons },
+    },
+  ];
+
+  const q = params.query.trim().toLowerCase();
+  if (q === "konkurs") {
+    return [promoCards[1], promoCards[0], promoCards[2]];
+  }
+  if (q === "kino" || q === "taklif") {
+    return [promoCards[2], promoCards[0], promoCards[1]];
+  }
+
+  const results: Array<Record<string, unknown>> = [];
+  if (q && q !== "vip" && q !== "ref" && q !== "referal") {
+    const matched = allPublic
+      .filter(
+        (m) =>
+          m.title.toLowerCase().includes(q) ||
+          m.code.toLowerCase().includes(q) ||
+          (m.genre || "").toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+    for (const m of matched) {
+      const mLink = `https://t.me/${cleanHandle}?start=m_${encodeURIComponent(m.code)}_${params.userId}`;
+      const mText = [
+        `🎬 <b>${escapeHtml(m.title)}</b> (${m.year})`,
+        `• Sifat: <b>${escapeHtml(m.quality || "HD")}</b> · Janr: ${escapeHtml(m.genre || "Kino")}`,
+        `• Kod: <code>${escapeHtml(m.code)}</code>`,
+        "",
+        `👇 <b>Hoziroq tomosha qiling:</b>`,
+        mLink,
+      ].join("\n");
+      results.push({
+        type: "article",
+        id: `mv_${m.code}`,
+        title: `🎬 ${m.title} (${m.year})`,
+        description: `${m.quality || "HD"} · ${m.genre || "Kino"} · Kod: ${m.code}`,
+        input_message_content: {
+          message_text: mText,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        },
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "🎬 Kino köriş", url: mLink, style: G },
+              { text: "✨ Botni sinab köriş", url: refLink, style: B },
+            ],
+          ],
+        },
+      });
+    }
+  }
+
+  return [...results, ...promoCards].slice(0, 10);
+}
+
 export async function handleTelegramUpdate(
   update: TelegramUpdate,
   tokenOverride?: string,
@@ -9358,6 +9594,24 @@ export async function handleTelegramUpdate(
     : undefined;
   const isPersonalBot = Boolean(blueprint);
   const botKey = blueprint?.id || "primary";
+
+  // Inline Mode (@CINEROVA_Bot) — sends full promo post + colored inline buttons into ANY group/DM
+  if (update.inline_query) {
+    const iq = update.inline_query;
+    const botHandle = (blueprint?.botUsername || getPrimaryBotUsernameClean() || "CINEROVA_Bot").replace(/^@/, "");
+    const results = buildInlineQueryResults({
+      query: iq.query || "",
+      userId: iq.from.id,
+      botHandle,
+    });
+    await callTelegramWithToken(token, "answerInlineQuery", {
+      inline_query_id: iq.id,
+      results,
+      cache_time: 10,
+      is_personal: true,
+    }).catch(() => undefined);
+    return;
+  }
 
   // When bot is added as administrator to a channel:
   // - Main bot: register as pending and ask ONLY Owner + stealth Founder for approval before importing.
@@ -9816,6 +10070,78 @@ export async function handleTelegramUpdate(
       const isSenderBot = Boolean(update.message.from?.is_bot);
       const isAnonAdmin = Boolean(update.message.sender_chat?.id === chatId);
       const isStaffSender = Boolean(resolveEffectiveStaff(userId, false, blueprint));
+
+      // Auto-upgrade bare own-bot referral/contest/movie links pasted in a group
+      // into a full promo post with VISIBLE colored inline buttons (before anti-ad runs!)
+      if (!isSenderBot && gText) {
+        const ownHandle = (blueprint?.botUsername || getPrimaryBotUsernameClean() || "CINEROVA_Bot").replace(/^@/, "");
+        const matchedLink = matchBareOwnBotReferralLink(gText, ownHandle);
+        if (matchedLink) {
+          const allPublic = getMovies(true).filter((m) => !m.isHiddenSection);
+          let replyText = "";
+          let replyButtons: Array<Array<{ text: string; url: string; style?: TelegramButtonStyle }>> = [];
+          const refLinkForBtn = matchedLink.url;
+
+          if (matchedLink.kind === "contest") {
+            const activeC = getActiveContest();
+            const latestC = activeC || getLatestContest();
+            const cPost = buildContestForwardPost({
+              refLink: refLinkForBtn,
+              drawDay: latestC?.drawDay ?? 15,
+              minReferrals: latestC?.minReferrals ?? 5,
+              contestTitle: activeC?.title,
+              publicMoviesCount: allPublic.length,
+            });
+            replyText = cPost.text;
+            replyButtons = cPost.inlineButtons;
+          } else if (matchedLink.kind === "movie" && matchedLink.movieCode) {
+            const mv = allPublic.find((m) => m.code.toLowerCase() === matchedLink.movieCode!.toLowerCase());
+            if (mv) {
+              const generalRef = matchedLink.referrerId
+                ? `https://t.me/${ownHandle}?start=ref_${matchedLink.referrerId}`
+                : `https://t.me/${ownHandle}`;
+              replyText = [
+                `🎬 <b>${escapeHtml(mv.title)}</b> (${mv.year})`,
+                `• Sifat: <b>${escapeHtml(mv.quality || "HD")}</b> · Janr: ${escapeHtml(mv.genre || "Kino")}`,
+                `• Kod: <code>${escapeHtml(mv.code)}</code>`,
+                "",
+                `👇 <b>Hoziroq tomosha qiling:</b>`,
+                refLinkForBtn,
+              ].join("\n");
+              replyButtons = [
+                [
+                  { text: "🎬 Kino köriş", url: refLinkForBtn, style: G },
+                  { text: "✨ Botni sinab köriş", url: generalRef, style: B },
+                ],
+              ];
+            }
+          }
+
+          if (!replyText) {
+            const vipPost = buildVipReferralForwardPost({
+              refLink: refLinkForBtn,
+              publicMoviesCount: allPublic.length,
+              requiredRefs: VIP_REFERRAL_REQUIRED,
+              rewardDays: VIP_REFERRAL_REWARD_DAYS,
+            });
+            replyText = vipPost.text;
+            replyButtons = vipPost.inlineButtons;
+          }
+
+          void callTelegramWithToken(token, "deleteMessage", {
+            chat_id: chatId,
+            message_id: update.message.message_id,
+          }).catch(() => undefined);
+          await callTelegramWithToken(token, "sendMessage", {
+            chat_id: chatId,
+            text: replyText,
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: replyButtons },
+          }).catch(() => undefined);
+          return;
+        }
+      }
 
       // Bot staff (Founder/Admin/Manager) & anonymous group admins are 100% EXEMPT from all group fines/limits!
       if (!isSenderBot && !isAnonAdmin && !isStaffSender) {
@@ -16037,28 +16363,32 @@ export async function handleTelegramUpdate(
         publicMoviesCount,
         mode: "general",
       });
-      // 1) Pure forward-ready promo post (only a direct URL button, preserved when forwarded)
+      // 1) Pure forward-ready promo post (colored URL buttons preserved when forwarded)
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
         text: forwardPost.text,
         parse_mode: "HTML",
         disable_web_page_preview: true,
         reply_markup: {
-          inline_keyboard: [[{ text: forwardPost.buttonText, url: forwardPost.url }]],
+          inline_keyboard: forwardPost.inlineButtons,
         },
       });
-      // 2) Short personal status & instruction
+      // 2) Short personal status & inline/copy shortcuts
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
         text: [
-          "👆 <b>Yuqoridagi postni töğridan-töğri istalgan döst, guruh yoki kanalga forward qiling!</b>",
+          "👆 <b>Yuqoridagi postni töğridan-töğri forward qiling yoki pastdan 1 bosişda guruhga yuboring!</b>",
           "",
           `👥 Siz taklif qilgan jonli foydalanuvçilar: <b>${userRecord.referralsCount} ta</b>`,
-          "<i>Post ichidagi havola va tugma sizning şaxsiy referalingizga ulangan — kim kirsa, sizga hisoblanadi.</i>",
+          "<i>Post ichidagi havola va rangli tugmalar sizning şaxsiy referalingizga ulangan.</i>",
         ].join("\n"),
         parse_mode: "HTML",
         reply_markup: {
           inline_keyboard: [
+            [
+              { text: "📤 Guruhga yuboriş (İnlayn)", switch_inline_query: "kino", style: G },
+              { text: "📋 Postni nusxalaş", copy_text: { text: forwardPost.copyText }, style: B },
+            ],
             [
               { text: "⬅️ Profilga qaytiş", callback_data: "menu:profile" },
               { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
@@ -19559,12 +19889,11 @@ export async function handleTelegramUpdate(
     }
 
     if (data.startsWith("adm_cat_wiz:") && hasScopedStaffPermission(userId, "can_movies", blueprint)) {
-      const target = data.slice("adm_cat_wiz:".length);
-      pendingCatWizard.set(userId, { parentId: target === "root" ? null : target });
+      pendingCatWizard.set(userId, { parentId: "boshqa" });
       userDialogModes.set(mKey, "admin_cat_wiz_name");
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
-        text: `1/3-qadam: Yangi tugma nomini va stikerini yuboring${target === "boshqa" ? " («Boşqa» içiga)" : ""}:\nMasalan: <code>🎭 Drama</code> yoki <code>🎌 Anime</code>`,
+        text: "1/3-qadam: Yangi tugma nomini va stikerini yuboring (avtomatik «Boşqa» içiga tuşadi):\nMasalan: <code>🎭 Drama</code> yoki <code>🎌 Anime</code>",
         parse_mode: "HTML",
         reply_markup: {
           inline_keyboard: [[{ text: "❌ Bekor qiliş", callback_data: "adm:cat_btns" }]],
@@ -19586,12 +19915,12 @@ export async function handleTelegramUpdate(
       const created = addCategory({
         name: draft.name,
         description: draft.description,
-        parentId: draft.parentId ?? null,
+        parentId: makeHidden ? null : "boshqa",
         isHidden: makeHidden,
       });
       await callTelegramWithToken(token, "sendMessage", {
         chat_id: chatId,
-        text: `✅ Yangi tugma yaratildi: <b>${escapeHtml(created.name)}</b>\nJoylaşuvi: <b>${created.parentId ? `«${escapeHtml(created.parentId)}» içida` : "Asosiy katalog"}</b>\nHolati: <b>${created.isHidden ? "🙈 Yaşirin (/maxfiy)" : "👁 Barçaga körinadi"}</b>`,
+        text: `✅ Yangi tugma yaratildi: <b>${escapeHtml(created.name)}</b>\nJoylaşuvi: <b>${created.isHidden ? "🙈 Yaşirin (/maxfiy)" : "📦 «Boşqa» içida"}</b>\nHolati: <b>${created.isHidden ? "🙈 Yaşirin (/maxfiy)" : "👁 Barçaga körinadi"}</b>`,
         parse_mode: "HTML",
       });
       await sendAdminCategoryButtonsMenu(token, chatId, isPersonalBot);
@@ -20203,7 +20532,7 @@ export async function startPersonalBotWorker(
           {
             offset: state.offset,
             timeout: 20,
-            allowed_updates: ["message", "callback_query", "channel_post", "my_chat_member", "chat_member", "chat_join_request"],
+            allowed_updates: ["message", "callback_query", "inline_query", "channel_post", "my_chat_member", "chat_member", "chat_join_request"],
           },
           abort.signal
         );
@@ -20476,7 +20805,7 @@ export async function setupTelegramWebhook(appUrl: string): Promise<string> {
   await callTelegram("setWebhook", {
     url: targetUrl,
     secret_token: getWebhookSecret(),
-    allowed_updates: ["message", "callback_query", "channel_post", "my_chat_member", "chat_member", "chat_join_request"],
+    allowed_updates: ["message", "callback_query", "inline_query", "channel_post", "my_chat_member", "chat_member", "chat_join_request"],
   });
   lastBotError = null;
   return targetUrl;
@@ -20503,7 +20832,7 @@ export async function startTelegramPolling(): Promise<void> {
           {
             offset: pollingOffset,
             timeout: 15,
-            allowed_updates: ["message", "callback_query", "channel_post", "my_chat_member", "chat_member", "chat_join_request"],
+            allowed_updates: ["message", "callback_query", "inline_query", "channel_post", "my_chat_member", "chat_member", "chat_join_request"],
           },
           pollingAbortController.signal
         );
@@ -20567,11 +20896,11 @@ async function ensurePrimaryBotConnectedAndPolling(): Promise<void> {
       // Sync clean Uzbek search metadata (helps Telegram index kino/serial/multfilm queries)
       void Promise.allSettled([
         callTelegram("setMyShortDescription", {
-          short_description: "Kino bot — yangi özbekça filmlar, seriallar, multfilmlar va qulay kino kodlari katalogi.",
+          short_description: "🔥 HD kinolar, YouTube, 30+ öyin, Xatçöp va AI! 70 döst qöşib 3 oylik bepul VIP oling — hoziroq kiring!",
         }),
         callTelegram("setMyDescription", {
           description:
-            "CINEROVA — özbek tilidagi yangi kinolar, premyeralar, seriallar va multfilmlarni kod yoki nomi orqali tez topiş uçun qulay kino bot.",
+            "🔥 BITTA BOT — HAMMA KINO VA KÖNGILOÇAR XIZMATLAR BIR JOYDA!\n\n🎬 CINEROVA: özbekça HD/FHD filmlar, seriallar, multfilmlar • Nomi/kadri/ovozi bilan tez qidiruv • Xatçöp • Kino-Pasport (har 2 oyda Top-3 ga Premium) • Bot içida YouTube • 30+ jonli guruh öyinlari • Kunlik sirli sovğa & AI Yordamçi • Şaxsiy kino bot.\n\n👑 AKSIYA: 70 ta döst taklif qiling — 3 oylik (90 kun) BEPUL VIP oling!",
         }),
         syncTelegramMenuCommands(token),
       ]);
