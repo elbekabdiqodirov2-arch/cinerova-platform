@@ -160,7 +160,7 @@ export default function App() {
     if (cleanPath === "/janatube" || cleanPath === "/jana") {
       return <JanaTubeMiniApp />;
     }
-    if (cleanPath === "/kino" || cleanPath === "/netflix") {
+    if (cleanPath === "/kino" || cleanPath === "/netflix" || cleanPath === "/uzmovi") {
       return <NetflixMiniApp />;
     }
     if (cleanPath === "/lenta" || cleanPath === "/reels" || cleanPath === "/instagram") {

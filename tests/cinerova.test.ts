@@ -5083,8 +5083,9 @@ describe("CINEROVA Platform Testlari", () => {
     const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
     assert.ok(srvSrc.includes('"/api/atmosphere"'));
     const hiddenSrc = fs.readFileSync(path.join(process.cwd(), "src/components/HiddenCatalogMiniApp.tsx"), "utf8");
-    assert.ok(hiddenSrc.includes("AtmosphereBackdrop"));
-    assert.ok(hiddenSrc.includes("Keyingi fon"));
+    assert.equal(hiddenSrc.includes("AtmosphereBackdrop"), false);
+    assert.equal(hiddenSrc.includes("Keyingi fon"), false);
+    assert.ok(hiddenSrc.includes("https://www.google.com/search?q="));
     const arenaSrc = fs.readFileSync(path.join(process.cwd(), "src/components/ArenaMiniApp.tsx"), "utf8");
     assert.ok(arenaSrc.includes("AtmosphereBackdrop"));
     const appSrc = fs.readFileSync(path.join(process.cwd(), "src/App.tsx"), "utf8");
@@ -5104,7 +5105,7 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(cssSrc.includes("btn-rain-fall"));
     assert.ok(cssSrc.includes("btn-sun-sweep"));
     assert.ok(cssSrc.includes("btn-leaf-drift"));
-    assert.ok(hiddenSrc.includes("SeasonalStage"));
+    assert.equal(hiddenSrc.includes("SeasonalStage"), false);
     assert.ok(hiddenSrc.includes("seasonal-btn"));
   });
 
@@ -6542,18 +6543,44 @@ describe("CINEROVA Platform Testlari", () => {
     });
     assert.ok(reels.listActiveReelStories().some((x) => x.id === st.id));
 
-    // 4. Static wiring: routes in App.tsx, Mini App buttons in Engagement Hub, cleared setMyDescription
+    // 4. Static wiring: routes in App.tsx, Mini App buttons in Engagement Hub, unrestricted Google in /maxfiy, styled SUPERBOT setMyDescription
     const appSrc = fs.readFileSync(path.join(process.cwd(), "src/App.tsx"), "utf8");
     const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
     const jtSrc = fs.readFileSync(path.join(process.cwd(), "src/components/JanaTubeMiniApp.tsx"), "utf8");
+    const uzSrc = fs.readFileSync(path.join(process.cwd(), "src/components/NetflixMiniApp.tsx"), "utf8");
+    const hiddenSrc = fs.readFileSync(path.join(process.cwd(), "src/components/HiddenCatalogMiniApp.tsx"), "utf8");
+    assert.ok(appSrc.includes('"/youtube"'));
     assert.ok(appSrc.includes('"/janatube"'));
+    assert.ok(appSrc.includes('"/uzmovi"'));
     assert.ok(appSrc.includes('"/kino"'));
     assert.ok(appSrc.includes('"/lenta"'));
     assert.ok(tgSrc.includes("sendPublicMovieToBotChat"));
-    assert.ok(tgSrc.includes("/kino"));
-    assert.ok(tgSrc.includes("/janatube"));
-    assert.ok(tgSrc.includes("/lenta"));
-    assert.ok(/setMyDescription",\s*\{\s*description:\s*""/.test(tgSrc), "Bot description box must be cleared");
+    assert.ok(tgSrc.includes('web_app: { url: `${appUrl}/youtube` }'));
+    assert.ok(tgSrc.includes('web_app: { url: `${appUrl}/janatube` }'));
+    assert.ok(tgSrc.includes('web_app: { url: `${appUrl}/uzmovi` }'));
+    assert.ok(tgSrc.includes('url: "https://www.instagram.com/"'));
+    assert.ok(tgSrc.includes('url: "https://www.google.com/?safe=off"'));
+    assert.equal(tgSrc.includes("holidayLine"), false, "Holiday line must be removed from /maxfiy menu");
+    const hiddenFnStart = tgSrc.indexOf("async function sendHiddenSectionHome(");
+    const hiddenFnEnd = tgSrc.indexOf("export function buildArenaHomePayload(", hiddenFnStart);
+    assert.ok(hiddenFnStart >= 0 && hiddenFnEnd > hiddenFnStart);
+    const hiddenFnSrc = tgSrc.slice(hiddenFnStart, hiddenFnEnd);
+    assert.ok(hiddenFnSrc.includes("https://www.google.com/?safe=off"));
+    assert.equal(hiddenFnSrc.includes("Yangi yil"), false, "/maxfiy menu must not contain holiday UI");
+    assert.equal(hiddenFnSrc.includes("(jonli)"), false, "/maxfiy menu must not contain holiday button");
+    assert.ok(hiddenSrc.includes("https://www.google.com/search?q="));
+    assert.ok(hiddenSrc.includes("&safe=off"));
+    assert.equal(hiddenSrc.includes("<AtmosphereBackdrop"), false);
+    assert.equal(hiddenSrc.includes("<SeasonalStage"), false);
+    assert.ok(uzSrc.includes("uzmovi.tv"));
+    assert.equal(uzSrc.includes("itunes.apple.com"), false, "Uzmovi app must not show trailer-only iTunes section");
+    const descMatch = tgSrc.match(/setMyDescription",\s*\{\s*description:\s*\n?\s*"([^"]+)"/);
+    assert.ok(descMatch, "setMyDescription must be configured");
+    const descVal = descMatch[1].replace(/\\n/g, "\n");
+    assert.ok(descVal.includes("𝗦𝗨𝗣𝗘𝗥𝗕𝗢𝗧"), "Description must contain styled SUPERBOT heading");
+    assert.equal(descVal.includes("**"), false, "Description must not contain raw ** markdown asterisks");
+    assert.ok(descVal.length <= 512, `Description must stay <= 512 UTF-16 units (got ${descVal.length})`);
+    assert.ok(jtSrc.includes("uzbek_music"), "JanaTube must focus on music/songs");
     assert.ok(jtSrc.includes("Raqamli Tasbeh"));
     assert.ok(jtSrc.includes("requestPictureInPicture"));
     assert.ok(jtSrc.includes("Oflayn fayllar"));

@@ -3962,14 +3962,15 @@ async function sendEngagementHub(token: string, chatId: number): Promise<void> {
       { text: "🎯 Rasm / Video topiş", callback_data: "media:find" },
     ],
     [
-      { text: "🎬 Netflix Kino", web_app: { url: `${appUrl}/kino` } },
-      { text: "▶️ JanaTube", web_app: { url: `${appUrl}/janatube` } },
+      { text: "🟥 YouTube", web_app: { url: `${appUrl}/youtube` } },
+      { text: "🎵 JanaTube", web_app: { url: `${appUrl}/janatube` } },
     ],
     [
-      { text: "📸 Lenta / Reels", web_app: { url: `${appUrl}/lenta` } },
+      { text: "🎬 Uzmovi", web_app: { url: `${appUrl}/uzmovi` } },
+      { text: "📸 Instagram", url: "https://www.instagram.com/" },
+    ],
+    [
       { text: bchatBtnLabel, callback_data: "bchat:menu" },
-    ],
-    [
       { text: "🏠 Asosiy menyu", callback_data: "menu:main" },
     ],
   ];
@@ -3984,9 +3985,10 @@ async function sendEngagementHub(token: string, chatId: number): Promise<void> {
       "• <b>Ovoz beriş</b> — döstlar bilan birga film tanlaş",
       "• <b>Obunalarim</b> — sevimli janr va yangi qism eslatmalari",
       "• <b>Rasm / Video topiş</b> — kadr orqali film nomini topiş",
-      "• 🎬 <b>Netflix Kino</b> — barcha kinolar ilovasi + çatga yuboriş",
-      "• ▶️ <b>JanaTube</b> — suzuvçi pleyer, 0.5×–3× tezlik, oflayn fayl va Tasbeh",
-      "• 📸 <b>Lenta / Reels</b> — rasm, qisqa video, stori va obunalar",
+      "• 🟥 <b>YouTube</b> — hamma videolar (treyler, podkast, sport, kulgu)",
+      "• 🎵 <b>JanaTube</b> — faqat qöşiq va musiqa (0.5×–3×, suzuvçi pleyer, oflayn, Tasbeh)",
+      "• 🎬 <b>Uzmovi</b> — kinolar katalogi + botga yuboriş",
+      "• 📸 <b>Instagram</b> — öz haqiqiy Instagram hisobingiz",
       `• 🔥 <b>5 daqiqalik suhbat</b> — anonim suhbat (hozir <b>${bOnline.totalOnline}</b> onlayn)`,
     ].join("\n"),
     parse_mode: "HTML",
@@ -5327,12 +5329,6 @@ async function sendHiddenSectionHome(
     `🔎 Maxfiy kodlar: faqat <code>q1, q2, ...</code> körinişida şu bölim içida işlaydi (umumiy qidirişda körinmaydi).`,
   ];
 
-  const atm = resolveDailyAtmosphere();
-  const holidayLine = atm.holiday
-    ? `\n${atm.holiday.emoji} <b>${atm.holiday.nameUz}</b> — jonli bezaklar va sovğalar platformada!`
-    : `\n${atm.seasonEmoji} <i>${atm.seasonNameUz} • ${atm.sceneNameUz}</i>`;
-  lines.push(holidayLine);
-
   const keyboard: Array<Array<Record<string, unknown>>> = [];
   if (isStaff) {
     for (let i = 0; i < hiddenCats.length; i += 2) {
@@ -5355,22 +5351,17 @@ async function sendHiddenSectionHome(
       ]);
     }
   }
-  keyboard.push([{ text: `${atm.holiday?.emoji || atm.seasonEmoji} q-kod orqali topiş`, callback_data: "hidden:search" }]);
+  keyboard.push([{ text: "🔎 q-kod orqali topiş", callback_data: "hidden:search" }]);
   if (/^https:\/\//i.test(webUrl)) {
     // Open in external browser on ais-dev- preview links so user's browser session avoids blank Telegram WebView Google login;
     // once published on a public non-dev HTTPS domain, open seamlessly inside Telegram Web App.
     if (isPrivateDevPreviewUrl(appUrl)) {
       keyboard.push([{ text: "🌐 Maxfiy katalog platformasi", url: webUrl }]);
-      if (atm.holiday) {
-        keyboard.push([{ text: `${atm.holiday.emoji} ${atm.holiday.nameUz} (jonli)`, url: webUrl }]);
-      }
     } else {
       keyboard.push([{ text: "🌐 Maxfiy katalog platformasi", web_app: { url: webUrl } }]);
-      if (atm.holiday) {
-        keyboard.push([{ text: `${atm.holiday.emoji} ${atm.holiday.nameUz} (jonli)`, web_app: { url: webUrl } }]);
-      }
     }
   }
+  keyboard.push([{ text: "🔎 Google (çeklovsiz)", url: "https://www.google.com/?safe=off" }]);
   keyboard.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
 
   await sendTrackedCatalogMessage(token, chatId, "sendMessage", {
@@ -22105,9 +22096,10 @@ async function ensurePrimaryBotConnectedAndPolling(): Promise<void> {
         callTelegram("setMyShortDescription", {
           short_description: "🔥 HD kinolar, YouTube, 30+ öyin, Xatçöp va AI! 70 döst qöşib 3 oylik bepul VIP oling — hoziroq kiring!",
         }),
-        // Clear the "Bu bot nimalar qila oladi?" welcome description box as requested
+        // Stylish SUPERBOT "Bu bot nimalar qila oladi?" description (<=512 UTF-16 chars, zero ** asterisks)
         callTelegram("setMyDescription", {
-          description: "",
+          description:
+            "🌌 𝗦𝗨𝗣𝗘𝗥𝗕𝗢𝗧 — 𝗡𝗶𝗺𝗮 𝗾𝗶𝗹𝗮 𝗼𝗹𝗮𝗱𝗶?\n\nBu şunçaki bot emas — köp funksiyali raqamli platforma!\n\n🌐 𝗜𝗷𝘁𝗶𝗺𝗼𝗶𝘆 — tarmoqlar va muloqot\n🎬 𝗞𝗶𝗻𝗼 — film, serial va multfilm\n🎮 𝗢‘𝘆𝗶𝗻 — qiziqarli öyin va duel\n🚀 𝗣𝗹𝗮𝘁𝗳𝗼𝗿𝗺𝗮 — hamma vosita bir joyda\n🤖 𝗔𝗾𝗹𝗹𝗶 — zamonaviy AI imkoniyatlar\n👤 𝗦𝗵𝗮𝘅𝘀𝗶𝘆 — profil va sozlamalar\n⭐ 𝗠𝗮𝘅𝘀𝘂𝘀 — eksklyuziv xizmatlar\n\n✨ Va bu hali hammasi emas!\n🔥 𝗢‘𝘇𝗶𝗻𝗴𝗶𝘇 𝗸𝗶𝗿𝗶𝗯 𝘀𝗶𝗻𝗮𝗯 𝗸𝗼‘𝗿𝗶𝗻𝗴!",
         }),
         syncTelegramMenuCommands(token),
       ]);

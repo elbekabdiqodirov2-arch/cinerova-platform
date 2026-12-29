@@ -48,15 +48,26 @@ interface LocalMediaItem {
 }
 
 const CATEGORIES = [
-  { key: "trending", label: "Tavsiya" },
-  { key: "music", label: "Musiqa" },
-  { key: "trailers", label: "Treylerlar" },
-  { key: "podcast", label: "Podkast" },
-  { key: "comedy", label: "Kulgu" },
-  { key: "sport", label: "Sport" },
-  { key: "tech", label: "Texno" },
-  { key: "history", label: "Tarix" },
+  { key: "music", label: "Eng sara" },
+  { key: "uzbek_music", label: "Özbekça" },
+  { key: "turkish_music", label: "Türkça" },
+  { key: "russian_music", label: "Rusça" },
+  { key: "hits_music", label: "Xitlar" },
+  { key: "clips_music", label: "Kliplar" },
+  { key: "calm_music", label: "Sokin" },
+  { key: "remix_music", label: "Remiks" },
 ] as const;
+
+const CATEGORY_MUSIC_QUERIES: Record<string, string> = {
+  music: "eng sara qoshiqlar music 2026",
+  uzbek_music: "yangi ozbekcha qoshiqlar 2026",
+  turkish_music: "turkcha qoshiqlar turkce sarki 2026",
+  russian_music: "ruscha qoshiqlar russkaya muzika xiti",
+  hits_music: "top hits music songs 2026",
+  clips_music: "yangi uzbek kliplar official music video",
+  calm_music: "sokin musiqa relaxing instrumental",
+  remix_music: "bass remix music club mix",
+};
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3] as const;
 const QUALITIES = ["Auto", "1080p", "720p", "360p"] as const;
@@ -99,7 +110,7 @@ function formatBytes(bytes: number): string {
 
 export function JanaTubeMiniApp() {
   const [tab, setTab] = useState<"home" | "local" | "library" | "tasbih">("home");
-  const [category, setCategory] = useState<string>("trending");
+  const [category, setCategory] = useState<string>("music");
   const [queryInput, setQueryInput] = useState("");
   const [activeSearch, setActiveSearch] = useState("");
   const [videos, setVideos] = useState<VideoItem[]>([]);
@@ -182,21 +193,14 @@ export function JanaTubeMiniApp() {
     setLoading(true);
     setError("");
     try {
-      const qs = new URLSearchParams();
-      if (q) {
-        qs.set("q", q);
-      } else {
-        qs.set("category", cat);
-        qs.set("fresh", "1");
-        qs.set("_t", String(Date.now()));
-      }
-      const res = await fetch(
-        q ? `/api/youtube/search?${qs.toString()}` : `/api/youtube/trending?${qs.toString()}`,
-        { cache: "no-store" }
-      );
+      const musicQuery = q
+        ? `${q} music`
+        : CATEGORY_MUSIC_QUERIES[cat] || "eng sara qoshiqlar music";
+      const qs = new URLSearchParams({ q: musicQuery });
+      const res = await fetch(`/api/youtube/search?${qs.toString()}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !Array.isArray(data.items)) {
-        throw new Error(data.error || "Videolarni yuklab bölmadi.");
+        throw new Error(data.error || "Qöşiqlarni yuklab bölmadi.");
       }
       setVideos(data.items);
     } catch (err) {
@@ -384,7 +388,7 @@ export function JanaTubeMiniApp() {
               type="search"
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
-              placeholder="Video, qöşiq yoki podkast izlang..."
+              placeholder="Qöşiq yoki xonanda izlang..."
               className="w-full h-10 pl-9 pr-3 rounded-lg bg-white/10 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400"
             />
           </form>

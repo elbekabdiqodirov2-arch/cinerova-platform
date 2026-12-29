@@ -17,13 +17,6 @@ import {
 } from "lucide-react";
 import heroCinemaBackdrop from "../assets/images/maxfiy_cinema_hero_1797929800513.jpg";
 import { getDailyWebPalette } from "../utils/dailyTheme";
-import {
-  ALL_ATMOSPHERE_SCENES,
-  resolveDailyAtmosphere,
-  type AtmosphereSceneId,
-} from "../utils/atmosphere";
-import { AtmosphereBackdrop } from "./AtmosphereBackdrop";
-import { SeasonalStage } from "./SeasonalStage";
 
 interface HiddenCategoryItem {
   id: string;
@@ -87,46 +80,7 @@ function formatTimerMMSS(totalMs: number): string {
 }
 
 export function HiddenCatalogMiniApp() {
-  const [sceneOverride, setSceneOverride] = useState<AtmosphereSceneId | undefined>(undefined);
-  const [previewDateMs, setPreviewDateMs] = useState<number | undefined>(undefined);
-  const atmosphere = useMemo(
-    () => resolveDailyAtmosphere(previewDateMs ?? Date.now(), sceneOverride),
-    [previewDateMs, sceneOverride]
-  );
-  const palette = useMemo(() => getDailyWebPalette(previewDateMs ?? Date.now()), [previewDateMs]);
-  const PREVIEW_DATES: ReadonlyArray<number> = [
-    Date.UTC(2026, 11, 24, 12), // Yangi yil
-    Date.UTC(2027, 0, 14, 12),  // 14-Yanvar
-    Date.UTC(2027, 2, 8, 12),   // 8-Mart
-    Date.UTC(2027, 2, 21, 12),  // Navröz
-    Date.UTC(2027, 3, 12, 12),  // Kosmonavtika
-    Date.UTC(2027, 4, 9, 12),   // 9-May
-    Date.UTC(2027, 5, 1, 12),   // 1-Iyun
-    Date.UTC(2027, 8, 1, 12),   // Mustaqillik
-    Date.UTC(2027, 9, 1, 12),   // 1-Oktabr
-    Date.UTC(2027, 9, 31, 12),  // Halloween
-    Date.UTC(2027, 3, 18, 12),  // Bahor yomğiri
-    Date.UTC(2027, 6, 15, 12),  // Yoz
-    Date.UTC(2027, 9, 15, 12),  // Kuz
-  ];
-  const cycleNextHoliday = () => {
-    setSceneOverride(undefined);
-    const curIdx = previewDateMs ? PREVIEW_DATES.indexOf(previewDateMs) : -1;
-    setPreviewDateMs(PREVIEW_DATES[(curIdx + 1) % PREVIEW_DATES.length]);
-  };
-  useEffect(() => {
-    document.documentElement.dataset.season = atmosphere.season;
-    if (atmosphere.holiday) {
-      document.documentElement.dataset.holiday = atmosphere.holiday.id;
-    } else {
-      delete document.documentElement.dataset.holiday;
-    }
-  }, [atmosphere.season, atmosphere.holiday]);
-  const cycleNextScene = () => {
-    const idx = ALL_ATMOSPHERE_SCENES.findIndex((s) => s.id === atmosphere.sceneId);
-    const next = ALL_ATMOSPHERE_SCENES[(idx + 1) % ALL_ATMOSPHERE_SCENES.length];
-    setSceneOverride(next.id);
-  };
+  const palette = useMemo(() => getDailyWebPalette(Date.now()), []);
   const tg = typeof window !== "undefined" ? window.Telegram?.WebApp : undefined;
   const searchParams = useMemo(
     () => new URLSearchParams(typeof window !== "undefined" ? window.location.search : ""),
@@ -490,7 +444,7 @@ export function HiddenCatalogMiniApp() {
 
   return (
     <div id="top" className="relative min-h-screen bg-[#05070B] text-slate-100 flex flex-col">
-      <AtmosphereBackdrop atmosphere={atmosphere} intensity="full" />
+      {/* Clean dark canvas without holiday overlays inside /maxfiy */}
       {/* Strict 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 h-16 border-b border-white/10 bg-[#05070B]/75 backdrop-blur-md">
         <div className="mx-auto h-full max-w-[1360px] px-5 sm:px-8 lg:px-10 flex items-center justify-between gap-8">
@@ -604,7 +558,7 @@ export function HiddenCatalogMiniApp() {
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-r from-[#05070B]/85 via-[#05070B]/35 to-transparent"
         />
-        <SeasonalStage atmosphere={atmosphere} variant="hero" />
+        <div aria-hidden="true" className="hidden" />
 
         <div className="relative z-10 w-full mx-auto max-w-[1360px] px-5 sm:px-8 lg:px-10 pt-24 pb-12 lg:pb-16">
           <div className="max-w-2xl space-y-5">
@@ -720,49 +674,41 @@ export function HiddenCatalogMiniApp() {
             </div>
           </div>
 
-          <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
-            <p className="text-slate-200 leading-relaxed min-w-0">
-              <span className="mr-1.5">{atmosphere.holiday ? atmosphere.holiday.emoji : atmosphere.seasonEmoji}</span>
-              <span className="font-semibold text-white">
-                {atmosphere.holiday ? atmosphere.holiday.nameUz : atmosphere.seasonNameUz}
-              </span>
-              <span className="mx-2 text-slate-500">·</span>
-              <span className="text-slate-300">
-                {atmosphere.holiday ? atmosphere.holiday.greetingUz : `${atmosphere.sceneNameUz} (kunlik atmosfera)`}
-              </span>
-            </p>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <span className="text-xs text-slate-400 whitespace-nowrap">
-                Fon: <span className="text-slate-200">{atmosphere.sceneNameUz}</span>
-              </span>
-              <button
-                type="button"
-                onClick={cycleNextHoliday}
-                className="seasonal-btn h-8 px-3 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <span>Keyingi bayram</span>
-              </button>
-              <button
-                type="button"
-                onClick={cycleNextScene}
-                className="seasonal-btn h-8 px-3 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <span>Keyingi fon</span>
-              </button>
-              {(sceneOverride || previewDateMs) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSceneOverride(undefined);
-                    setPreviewDateMs(undefined);
-                  }}
-                  className="h-8 px-2.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
-                >
-                  Avto
-                </button>
-              )}
-            </div>
-          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = e.currentTarget.elements.namedItem("googleQuery") as HTMLInputElement | null;
+              const q = input?.value?.trim() || "";
+              const target = q
+                ? `https://www.google.com/search?q=${encodeURIComponent(q)}&safe=off`
+                : "https://www.google.com/?safe=off";
+              window.open(target, "_blank", "noopener,noreferrer");
+            }}
+            className="pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center gap-2.5"
+          >
+            <input
+              name="googleQuery"
+              type="search"
+              placeholder="Google qidiruv (çeklovsiz — nima yozsangiz öşa çiqadi)..."
+              className="flex-1 h-10 px-3.5 rounded-lg bg-white/10 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-white/40"
+            />
+            <button
+              type="submit"
+              className="h-10 px-4 rounded-lg bg-white text-slate-950 hover:bg-slate-200 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Search className="h-4 w-4" />
+              Google
+            </button>
+            <a
+              href="https://www.google.com/?safe=off"
+              target="_blank"
+              rel="noreferrer"
+              className="h-10 px-3.5 rounded-lg border border-white/20 text-xs sm:text-sm font-medium text-white hover:bg-white/10 whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Oçiş
+            </a>
+          </form>
         </div>
       </section>
 
