@@ -3,11 +3,11 @@ import {
   ChevronRight,
   ExternalLink,
   Film,
-  Flame,
+  Loader2,
+  Play,
   Plus,
   Search,
   Send,
-  Star,
   Tv,
   X,
 } from "lucide-react";
@@ -41,7 +41,47 @@ interface CinemaEpisode {
   duration?: string;
 }
 
-const UZMOVI_BASE_URL = "https://uzmovi.tv/";
+interface UzmoviItem {
+  id: string;
+  title: string;
+  year: number;
+  category: "kino" | "seriall" | "multfilm" | "other";
+  url: string;
+  posterUrl: string;
+  inBot: boolean;
+  botMovieCode?: string;
+  botMovieId?: string;
+}
+
+interface UzmoviStreamSource {
+  label: string;
+  url: string;
+  proxyUrl: string;
+  kind: "mp4" | "hls";
+}
+
+interface UzmoviEmbedSource {
+  label: string;
+  url: string;
+}
+
+interface UzmoviDetail {
+  id: string;
+  title: string;
+  year: number;
+  description: string;
+  posterUrl: string;
+  sourceUrl: string;
+  streams: UzmoviStreamSource[];
+  embeds: UzmoviEmbedSource[];
+  inBot: boolean;
+  botMovieCode?: string;
+  botMovieId?: string;
+}
+
+type TabId = "all" | "kino" | "seriall" | "multfilm" | "bot";
+
+const UZMOVI_BASE_URL = "https://uzmovi.me/";
 
 function resolveTelegramUser(): { id: number; name: string } {
   if (typeof window === "undefined") return { id: 0, name: "Foydalanuvçi" };
@@ -101,7 +141,7 @@ function PosterCardImage({
         className={`w-full h-full bg-gradient-to-br ${toneForTitle(title)} flex flex-col justify-between p-3.5 text-left select-none`}
       >
         <div className="flex items-center justify-between gap-2 text-[10px] font-medium text-white/60 uppercase tracking-wider">
-          <span className="truncate">{genre ? genre.split(",")[0] : "Kino"}</span>
+          <span className="truncate">{genre || "Kino"}</span>
           {subtitle ? <span className="tabular-nums shrink-0">{subtitle}</span> : null}
         </div>
         <p className="font-display text-sm sm:text-base font-bold text-white line-clamp-3 leading-snug">
@@ -122,16 +162,40 @@ function PosterCardImage({
   );
 }
 
+function categoryLabelUz(cat: UzmoviItem["category"]): string {
+  if (cat === "seriall") return "Serial";
+  if (cat === "multfilm") return "Multfilm";
+  if (cat === "kino") return "Kino";
+  return "Film";
+}
+
 export function NetflixMiniApp() {
   const tgUser = useMemo(() => resolveTelegramUser(), []);
-  const [catalog, setCatalog] = useState<PublicCinemaItem[]>([]);
-  const [featured, setFeatured] = useState<PublicCinemaItem | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<string>("all");
+  const [activeTab, setActiveTab] = useState<TabId>("all");
   const [queryInput, setQueryInput] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
 
-  const [selectedMovie, setSelectedMovie] = useState<PublicCinemaItem | null>(null);
+  // Live Uzmovi.me catalog
+  const [uzItems, setUzItems] = useState<UzmoviItem[]>([]);
+  const [uzLoading, setUzLoading] = useState(true);
+  const [uzPage, setUzPage] = useState(1);
+  const [uzLoadingMore, setUzLoadingMore] = useState(false);
+  const [uzError, setUzError] = useState<string | null>(null);
+
+  // Bot catalog
+  const [botItems, setBotItems] = useState<PublicCinemaItem[]>([]);
+  const [botLoading, setBotLoading] = useState(false);
+
+  // Live Uzmovi detail / in-app player modal
+  const [selectedUzItem, setSelectedUzItem] = useState<UzmoviItem | null>(null);
+  const [uzDetail, setUzDetail] = useState<UzmoviDetail | null>(null);
+  const [uzDetailLoading, setUzDetailLoading] = useState(false);
+  const [activeStreamIdx, setActiveStreamIdx] = useState(0);
+  const [activeEmbedIdx, setActiveEmbedIdx] = useState(0);
+  const [streamError, setStreamError] = useState<string | null>(null);
+
+  // Bot movie modal
+  const [selectedBotMovie, setSelectedBotMovie] = useState<PublicCinemaItem | null>(null);
   const [episodes, setEpisodes] = useState<CinemaEpisode[]>([]);
   const [episodesLoading, setEpisodesLoading] = useState(false);
 
@@ -146,42 +210,100 @@ export function NetflixMiniApp() {
     window.setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const fetchCatalog = useCallback(async (q: string, category: string) => {
-    setLoading(true);
-    try {
-      const qs = new URLSearchParams();
-      if (q) qs.set("q", q);
-      if (category && category !== "all") qs.set("category", category);
-      const res = await fetch(`/api/cinema/catalog?${qs.toString()}`, { cache: "no-store" });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.items)) {
-        setCatalog(data.items);
-        if (!q && category === "all") {
-          setFeatured(data.featured || data.items[0] || null);
-        }
-      }
-    } catch {
-      setCatalog([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     const wa = (window as unknown as {
-      Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; setHeaderColor?: (c: string) => void } };
+      Telegram?: {
+        WebApp?: { ready?: () => void; expand?: () => void; setHeaderColor?: (c: string) => void };
+      };
     }).Telegram?.WebApp;
     wa?.ready?.();
     wa?.expand?.();
     wa?.setHeaderColor?.("#0A0A0C");
   }, []);
 
+  const fetchUzmovi = useCallback(async (tab: TabId, q: string, page: number, append: boolean) => {
+    if (tab === "bot") return;
+    if (append) setUzLoadingMore(true);
+    else setUzLoading(true);
+    setUzError(null);
+    try {
+      const qs = new URLSearchParams();
+      qs.set("category", tab);
+      qs.set("page", String(page));
+      if (q) qs.set("q", q);
+      const res = await fetch(`/api/uzmovi/catalog?${qs.toString()}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.items)) {
+        setUzError("Uzmovi katalogini yuklab bölmadi. Qayta urinib köring.");
+        if (!append) setUzItems([]);
+        return;
+      }
+      if (append) {
+        setUzItems((prev) => {
+          const seen = new Set(prev.map((x) => x.url));
+          return [...prev, ...data.items.filter((x: UzmoviItem) => !seen.has(x.url))];
+        });
+      } else {
+        setUzItems(data.items);
+      }
+    } catch {
+      setUzError("Tarmoq xatoligi — qayta urinib köring.");
+      if (!append) setUzItems([]);
+    } finally {
+      setUzLoading(false);
+      setUzLoadingMore(false);
+    }
+  }, []);
+
+  const fetchBotCatalog = useCallback(async (q: string) => {
+    setBotLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (q) qs.set("q", q);
+      const res = await fetch(`/api/cinema/catalog?${qs.toString()}`, { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.items)) {
+        setBotItems(data.items);
+      }
+    } catch {
+      setBotItems([]);
+    } finally {
+      setBotLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    void fetchCatalog(activeQuery, activeFilter);
-  }, [activeQuery, activeFilter, fetchCatalog]);
+    setUzPage(1);
+    if (activeTab === "bot") {
+      void fetchBotCatalog(activeQuery);
+    } else {
+      void fetchUzmovi(activeTab, activeQuery, 1, false);
+      if (activeQuery) void fetchBotCatalog(activeQuery);
+    }
+  }, [activeTab, activeQuery, fetchUzmovi, fetchBotCatalog]);
+
+  const openUzmoviMovie = useCallback(async (item: UzmoviItem) => {
+    setSelectedUzItem(item);
+    setUzDetail(null);
+    setUzDetailLoading(true);
+    setActiveStreamIdx(0);
+    setActiveEmbedIdx(0);
+    setStreamError(null);
+    try {
+      const res = await fetch(`/api/uzmovi/detail?url=${encodeURIComponent(item.url)}`);
+      const data = await res.json();
+      if (res.ok && data.detail) {
+        setUzDetail(data.detail as UzmoviDetail);
+      }
+    } catch {
+      setUzDetail(null);
+    } finally {
+      setUzDetailLoading(false);
+    }
+  }, []);
 
   const openBotMovie = useCallback(async (movie: PublicCinemaItem) => {
-    setSelectedMovie(movie);
+    setSelectedBotMovie(movie);
     setEpisodes([]);
     setEpisodesLoading(true);
     try {
@@ -257,22 +379,26 @@ export function NetflixMiniApp() {
     setActiveQuery(queryInput.trim());
   };
 
-  const rows = useMemo(() => {
-    const newest = [...catalog].sort((a, b) => b.year - a.year || b.views - a.views).slice(0, 14);
-    const serials = catalog.filter((m) => m.categoryId === "serial");
-    const cartoons = catalog.filter((m) => m.categoryId === "multfilm" || m.categoryId === "anime");
-    const topRated = [...catalog].sort((a, b) => (b.rating || 0) - (a.rating || 0) || b.views - a.views).slice(0, 14);
-    return [
-      { id: "newest", title: "Yangi kinolar", icon: Flame, items: newest },
-      { id: "serials", title: "Seriallar", icon: Tv, items: serials },
-      { id: "cartoons", title: "Multfilmlar", icon: Film, items: cartoons },
-      { id: "rated", title: "Maşhur kinolar", icon: Star, items: topRated },
-    ].filter((r) => r.items.length > 0);
-  }, [catalog]);
+  const loadMore = () => {
+    const next = uzPage + 1;
+    setUzPage(next);
+    void fetchUzmovi(activeTab, activeQuery, next, true);
+  };
 
-  const uzmoviSearchUrl = activeQuery
-    ? `https://uzmovi.tv/search?q=${encodeURIComponent(activeQuery)}`
-    : UZMOVI_BASE_URL;
+  const currentStream = uzDetail?.streams?.[activeStreamIdx] || null;
+  const currentEmbed = !currentStream ? uzDetail?.embeds?.[activeEmbedIdx] || null : uzDetail?.embeds?.[activeEmbedIdx] || null;
+  const showVideoTag = Boolean(currentStream && !streamError);
+  const showEmbedIframe = Boolean(!showVideoTag && currentEmbed);
+
+  const tabs: Array<{ id: TabId; label: string }> = [
+    { id: "all", label: "Hammasi" },
+    { id: "kino", label: "Kinolar" },
+    { id: "seriall", label: "Seriallar" },
+    { id: "multfilm", label: "Multfilmlar" },
+    { id: "bot", label: "Botdagi kinolar" },
+  ];
+
+  const featuredUz = !activeQuery && activeTab === "all" ? uzItems[0] || null : null;
 
   return (
     <div className="min-h-screen bg-[#0A0A0C] text-neutral-100 pb-20">
@@ -284,9 +410,9 @@ export function NetflixMiniApp() {
             onClick={() => {
               setActiveQuery("");
               setQueryInput("");
-              setActiveFilter("all");
+              setActiveTab("all");
             }}
-            className="font-display font-bold text-lg tracking-tight text-white whitespace-nowrap shrink-0 min-h-[44px] flex items-center"
+            className="font-display font-bold text-lg tracking-tight text-white whitespace-nowrap shrink-0 min-h-[44px] flex items-center cursor-pointer"
           >
             <span className="text-[#E50914]">Uz</span>movi
           </button>
@@ -298,7 +424,7 @@ export function NetflixMiniApp() {
               type="search"
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
-              placeholder="Kino yoki serial qidiring..."
+              placeholder="İstalgan kino yoki serial izlang..."
               className="w-full h-10 pl-9 pr-8 rounded-lg bg-white/10 text-sm text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#E50914]"
             />
             {queryInput ? (
@@ -308,43 +434,34 @@ export function NetflixMiniApp() {
                   setQueryInput("");
                   setActiveQuery("");
                 }}
-                aria-label="Tozalash"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
+                aria-label="Tozalaş"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             ) : null}
           </form>
 
-          <a
-            href={uzmoviSearchUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3.5 h-10 rounded-lg bg-white/10 hover:bg-[#E50914] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors"
+          <button
+            type="submit"
+            onClick={() => setActiveQuery(queryInput.trim())}
+            className="px-3.5 h-10 rounded-lg bg-[#E50914] hover:bg-[#c80812] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
-            <ExternalLink className="w-4 h-4" />
-            <span className="hidden sm:inline">Uzmovi sayti</span>
-          </a>
+            Qidiriş
+          </button>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 pt-4 space-y-7">
-        {/* Category Filters */}
+      <main className="max-w-7xl mx-auto px-4 pt-4 space-y-6">
+        {/* Category Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-          {[
-            { id: "all", label: "Hammasi" },
-            { id: "kino", label: "Kinolar" },
-            { id: "serial", label: "Seriallar" },
-            { id: "multfilm", label: "Multfilmlar" },
-            { id: "free", label: "Bepul" },
-            { id: "vip", label: "Premium" },
-          ].map((tab) => (
+          {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveFilter(tab.id)}
-              className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 min-h-[40px] transition-colors ${
-                activeFilter === tab.id
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 min-h-[40px] transition-colors cursor-pointer ${
+                activeTab === tab.id
                   ? "bg-white text-neutral-950"
                   : "bg-white/10 text-neutral-200 hover:bg-white/15"
               }`}
@@ -354,163 +471,70 @@ export function NetflixMiniApp() {
           ))}
         </div>
 
-        {/* Featured Hero */}
-        {!activeQuery && activeFilter === "all" && featured ? (
-          <section className="relative rounded-2xl overflow-hidden bg-neutral-900 min-h-[260px] sm:min-h-[320px] flex items-end">
+        {/* Featured Hero (Live Uzmovi) */}
+        {featuredUz ? (
+          <section className="relative rounded-2xl overflow-hidden bg-neutral-900 min-h-[240px] sm:min-h-[310px] flex items-end">
             <div className="absolute inset-0">
               <PosterCardImage
-                src={featured.posterUrl}
-                alt={featured.title}
-                title={featured.title}
-                subtitle={String(featured.year)}
-                genre={featured.genre}
+                src={featuredUz.posterUrl}
+                alt={featuredUz.title}
+                title={featuredUz.title}
+                subtitle={featuredUz.year ? String(featuredUz.year) : undefined}
+                genre={categoryLabelUz(featuredUz.category)}
                 className="w-full h-full object-cover opacity-75"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C] via-[#0A0A0C]/65 to-transparent" />
             </div>
-
             <div className="relative z-10 p-5 sm:p-8 max-w-2xl space-y-3">
               <p className="text-xs font-medium text-neutral-300 tabular-nums">
-                {featured.year} · {featured.quality} · {featured.genre}
+                {categoryLabelUz(featuredUz.category)}
+                {featuredUz.year ? ` · ${featuredUz.year}` : ""}
+                {featuredUz.inBot ? " · Botda ham mavjud" : ""}
               </p>
               <h1 className="font-display text-2xl sm:text-4xl font-bold text-white leading-tight [text-wrap:balance]">
-                {featured.title}
+                {featuredUz.title}
               </h1>
-              {featured.description ? (
-                <p className="text-sm text-neutral-300 line-clamp-2 max-w-xl">
-                  {featured.description}
-                </p>
-              ) : null}
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => void sendToTelegramBot(featured.code)}
-                  disabled={sendingCode === featured.code}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#E50914] hover:bg-[#c80812] text-white text-sm font-semibold min-h-[44px] whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+                  onClick={() => void openUzmoviMovie(featuredUz)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#E50914] hover:bg-[#c80812] text-white text-sm font-semibold min-h-[44px] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
-                  <Send className="w-4 h-4" />
-                  {sendingCode === featured.code ? "Yuborilmoqda..." : "Botda köriş"}
+                  <Play className="w-4 h-4 fill-current" />
+                  Tomosha qiliş
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void openBotMovie(featured)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
-                >
-                  Batafsil
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+                {featuredUz.inBot && featuredUz.botMovieCode ? (
+                  <button
+                    type="button"
+                    onClick={() => void sendToTelegramBot(featuredUz.botMovieCode!)}
+                    disabled={sendingCode === featuredUz.botMovieCode}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium min-h-[44px] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                    Botga yuboriş
+                  </button>
+                ) : null}
               </div>
             </div>
           </section>
         ) : null}
 
-        {/* Catalog */}
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-white">
-              {activeQuery ? `Qidiruv: «${activeQuery}»` : "Barcha kinolar"}
+        {/* Bot matches row during search */}
+        {activeTab !== "bot" && activeQuery && botItems.length > 0 ? (
+          <section className="space-y-3">
+            <h2 className="font-display text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <Film className="w-4 h-4 text-[#E50914]" />
+              Botdagi mos filmlar ({botItems.length})
             </h2>
-            <div className="flex items-center gap-3 text-xs text-neutral-400">
-              <span className="tabular-nums">{catalog.length} ta</span>
-              <a
-                href={uzmoviSearchUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-red-400 hover:text-red-300 font-medium inline-flex items-center gap-1"
-              >
-                Uzmovi’da qidiriş <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-
-          {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
-              ))}
-            </div>
-          ) : catalog.length === 0 ? (
-            <div className="rounded-xl bg-[#141418] p-6 space-y-4 border border-white/10">
-              <p className="text-sm text-neutral-200 font-medium">
-                {activeQuery
-                  ? `«${activeQuery}» hozirça bot bazasida topilmadi.`
-                  : "Bu bölimda hali film yöq."}
-              </p>
-              <div className="flex flex-wrap gap-2.5">
-                <a
-                  href={uzmoviSearchUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-4 h-11 rounded-lg bg-[#E50914] hover:bg-[#c80812] text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  Uzmovi’da köriş
-                </a>
-                {activeQuery ? (
-                  <button
-                    type="button"
-                    disabled={requestBusy}
-                    onClick={() => void requestMissingByTitle(activeQuery)}
-                    className="px-4 h-11 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Botga qöşişni söraş
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : !activeQuery && activeFilter === "all" ? (
-            <div className="space-y-8">
-              {rows.map((row) => {
-                const Icon = row.icon;
-                return (
-                  <div key={row.id} className="space-y-3">
-                    <h3 className="font-display text-base sm:text-lg font-semibold text-white flex items-center gap-2">
-                      <Icon className="w-4 h-4 text-[#E50914] shrink-0" />
-                      {row.title}
-                    </h3>
-                    <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
-                      {row.items.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => void openBotMovie(m)}
-                          className="group w-32 sm:w-40 shrink-0 text-left space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E50914] rounded-xl"
-                        >
-                          <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-neutral-900">
-                            <PosterCardImage
-                              src={m.posterUrl}
-                              alt={m.title}
-                              title={m.title}
-                              subtitle={String(m.year)}
-                              genre={m.genre}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                            />
-                          </div>
-                          <p className="text-sm font-medium text-neutral-100 line-clamp-1 group-hover:text-white">
-                            {m.title}
-                          </p>
-                          <p className="text-xs text-neutral-400 tabular-nums line-clamp-1">
-                            {m.year} · {m.quality}
-                            {m.accessTier === "vip" ? " · Premium" : ""}
-                          </p>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3.5">
-              {catalog.map((m) => (
+            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
+              {botItems.map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => void openBotMovie(m)}
-                  className="group text-left space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E50914] rounded-xl"
+                  className="group w-32 sm:w-36 shrink-0 text-left space-y-1.5 cursor-pointer"
                 >
-                  <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-neutral-900">
+                  <div className="aspect-[2/3] w-full rounded-xl overflow-hidden bg-neutral-900">
                     <PosterCardImage
                       src={m.posterUrl}
                       alt={m.title}
@@ -520,42 +544,352 @@ export function NetflixMiniApp() {
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                     />
                   </div>
-                  <p className="text-sm font-medium text-neutral-100 line-clamp-1">{m.title}</p>
-                  <p className="text-xs text-neutral-400 tabular-nums line-clamp-1">
+                  <p className="text-xs sm:text-sm font-medium text-neutral-100 line-clamp-1">
+                    {m.title}
+                  </p>
+                  <p className="text-[11px] text-neutral-400 tabular-nums">
                     {m.year} · {m.quality}
-                    {m.episodeCount > 0 ? ` · ${m.episodeCount} qism` : ""}
                   </p>
                 </button>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+        ) : null}
 
-        {/* Direct Uzmovi portal banner (for movies not yet uploaded in the bot) */}
-        <section className="rounded-2xl bg-[#141418] border border-white/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h3 className="font-display text-base font-bold text-white">Uzmovi’da qidiruv</h3>
-            <p className="text-xs text-neutral-400">
-              Botda topilmagan filmlarni töğridan-töğri Uzmovi saytidan oçib tomosha qiling.
-            </p>
-          </div>
-          <a
-            href={uzmoviSearchUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="px-5 h-11 rounded-xl bg-[#E50914] hover:bg-[#c80812] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-          >
-            <ExternalLink className="w-4 h-4" />
-            Uzmovi’ni oçiş
-          </a>
-        </section>
+        {/* Bot-only Tab */}
+        {activeTab === "bot" ? (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-white">Botdagi kinolar</h2>
+              <span className="text-xs text-neutral-400 tabular-nums">{botItems.length} ta</span>
+            </div>
+            {botLoading ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
+                ))}
+              </div>
+            ) : botItems.length === 0 ? (
+              <div className="rounded-xl bg-[#141418] p-6 text-sm text-neutral-300 border border-white/10">
+                {activeQuery ? `«${activeQuery}» bot bazasida topilmadi.` : "Botda hali film yöq."}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3.5">
+                {botItems.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => void openBotMovie(m)}
+                    className="group text-left space-y-1.5 cursor-pointer"
+                  >
+                    <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-neutral-900">
+                      <PosterCardImage
+                        src={m.posterUrl}
+                        alt={m.title}
+                        title={m.title}
+                        subtitle={String(m.year)}
+                        genre={m.genre}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      />
+                    </div>
+                    <p className="text-sm font-medium text-neutral-100 line-clamp-1">{m.title}</p>
+                    <p className="text-xs text-neutral-400 tabular-nums line-clamp-1">
+                      {m.year} · {m.quality}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          /* Live Uzmovi.me Catalog Grid */
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                {activeTab === "seriall" ? (
+                  <Tv className="w-4 h-4 text-[#E50914]" />
+                ) : (
+                  <Film className="w-4 h-4 text-[#E50914]" />
+                )}
+                {activeQuery ? `Natijalar: «${activeQuery}»` : "Uzmovi katalogi"}
+              </h2>
+              <span className="text-xs text-neutral-400 tabular-nums">{uzItems.length} ta</span>
+            </div>
+
+            {uzLoading ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3.5">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <div key={i} className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
+                ))}
+              </div>
+            ) : uzError ? (
+              <div className="rounded-xl bg-[#141418] p-6 border border-white/10 space-y-3">
+                <p className="text-sm text-neutral-200">{uzError}</p>
+                <button
+                  type="button"
+                  onClick={() => void fetchUzmovi(activeTab, activeQuery, 1, false)}
+                  className="px-4 h-10 rounded-lg bg-[#E50914] text-white text-sm font-semibold cursor-pointer"
+                >
+                  Qayta yuklaş
+                </button>
+              </div>
+            ) : uzItems.length === 0 ? (
+              <div className="rounded-xl bg-[#141418] p-6 border border-white/10 space-y-3">
+                <p className="text-sm text-neutral-200">
+                  {activeQuery ? `«${activeQuery}» böyiça natija topilmadi.` : "Bu bölimda hali film yöq."}
+                </p>
+                {activeQuery ? (
+                  <button
+                    type="button"
+                    disabled={requestBusy}
+                    onClick={() => void requestMissingByTitle(activeQuery)}
+                    className="px-4 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-medium inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Botga qöşişni söraş
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3.5">
+                  {uzItems.map((item) => (
+                    <button
+                      key={item.id + item.url}
+                      type="button"
+                      onClick={() => void openUzmoviMovie(item)}
+                      className="group text-left space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E50914] rounded-xl cursor-pointer"
+                    >
+                      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-neutral-900">
+                        <PosterCardImage
+                          src={item.posterUrl}
+                          alt={item.title}
+                          title={item.title}
+                          subtitle={item.year ? String(item.year) : undefined}
+                          genre={categoryLabelUz(item.category)}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                        <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                          <span className="h-11 w-11 rounded-full bg-[#E50914] text-white flex items-center justify-center shadow-lg">
+                            <Play className="w-5 h-5 fill-current ml-0.5" />
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-sm font-medium text-neutral-100 line-clamp-1 group-hover:text-white">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-neutral-400 tabular-nums line-clamp-1">
+                        {categoryLabelUz(item.category)}
+                        {item.year ? ` · ${item.year}` : ""}
+                        {item.inBot ? " · Botda bor" : ""}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={loadMore}
+                    disabled={uzLoadingMore}
+                    className="h-11 px-6 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    {uzLoadingMore ? <Loader2 className="w-4 h-4 animate-spin" /> : <ChevronRight className="w-4 h-4" />}
+                    {uzLoadingMore ? "Yuklanmoqda..." : "Yana kinolar yuklaş"}
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        )}
       </main>
 
-      {/* Movie Detail Sheet */}
-      {selectedMovie ? (
+      {/* Live Uzmovi In-App Player & Detail Sheet */}
+      {selectedUzItem ? (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setSelectedUzItem(null)}
+        >
+          <div
+            className="w-full sm:max-w-3xl max-h-[94vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#141418] border border-white/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10">
+              <div className="min-w-0">
+                <h3 className="font-display text-base sm:text-lg font-bold text-white truncate">
+                  {uzDetail?.title || selectedUzItem.title}
+                </h3>
+                <p className="text-xs text-neutral-400 tabular-nums">
+                  {categoryLabelUz(selectedUzItem.category)}
+                  {(uzDetail?.year || selectedUzItem.year) ? ` · ${uzDetail?.year || selectedUzItem.year}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedUzItem(null)}
+                aria-label="Yopiş"
+                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* In-App Video / Embed Stage */}
+            <div className="bg-black aspect-video w-full relative flex items-center justify-center">
+              {uzDetailLoading ? (
+                <div className="flex flex-col items-center gap-2 text-neutral-300 text-sm">
+                  <Loader2 className="w-7 h-7 animate-spin text-[#E50914]" />
+                  <span>Pleyer tayyorlanmoqda...</span>
+                </div>
+              ) : showVideoTag && currentStream ? (
+                <video
+                  key={currentStream.proxyUrl}
+                  src={currentStream.proxyUrl}
+                  poster={uzDetail?.posterUrl || selectedUzItem.posterUrl || undefined}
+                  controls
+                  autoPlay
+                  playsInline
+                  onError={() =>
+                    setStreamError("Bu oqimni oçib bölmadi. Boşqa oqim yoki pleyerni tanlang.")
+                  }
+                  className="w-full h-full bg-black"
+                />
+              ) : showEmbedIframe && currentEmbed ? (
+                <iframe
+                  key={currentEmbed.url}
+                  src={currentEmbed.url}
+                  title={uzDetail?.title || selectedUzItem.title}
+                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                  allowFullScreen
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full border-0 bg-black"
+                />
+              ) : (
+                <div className="p-6 text-center space-y-3 max-w-md">
+                  <p className="text-sm text-neutral-200 font-medium">
+                    {streamError ||
+                      "Bu film uçun hozirça ilova içidagi töğridan-töğri oqim topilmadi (balki premyera hali çiqmagandir)."}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      disabled={requestBusy}
+                      onClick={() =>
+                        void requestMissingByTitle(uzDetail?.title || selectedUzItem.title)
+                      }
+                      className="px-4 h-10 rounded-lg bg-[#E50914] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Botga qöşişni söraş
+                    </button>
+                    <a
+                      href={uzDetail?.sourceUrl || selectedUzItem.url || UZMOVI_BASE_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-4 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-medium inline-flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      Manba (uzmovi.me)
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 space-y-4">
+              {/* Stream / Mirror selector buttons */}
+              {uzDetail && (uzDetail.streams.length > 0 || uzDetail.embeds.length > 0) ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {uzDetail.streams.map((s, idx) => (
+                    <button
+                      key={s.url}
+                      type="button"
+                      onClick={() => {
+                        setStreamError(null);
+                        setActiveStreamIdx(idx);
+                      }}
+                      className={`px-3.5 h-9 rounded-lg text-xs font-semibold cursor-pointer ${
+                        showVideoTag && activeStreamIdx === idx
+                          ? "bg-[#E50914] text-white"
+                          : "bg-white/10 text-neutral-200 hover:bg-white/20"
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                  {uzDetail.embeds.map((em, idx) => (
+                    <button
+                      key={em.url}
+                      type="button"
+                      onClick={() => {
+                        setStreamError("iframe");
+                        setActiveEmbedIdx(idx);
+                      }}
+                      className={`px-3.5 h-9 rounded-lg text-xs font-semibold cursor-pointer ${
+                        showEmbedIframe && activeEmbedIdx === idx
+                          ? "bg-[#E50914] text-white"
+                          : "bg-white/10 text-neutral-200 hover:bg-white/20"
+                      }`}
+                    >
+                      {em.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {/* Actions row */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {(uzDetail?.inBot && uzDetail.botMovieCode) ||
+                (selectedUzItem.inBot && selectedUzItem.botMovieCode) ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void sendToTelegramBot(
+                        (uzDetail?.botMovieCode || selectedUzItem.botMovieCode)!
+                      )
+                    }
+                    className="h-11 px-5 rounded-xl bg-[#E50914] hover:bg-[#c80812] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                    Botda köriş (çatga çiqariş)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={requestBusy}
+                    onClick={() =>
+                      void requestMissingByTitle(uzDetail?.title || selectedUzItem.title)
+                    }
+                    className="h-11 px-5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-medium inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Botga qöşişni söraş
+                  </button>
+                )}
+                <a
+                  href={uzDetail?.sourceUrl || selectedUzItem.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="h-11 px-4 rounded-xl bg-white/5 hover:bg-white/15 text-neutral-300 hover:text-white text-xs sm:text-sm font-medium inline-flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  uzmovi.me
+                </a>
+              </div>
+
+              {uzDetail?.description ? (
+                <p className="text-sm text-neutral-300 leading-relaxed">{uzDetail.description}</p>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Bot Movie Detail Sheet */}
+      {selectedBotMovie ? (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setSelectedMovie(null)}
+          onClick={() => setSelectedBotMovie(null)}
         >
           <div
             className="w-full sm:max-w-xl max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#141418] border border-white/10"
@@ -563,19 +897,19 @@ export function NetflixMiniApp() {
           >
             <div className="relative h-52 sm:h-60 bg-neutral-900 overflow-hidden">
               <PosterCardImage
-                src={selectedMovie.posterUrl}
-                alt={selectedMovie.title}
-                title={selectedMovie.title}
-                subtitle={String(selectedMovie.year)}
-                genre={selectedMovie.genre}
+                src={selectedBotMovie.posterUrl}
+                alt={selectedBotMovie.title}
+                title={selectedBotMovie.title}
+                subtitle={String(selectedBotMovie.year)}
+                genre={selectedBotMovie.genre}
                 className="w-full h-full object-cover opacity-80"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#141418] via-[#141418]/40 to-transparent" />
               <button
                 type="button"
-                onClick={() => setSelectedMovie(null)}
-                aria-label="Yopish"
-                className="absolute top-3 right-3 w-11 h-11 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80"
+                onClick={() => setSelectedBotMovie(null)}
+                aria-label="Yopiş"
+                className="absolute top-3 right-3 w-11 h-11 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -584,12 +918,12 @@ export function NetflixMiniApp() {
             <div className="p-5 space-y-4 -mt-8 relative z-10">
               <div>
                 <h3 className="font-display text-2xl font-bold text-white leading-tight">
-                  {selectedMovie.title}
+                  {selectedBotMovie.title}
                 </h3>
                 <p className="text-xs text-neutral-400 mt-1 tabular-nums">
-                  {selectedMovie.year} · {selectedMovie.genre} · {selectedMovie.quality} ·{" "}
-                  {selectedMovie.language}
-                  {selectedMovie.accessTier === "vip" ? " · Premium" : " · Bepul"}
+                  {selectedBotMovie.year} · {selectedBotMovie.genre} · {selectedBotMovie.quality} ·{" "}
+                  {selectedBotMovie.language}
+                  {selectedBotMovie.accessTier === "vip" ? " · Premium" : " · Bepul"}
                 </p>
               </div>
 
@@ -606,29 +940,20 @@ export function NetflixMiniApp() {
                 </div>
               ) : null}
 
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => void sendToTelegramBot(selectedMovie.code)}
-                  disabled={sendingCode === selectedMovie.code}
-                  className="flex-1 h-12 rounded-xl bg-[#E50914] hover:bg-[#c80812] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                >
-                  <Send className="w-4 h-4" />
-                  {sendingCode === selectedMovie.code ? "Yuborilmoqda..." : "Botda köriş"}
-                </button>
-                <a
-                  href={`https://uzmovi.tv/search?q=${encodeURIComponent(selectedMovie.title)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-5 h-12 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-sm flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  Uzmovi
-                </a>
-              </div>
+              <button
+                type="button"
+                onClick={() => void sendToTelegramBot(selectedBotMovie.code)}
+                disabled={sendingCode === selectedBotMovie.code}
+                className="w-full h-12 rounded-xl bg-[#E50914] hover:bg-[#c80812] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                {sendingCode === selectedBotMovie.code ? "Yuborilmoqda..." : "Botda köriş"}
+              </button>
 
-              {selectedMovie.description ? (
-                <p className="text-sm text-neutral-300 leading-relaxed">{selectedMovie.description}</p>
+              {selectedBotMovie.description ? (
+                <p className="text-sm text-neutral-300 leading-relaxed">
+                  {selectedBotMovie.description}
+                </p>
               ) : null}
 
               {episodesLoading ? (
@@ -651,9 +976,9 @@ export function NetflixMiniApp() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => void sendToTelegramBot(selectedMovie.code, ep.code)}
+                          onClick={() => void sendToTelegramBot(selectedBotMovie.code, ep.code)}
                           disabled={sendingCode === ep.code}
-                          className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-[#E50914] text-white text-xs font-medium whitespace-nowrap shrink-0 min-h-[40px] transition-colors"
+                          className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-[#E50914] text-white text-xs font-medium whitespace-nowrap shrink-0 min-h-[40px] transition-colors cursor-pointer"
                         >
                           {sendingCode === ep.code ? "..." : "Botda oçiş"}
                         </button>

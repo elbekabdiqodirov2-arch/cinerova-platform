@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
+  CheckSquare,
   ChevronRight,
   Crown,
   Download,
@@ -13,6 +14,8 @@ import {
   Play,
   Search,
   Send,
+  Square,
+  Trash2,
   X,
 } from "lucide-react";
 import heroCinemaBackdrop from "../assets/images/maxfiy_cinema_hero_1797929800513.jpg";
@@ -121,6 +124,37 @@ export function HiddenCatalogMiniApp() {
   const [activePosterItem, setActivePosterItem] = useState<HiddenCatalogItem | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
 
+  // Staff delete & multi-select state (auth token held strictly in memory, never localStorage)
+  const [manageToken] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    const qs = new URLSearchParams(window.location.search);
+    return qs.get("ht") || "";
+  });
+  const [canManage, setCanManage] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { kind: "movies"; ids: string[]; label: string }
+    | { kind: "episode"; episode: HiddenEpisodeItem; movieId: string }
+    | null
+  >(null);
+  const [actionToast, setActionToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  const showActionToast = (kind: "ok" | "err", text: string) => {
+    setActionToast({ kind, text });
+    window.setTimeout(() => setActionToast(null), 3500);
+  };
+
+  const buildAuthHeaders = (extra?: Record<string, string>): Record<string, string> => {
+    const headers: Record<string, string> = { ...(extra || {}) };
+    if (manageToken) headers["x-hidden-token"] = manageToken;
+    const initData = (window as unknown as { Telegram?: { WebApp?: { initData?: string } } })
+      .Telegram?.WebApp?.initData;
+    if (initData) headers["x-tg-init-data"] = initData;
+    return headers;
+  };
+
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatSending, setChatSending] = useState(false);
@@ -132,7 +166,16 @@ export function HiddenCatalogMiniApp() {
     },
   ]);
 
-
+  useEffect(() => {
+    // Remove short-lived management token from URL bar immediately after capturing in memory
+    if (typeof window !== "undefined" && manageToken) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("ht")) {
+        url.searchParams.delete("ht");
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      }
+    }
+  }, [manageToken]);
 
   useEffect(() => {
     try {
@@ -143,7 +186,7 @@ export function HiddenCatalogMiniApp() {
     }
     let active = true;
     const qs = resolvedUid > 0 ? `?uid=${encodeURIComponent(String(resolvedUid))}` : "";
-    fetch(`/api/hidden/catalog${qs}`)
+    fetch(`/api/hidden/catalog${qs}`, { headers: buildAuthHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data) return;
@@ -158,6 +201,7 @@ export function HiddenCatalogMiniApp() {
           setSearchQuota(data.searchQuota as SearchQuotaState);
         }
         setIsStaff(Boolean(data.isStaff || data.searchQuota?.isStaff));
+        setCanManage(Boolean(data.canManage));
       })
       .catch(() => undefined)
       .finally(() => {
@@ -166,7 +210,97 @@ export function HiddenCatalogMiniApp() {
     return () => {
       active = false;
     };
-  }, [resolvedUid]);
+  }, [resolvedUid, manageToken]);
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      if (confirmDelete.kind === "movies") {
+        const ids = confirmDelete.ids;
+        const resp =
+          ids.length === 1
+            ? await fetch(`/api/hidden/movies/${encodeURIComponent(ids[0])}`, {
+                method: "DELETE",
+                headers: buildAuthHeaders(),
+              })
+            : await fetch("/api/hidden/movies/bulk-delete", {
+                method: "POST",
+                headers: buildAuthHeaders({ "Content-Type": "application/json" }),
+                body: JSON.stringify({ ids }),
+              });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.ok) {
+          showActionToast("err", data?.error || "Öçirib bölmadi.");
+          return;
+        }
+        const deleted = new Set<string>(Array.isArray(data.deletedIds) ? data.deletedIds : ids);
+        setItems((prev) => prev.filter((m) => !deleted.has(m.id)));
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (const d of deleted) next.delete(d);
+          return next;
+        });
+        if (activeItem && deleted.has(activeItem.id)) {
+          setActiveItem(null);
+          setActiveEpisode(null);
+        }
+        if (deleted.size === 0) {
+          showActionToast("err", "Heç qaysi film öçirilmadi (himoyalangan bölişi mumkin).");
+        } else {
+          const skipped = Array.isArray(data.skippedLockedIds) ? data.skippedLockedIds.length : 0;
+          showActionToast(
+            "ok",
+            skipped > 0
+              ? `${deleted.size} ta öçirildi (${skipped} ta qulflangan qoldi).`
+              : `${deleted.size} ta film platformadan öçirildi.`
+          );
+        }
+        setConfirmDelete(null);
+      } else {
+        const { episode, movieId } = confirmDelete;
+        const resp = await fetch(`/api/hidden/episodes/${encodeURIComponent(episode.id)}`, {
+          method: "DELETE",
+          headers: buildAuthHeaders(),
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.ok) {
+          showActionToast("err", data?.error || "Qismni öçirib bölmadi.");
+          return;
+        }
+        setItems((prev) =>
+          prev.map((m) => {
+            if (m.id !== movieId) return m;
+            const nextEps = (m.episodes || []).filter((e) => e.id !== episode.id);
+            return { ...m, episodes: nextEps, episodesCount: nextEps.length };
+          })
+        );
+        setActiveItem((prev) => {
+          if (!prev || prev.id !== movieId) return prev;
+          const nextEps = (prev.episodes || []).filter((e) => e.id !== episode.id);
+          return { ...prev, episodes: nextEps, episodesCount: nextEps.length };
+        });
+        if (activeEpisode?.id === episode.id) {
+          setActiveEpisode(null);
+        }
+        showActionToast("ok", `${episode.episodeNumber}-qism öçirildi.`);
+        setConfirmDelete(null);
+      }
+    } catch {
+      showActionToast("err", "Tarmoq xatoligi — qayta urinib köring.");
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -794,9 +928,72 @@ export function HiddenCatalogMiniApp() {
                     <List className="h-4 w-4" />
                   </button>
                 </div>
+
+                {canManage && items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectMode((prev) => {
+                        if (prev) setSelectedIds(new Set());
+                        return !prev;
+                      });
+                    }}
+                    className={`h-11 px-3.5 rounded-lg border text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      selectMode
+                        ? "border-rose-500/60 bg-rose-500/20 text-rose-100"
+                        : "border-white/15 bg-white/5 hover:bg-white/10 text-slate-200"
+                    }`}
+                  >
+                    <CheckSquare className="h-4 w-4" />
+                    <span>{selectMode ? "Bekor qiliş" : "Tanlab öçiriş"}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
+
+          {canManage && selectMode && (
+            <div className="rounded-xl border border-rose-500/35 bg-rose-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-semibold text-white tabular-nums">
+                  {selectedIds.size} ta tanlandi
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allVisible = filtered.map((m) => m.id);
+                    const everySelected =
+                      allVisible.length > 0 && allVisible.every((id) => selectedIds.has(id));
+                    if (everySelected) {
+                      setSelectedIds(new Set());
+                    } else {
+                      setSelectedIds(new Set(allVisible));
+                    }
+                  }}
+                  className="text-xs font-medium text-slate-200 hover:text-white underline underline-offset-4 cursor-pointer"
+                >
+                  {filtered.length > 0 && filtered.every((m) => selectedIds.has(m.id))
+                    ? "Tanlovni tozalaş"
+                    : `Hammasini tanlaş (${filtered.length})`}
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0 || deleteBusy}
+                onClick={() =>
+                  setConfirmDelete({
+                    kind: "movies",
+                    ids: Array.from(selectedIds),
+                    label: `${selectedIds.size} ta tanlangan filmni`,
+                  })
+                }
+                className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>Tanlanganlarni öçiriş</span>
+              </button>
+            </div>
+          )}
 
           {quotaExhaustedNotice && (
             <div className="rounded-xl border border-amber-500/35 bg-amber-950/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -899,16 +1096,25 @@ export function HiddenCatalogMiniApp() {
               {filtered.map((item) => {
                 const epCnt = item.episodesCount || 0;
                 const catName = categoryNameMap.get(item.categoryId);
+                const isChecked = selectedIds.has(item.id);
                 return (
                   <article
                     key={item.id}
-                    onClick={() => openPlayer(item)}
+                    onClick={() => {
+                      if (canManage && selectMode) toggleSelectId(item.id);
+                      else openPlayer(item);
+                    }}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") openPlayer(item);
+                      if (e.key === "Enter" || e.key === " ") {
+                        if (canManage && selectMode) toggleSelectId(item.id);
+                        else openPlayer(item);
+                      }
                     }}
-                    className="group cursor-pointer flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl"
+                    className={`group cursor-pointer flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl transition-all ${
+                      isChecked ? "ring-2 ring-rose-500 bg-rose-950/15 p-1.5 -m-1.5" : ""
+                    }`}
                   >
                     <div className="aspect-video w-full rounded-xl bg-[#101622] relative overflow-hidden flex items-center justify-center">
                       {item.posterUrl && !failedPosters[item.id] ? (
@@ -930,16 +1136,34 @@ export function HiddenCatalogMiniApp() {
                         </div>
                       )}
 
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      {canManage && selectMode && (
                         <span
-                          className="h-12 w-12 rounded-full flex items-center justify-center shadow-lg"
-                          style={primaryAccentStyle}
+                          className={`absolute top-2.5 left-2.5 h-8 w-8 rounded-lg flex items-center justify-center shadow-lg ${
+                            isChecked
+                              ? "bg-rose-600 text-white"
+                              : "bg-black/75 text-white border border-white/30"
+                          }`}
                         >
-                          <Play className="h-5 w-5 fill-current ml-0.5" />
+                          {isChecked ? (
+                            <CheckSquare className="h-4 w-4" />
+                          ) : (
+                            <Square className="h-4 w-4" />
+                          )}
                         </span>
-                      </div>
+                      )}
 
-                      {item.posterUrl && !failedPosters[item.id] && (
+                      {!(canManage && selectMode) && (
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                          <span
+                            className="h-12 w-12 rounded-full flex items-center justify-center shadow-lg"
+                            style={primaryAccentStyle}
+                          >
+                            <Play className="h-5 w-5 fill-current ml-0.5" />
+                          </span>
+                        </div>
+                      )}
+
+                      {item.posterUrl && !failedPosters[item.id] && !(canManage && selectMode) && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1001,7 +1225,25 @@ export function HiddenCatalogMiniApp() {
                             <span>Yuklaş</span>
                           </a>
                         )}
-                        {item.watchDirectUrl && (
+                        {canManage && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDelete({
+                                kind: "movies",
+                                ids: [item.id],
+                                label: `«${item.title}» (${item.code}) filmini`,
+                              });
+                            }}
+                            title="Filmni öçiriş"
+                            className="ml-auto inline-flex items-center gap-1 text-rose-400 hover:text-rose-300 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Öçiriş</span>
+                          </button>
+                        )}
+                        {!canManage && item.watchDirectUrl && (
                           <a
                             href={item.watchDirectUrl}
                             target="_blank"
@@ -1023,17 +1265,35 @@ export function HiddenCatalogMiniApp() {
             <div className="divide-y divide-white/10 border-t border-b border-white/10">
               {filtered.map((item) => {
                 const epCnt = item.episodesCount || 0;
+                const isChecked = selectedIds.has(item.id);
                 return (
                   <article
                     key={item.id}
-                    onClick={() => openPlayer(item)}
+                    onClick={() => {
+                      if (canManage && selectMode) toggleSelectId(item.id);
+                      else openPlayer(item);
+                    }}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") openPlayer(item);
+                      if (e.key === "Enter" || e.key === " ") {
+                        if (canManage && selectMode) toggleSelectId(item.id);
+                        else openPlayer(item);
+                      }
                     }}
-                    className="group py-5 flex flex-col sm:flex-row sm:items-center gap-5 cursor-pointer hover:bg-white/[0.02] transition-colors"
+                    className={`group py-5 flex flex-col sm:flex-row sm:items-center gap-5 cursor-pointer transition-colors ${
+                      isChecked ? "bg-rose-950/20 px-3 -mx-3 rounded-xl" : "hover:bg-white/[0.02]"
+                    }`}
                   >
+                    {canManage && selectMode && (
+                      <span className="shrink-0 text-rose-400">
+                        {isChecked ? (
+                          <CheckSquare className="h-5 w-5" />
+                        ) : (
+                          <Square className="h-5 w-5 text-slate-400" />
+                        )}
+                      </span>
+                    )}
                     <div className="aspect-video w-full sm:w-52 shrink-0 rounded-xl bg-[#101622] relative overflow-hidden flex items-center justify-center">
                       {item.posterUrl && !failedPosters[item.id] ? (
                         <img
@@ -1095,6 +1355,24 @@ export function HiddenCatalogMiniApp() {
                         >
                           <Download className="h-4 w-4" />
                         </a>
+                      )}
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDelete({
+                              kind: "movies",
+                              ids: [item.id],
+                              label: `«${item.title}» (${item.code}) filmini`,
+                            });
+                          }}
+                          title="Filmni öçiriş"
+                          aria-label="Filmni öçiriş"
+                          className="h-10 w-10 rounded-lg border border-rose-500/35 bg-rose-950/30 hover:bg-rose-600 text-rose-300 hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       )}
                     </div>
                   </article>
@@ -1252,6 +1530,22 @@ export function HiddenCatalogMiniApp() {
                       <span>Botda oçiş</span>
                     </a>
                   )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          kind: "movies",
+                          ids: [activeItem.id],
+                          label: `«${activeItem.title}» (${activeItem.code}) filmini`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-rose-500/40 bg-rose-950/35 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Filmni öçiriş</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1289,23 +1583,41 @@ export function HiddenCatalogMiniApp() {
                           ? `${ep.episodeNumber}. ${ep.title}`
                           : `${ep.episodeNumber}-qism`;
                       return (
-                        <button
-                          key={ep.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveEpisode(ep);
-                            setVideoError(null);
-                          }}
-                          className={`px-3 py-2.5 rounded-lg text-left text-xs font-semibold transition-colors truncate cursor-pointer ${
-                            isSelected
-                              ? ""
-                              : "border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-                          }`}
-                          style={isSelected ? primaryAccentStyle : undefined}
-                          title={label}
-                        >
-                          {label}
-                        </button>
+                        <div key={ep.id} className="flex items-stretch gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveEpisode(ep);
+                              setVideoError(null);
+                            }}
+                            className={`flex-1 min-w-0 px-3 py-2.5 rounded-lg text-left text-xs font-semibold transition-colors truncate cursor-pointer ${
+                              isSelected
+                                ? ""
+                                : "border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
+                            }`}
+                            style={isSelected ? primaryAccentStyle : undefined}
+                            title={label}
+                          >
+                            {label}
+                          </button>
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmDelete({
+                                  kind: "episode",
+                                  episode: ep,
+                                  movieId: activeItem.id,
+                                })
+                              }
+                              title="Qismni öçiriş"
+                              aria-label="Qismni öçiriş"
+                              className="w-9 shrink-0 rounded-lg border border-rose-500/30 bg-rose-950/30 hover:bg-rose-600 text-rose-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -1446,6 +1758,62 @@ export function HiddenCatalogMiniApp() {
         </div>
       )}
 
+      {/* Confirm Delete Modal (movies or episode) */}
+      {confirmDelete && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !deleteBusy && setConfirmDelete(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-rose-500/35 bg-[#0D111A] p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-2">
+              <h3 className="font-display text-lg font-bold text-white">
+                {confirmDelete.kind === "movies" ? "Öçirişni tasdiqlang" : "Qismni öçiriş"}
+              </h3>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                {confirmDelete.kind === "movies"
+                  ? `${confirmDelete.label} maxfiy katalogdan va bazadan butunlay öçirişni xohlaysizmi?`
+                  : `${confirmDelete.episode.season}-fasl, ${confirmDelete.episode.episodeNumber}-qismni öçirişni xohlaysizmi?`}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setConfirmDelete(null)}
+                className="h-10 px-4 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-sm font-medium text-slate-200 cursor-pointer disabled:opacity-50"
+              >
+                Bekor qiliş
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => void handleConfirmDelete()}
+                className="h-10 px-5 rounded-lg bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>{deleteBusy ? "Öçirilmoqda..." : "Ha, öçiriş"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {actionToast && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] max-w-[92vw]">
+          <div
+            className={`px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg border ${
+              actionToast.kind === "ok"
+                ? "bg-emerald-950/95 border-emerald-500/40 text-emerald-100"
+                : "bg-rose-950/95 border-rose-500/40 text-rose-100"
+            }`}
+          >
+            {actionToast.text}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

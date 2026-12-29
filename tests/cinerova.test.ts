@@ -6572,7 +6572,8 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(hiddenSrc.includes("&safe=off"));
     assert.equal(hiddenSrc.includes("<AtmosphereBackdrop"), false);
     assert.equal(hiddenSrc.includes("<SeasonalStage"), false);
-    assert.ok(uzSrc.includes("uzmovi.tv"));
+    assert.ok(uzSrc.includes("uzmovi.me"));
+    assert.equal(uzSrc.includes("uzmovi.tv"), false, "Dead uzmovi.tv domain must be removed");
     assert.equal(uzSrc.includes("itunes.apple.com"), false, "Uzmovi app must not show trailer-only iTunes section");
     const descMatch = tgSrc.match(/setMyDescription",\s*\{\s*description:\s*\n?\s*"([^"]+)"/);
     assert.ok(descMatch, "setMyDescription must be configured");
@@ -6584,6 +6585,66 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(jtSrc.includes("Raqamli Tasbeh"));
     assert.ok(jtSrc.includes("requestPictureInPicture"));
     assert.ok(jtSrc.includes("Oflayn fayllar"));
+  });
+
+  it("77. Live Uzmovi.me in-app integration (no dead redirect) & authenticated /maxfiy single + bulk delete", async () => {
+    const uz = await import("../server/uzmovi.ts");
+    const ha = await import("../server/hiddenAuth.ts");
+    const cryptoMod = await import("crypto");
+
+    // 1. Uzmovi SSRF & host allowlists
+    assert.equal(uz.isAllowedUzmoviPageUrl("https://uzmovi.me/kino/tarfilm/3594-172-kun.html"), true);
+    assert.equal(uz.isAllowedUzmoviPageUrl("https://uzmovi.tv/kino/1.html"), false);
+    assert.equal(uz.isAllowedUzmoviPageUrl("http://127.0.0.1/test.html"), false);
+    assert.equal(uz.isAllowedUzmoviPageUrl("https://evil.example/a.html"), false);
+    assert.equal(uz.isAllowedUzmoviPosterUrl("https://uzmovi.me/uploads/posts/2026-12/a.webp"), true);
+    assert.equal(uz.isAllowedUzmoviPosterUrl("http://169.254.169.254/latest/meta-data"), false);
+    assert.equal(uz.isAllowedUzmoviStreamUrl("https://sherlar.net/kino/qotilning_iqrori.mp4"), true);
+    assert.equal(uz.isAllowedUzmoviStreamUrl("https://sv4.premyera.net/kino/172_kun.mp4"), true);
+    assert.equal(uz.isAllowedUzmoviStreamUrl("http://localhost:3000/secret.mp4"), false);
+    assert.equal(uz.isAllowedUzmoviStreamUrl("https://evil.example/video.mp4"), false);
+
+    // 2. Hidden staff token & Telegram WebApp initData HMAC-SHA256 verification
+    const tok = ha.signHiddenManageToken(8744954482, "Founder");
+    const parsedTok = ha.verifyHiddenManageToken(tok);
+    assert.ok(parsedTok && parsedTok.uid === 8744954482);
+    assert.equal(ha.verifyHiddenManageToken(tok + "x"), null);
+    assert.equal(ha.verifyHiddenManageToken("invalid"), null);
+
+    const testBotToken = "123456:TEST_BOT_TOKEN_FOR_HMAC";
+    const authDate = String(Math.floor(Date.now() / 1000));
+    const userJson = JSON.stringify({ id: 8744954482, first_name: "Elbek" });
+    const dataCheck = [`auth_date=${authDate}`, `user=${userJson}`].sort().join("\n");
+    const secretKey = cryptoMod.createHmac("sha256", "WebAppData").update(testBotToken).digest();
+    const hash = cryptoMod.createHmac("sha256", secretKey).update(dataCheck).digest("hex");
+    const validInit = new URLSearchParams({ auth_date: authDate, user: userJson, hash }).toString();
+    const verifiedTg = ha.verifyTelegramWebAppInitData(validInit, [testBotToken]);
+    assert.ok(verifiedTg && verifiedTg.id === 8744954482);
+    assert.equal(
+      ha.verifyTelegramWebAppInitData(validInit, ["999999:WRONG_TOKEN"]),
+      null,
+      "Wrong bot token must fail HMAC verification"
+    );
+
+    // 3. Static wiring for live Uzmovi Mini App & /maxfiy delete UX
+    const uzUi = fs.readFileSync(path.join(process.cwd(), "src/components/NetflixMiniApp.tsx"), "utf8");
+    const hiddenUi = fs.readFileSync(path.join(process.cwd(), "src/components/HiddenCatalogMiniApp.tsx"), "utf8");
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    assert.ok(uzUi.includes("/api/uzmovi/catalog"));
+    assert.ok(uzUi.includes("/api/uzmovi/detail"));
+    assert.ok(uzUi.includes("<video"));
+    assert.ok(uzUi.includes("<iframe"));
+    assert.equal(uzUi.includes("uzmovi.tv"), false);
+    assert.ok(srvSrc.includes('"/api/uzmovi/stream"'));
+    assert.ok(srvSrc.includes('"/api/hidden/movies/bulk-delete"'));
+    assert.ok(srvSrc.includes('"/api/hidden/movies/:id"'));
+    assert.ok(srvSrc.includes('"/api/hidden/episodes/:id"'));
+    assert.ok(hiddenUi.includes("Tanlab öçiriş"));
+    assert.ok(hiddenUi.includes("Tanlanganlarni öçiriş"));
+    assert.ok(hiddenUi.includes("Filmni öçiriş"));
+    assert.ok(hiddenUi.includes("x-hidden-token"));
+    assert.ok(hiddenUi.includes("x-tg-init-data"));
+    assert.ok(hiddenUi.includes("history.replaceState"));
   });
 });
 

@@ -3,6 +3,7 @@ import crypto from "crypto";
 import express from "express";
 import fs from "fs";
 import path from "path";
+import { Readable } from "stream";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import {
@@ -149,6 +150,18 @@ import {
   syncClientMutableState,
 } from "./server/store.ts";
 import { toNewUzbek } from "./server/uzbek.ts";
+import {
+  verifyHiddenManageToken,
+  verifyTelegramWebAppInitData,
+} from "./server/hiddenAuth.ts";
+import {
+  fetchUzmoviCatalog,
+  fetchUzmoviDetail,
+  isAllowedUzmoviPageUrl,
+  isAllowedUzmoviPosterUrl,
+  isAllowedUzmoviStreamUrl,
+  UZMOVI_REQUEST_HEADERS,
+} from "./server/uzmovi.ts";
 import {
   broadcastToTelegramUsers,
   getBotToken,
@@ -552,6 +565,117 @@ async function startServer() {
       res.json({ ok: true, ...result });
     } catch {
       res.status(502).json({ error: "Jahon kinolari qidiruvida xatolik." });
+    }
+  });
+
+  // ===== Live Uzmovi.me Catalog, Detail, Poster & HTTP Range Video Proxy =====
+  app.get("/api/uzmovi/catalog", async (req, res) => {
+    const rawCat = typeof req.query.category === "string" ? req.query.category : "all";
+    const category =
+      rawCat === "kino" || rawCat === "seriall" || rawCat === "multfilm" ? rawCat : "all";
+    const page = Math.max(1, Math.min(20, Math.floor(Number(req.query.page) || 1)));
+    const q = typeof req.query.q === "string" ? req.query.q.slice(0, 100) : "";
+    try {
+      const data = await fetchUzmoviCatalog({ category, page, q });
+      res.json({ ok: true, ...data });
+    } catch {
+      res.status(502).json({ ok: false, items: [], error: "Uzmovi bilan bog‘lanib bölmadi." });
+    }
+  });
+
+  app.get("/api/uzmovi/detail", async (req, res) => {
+    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    if (!isAllowedUzmoviPageUrl(rawUrl)) {
+      res.status(400).json({ ok: false, error: "Noto‘g‘ri Uzmovi havolasi." });
+      return;
+    }
+    try {
+      const detail = await fetchUzmoviDetail(rawUrl);
+      if (!detail) {
+        res.status(404).json({ ok: false, error: "Film tafsilotlari topilmadi." });
+        return;
+      }
+      res.json({ ok: true, detail });
+    } catch {
+      res.status(502).json({ ok: false, error: "Uzmovi sahifasini yuklab bölmadi." });
+    }
+  });
+
+  app.get("/api/uzmovi/poster", async (req, res) => {
+    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    if (!isAllowedUzmoviPosterUrl(rawUrl)) {
+      res.status(400).end();
+      return;
+    }
+    try {
+      const upstream = await fetch(rawUrl, {
+        headers: UZMOVI_REQUEST_HEADERS,
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!upstream.ok || (upstream.url && !isAllowedUzmoviPosterUrl(upstream.url))) {
+        res.status(404).end();
+        return;
+      }
+      const ctype = upstream.headers.get("content-type") || "image/jpeg";
+      if (!ctype.startsWith("image/")) {
+        res.status(403).end();
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader("Content-Type", ctype);
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.send(buf);
+    } catch {
+      res.status(502).end();
+    }
+  });
+
+  app.get("/api/uzmovi/stream", async (req, res) => {
+    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    if (!isAllowedUzmoviStreamUrl(rawUrl)) {
+      res.status(400).json({ error: "Ruxsat etilmagan video manzili." });
+      return;
+    }
+    const abortCtrl = new AbortController();
+    req.on("close", () => abortCtrl.abort());
+    try {
+      const headers: Record<string, string> = { ...UZMOVI_REQUEST_HEADERS };
+      const range = req.header("range");
+      if (range) headers.Range = range;
+      const upstream = await fetch(rawUrl, {
+        headers,
+        signal: abortCtrl.signal,
+      });
+      if (
+        (!upstream.ok && upstream.status !== 206) ||
+        (upstream.url && !isAllowedUzmoviStreamUrl(upstream.url))
+      ) {
+        res.status(upstream.url && !isAllowedUzmoviStreamUrl(upstream.url) ? 403 : upstream.status || 502).end();
+        return;
+      }
+      const isHls = /\.m3u8$/i.test(new URL(rawUrl).pathname);
+      const rawType = upstream.headers.get("content-type") || "";
+      const contentType = isHls
+        ? "application/vnd.apple.mpegurl"
+        : rawType.startsWith("video/")
+          ? rawType
+          : "video/mp4";
+      res.status(upstream.status);
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+      const contentRange = upstream.headers.get("content-range");
+      if (contentRange) res.setHeader("Content-Range", contentRange);
+      const contentLength = upstream.headers.get("content-length");
+      if (contentLength) res.setHeader("Content-Length", contentLength);
+      res.setHeader("Cache-Control", "no-store");
+      if (upstream.body) {
+        Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]).pipe(res);
+      } else {
+        res.end();
+      }
+    } catch {
+      if (!res.headersSent) res.status(502).end();
+      else res.end();
     }
   });
 
@@ -1406,15 +1530,170 @@ async function startServer() {
         telegramDeepLink: botUsername ? `https://t.me/${botUsername}?start=maxfiy` : null,
       };
     });
+    const verifiedStaff = resolveHiddenStaffActor(req);
     res.json({
       ok: true,
       botUsername,
-      isStaff: isStaffViewer,
+      isStaff: isStaffViewer || Boolean(verifiedStaff),
+      canManage: Boolean(verifiedStaff),
       categories,
       items,
       sessionTimeoutMs: HIDDEN_SESSION_TIMEOUT_MS,
       searchQuota,
     });
+  });
+
+  function resolveHiddenStaffActor(
+    req: express.Request
+  ): { userId: number; name: string; isFounder: boolean } | null {
+    const founderId = getFounderEnvId();
+    const isAuthorizedId = (uid: number): boolean => {
+      if (!Number.isFinite(uid) || uid <= 0) return false;
+      if (founderId && uid === founderId) return true;
+      return Boolean(getTeamMemberByTelegramId(uid) || hasStaffPermission(uid, "can_movies"));
+    };
+
+    // 1. Standard verified dashboard actor token
+    const actorTok = verifyActorToken(req.header("x-actor-token"));
+    if (actorTok && isAuthorizedId(actorTok.telegramUserId)) {
+      return {
+        userId: actorTok.telegramUserId,
+        name: actorTok.name || "Xodim",
+        isFounder: Boolean(founderId && actorTok.telegramUserId === founderId),
+      };
+    }
+
+    // 2. Short-lived signed token sent exclusively in verified staff DM link
+    const hiddenTok = verifyHiddenManageToken(req.header("x-hidden-token"));
+    if (hiddenTok && isAuthorizedId(hiddenTok.uid)) {
+      return {
+        userId: hiddenTok.uid,
+        name: hiddenTok.name || "Xodim",
+        isFounder: Boolean(founderId && hiddenTok.uid === founderId),
+      };
+    }
+
+    // 3. Cryptographically verified Telegram WebApp initData (HMAC-SHA256)
+    const rawInitData = req.header("x-tg-init-data");
+    if (rawInitData) {
+      const candidateTokens: string[] = [];
+      const mainToken = getBotToken();
+      if (mainToken) candidateTokens.push(mainToken);
+      try {
+        for (const pb of getAllRunnablePersonalBots()) {
+          if (pb.token && !candidateTokens.includes(pb.token)) candidateTokens.push(pb.token);
+        }
+      } catch {
+        // Ignore personal bot lookup errors
+      }
+      const tgUser = verifyTelegramWebAppInitData(rawInitData, candidateTokens);
+      if (tgUser && isAuthorizedId(tgUser.id)) {
+        return {
+          userId: tgUser.id,
+          name: tgUser.firstName || "Xodim",
+          isFounder: Boolean(founderId && tgUser.id === founderId),
+        };
+      }
+    }
+
+    return null;
+  }
+
+  app.delete("/api/hidden/movies/:id", (req, res) => {
+    const actor = resolveHiddenStaffActor(req);
+    if (!actor) {
+      res.status(403).json({
+        ok: false,
+        error: "Faqat tasdiqlangan xodimlar maxfiy kinoni öçira oladi.",
+      });
+      return;
+    }
+    const targetId = String(req.params.id || "").trim();
+    const movie = getHiddenSectionMovies().find((m) => m.id === targetId);
+    if (!movie) {
+      res.status(404).json({ ok: false, error: "Maxfiy film topilmadi." });
+      return;
+    }
+    if (!actor.isFounder && isLockedByFounder(`movie:${movie.id}`)) {
+      res.status(403).json({
+        ok: false,
+        error: "Bu kontent tizim himoyasi bilan qulflangan — öçirib bölmaydi.",
+      });
+      return;
+    }
+    deleteMovieById(movie.id, actor.isFounder ? "Tizim" : actor.name);
+    res.json({ ok: true, deletedIds: [movie.id] });
+  });
+
+  app.post("/api/hidden/movies/bulk-delete", (req, res) => {
+    const actor = resolveHiddenStaffActor(req);
+    if (!actor) {
+      res.status(403).json({
+        ok: false,
+        error: "Faqat tasdiqlangan xodimlar maxfiy kinolarni öçira oladi.",
+      });
+      return;
+    }
+    const rawIds: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const cleanIds: string[] = Array.from(
+      new Set<string>(
+        rawIds
+          .filter((v: unknown): v is string => typeof v === "string" && v.trim().length > 0)
+          .map((v: string) => v.trim())
+      )
+    ).slice(0, 200);
+    if (cleanIds.length === 0) {
+      res.status(400).json({ ok: false, error: "Öçiriş uçun kamida bitta film tanlang." });
+      return;
+    }
+    const hiddenById = new Map(getHiddenSectionMovies().map((m) => [m.id, m]));
+    const deletedIds: string[] = [];
+    const skippedLockedIds: string[] = [];
+    for (const id of cleanIds) {
+      const m = hiddenById.get(id);
+      if (!m) continue;
+      if (!actor.isFounder && isLockedByFounder(`movie:${m.id}`)) {
+        skippedLockedIds.push(m.id);
+        continue;
+      }
+      deleteMovieById(m.id, actor.isFounder ? "Tizim" : actor.name);
+      deletedIds.push(m.id);
+    }
+    res.json({ ok: true, deletedIds, skippedLockedIds });
+  });
+
+  app.delete("/api/hidden/episodes/:id", (req, res) => {
+    const actor = resolveHiddenStaffActor(req);
+    if (!actor) {
+      res.status(403).json({
+        ok: false,
+        error: "Faqat tasdiqlangan xodimlar qismni öçira oladi.",
+      });
+      return;
+    }
+    const epId = String(req.params.id || "").trim();
+    const hiddenMovies = getHiddenSectionMovies();
+    let ownerMovieId: string | null = null;
+    for (const m of hiddenMovies) {
+      const hit = getEpisodes(m.id, true).find((e) => e.id === epId);
+      if (hit) {
+        ownerMovieId = m.id;
+        break;
+      }
+    }
+    if (!ownerMovieId) {
+      res.status(404).json({ ok: false, error: "Maxfiy qism topilmadi." });
+      return;
+    }
+    if (!actor.isFounder && isLockedByFounder(`movie:${ownerMovieId}`)) {
+      res.status(403).json({
+        ok: false,
+        error: "Bu kontent tizim himoyasi bilan qulflangan — öçirib bölmaydi.",
+      });
+      return;
+    }
+    deleteEpisodeById(epId);
+    res.json({ ok: true, deletedEpisodeId: epId, movieId: ownerMovieId });
   });
 
   app.post("/api/hidden/search-quota", (req, res) => {

@@ -7,6 +7,7 @@ import {
   toNewUzbek,
   toNewUzbekTelegramHtml,
 } from "./uzbek.ts";
+import { signHiddenManageToken } from "./hiddenAuth.ts";
 import {
   formatAtmosphereGreetingHtml,
   resolveDailyAtmosphere,
@@ -5312,7 +5313,10 @@ async function sendHiddenSectionHome(
   const tier = getUserSubscriptionTier(userId);
   const searchUsage = getHiddenSearchUsage(userId, tier);
   const appUrl = resolvePublicAppUrl();
-  const webUrl = `${appUrl}/maxfiy?uid=${encodeURIComponent(String(userId))}`;
+  const staffToken = isStaff ? signHiddenManageToken(userId) : "";
+  const webUrl = `${appUrl}/maxfiy?uid=${encodeURIComponent(String(userId))}${
+    staffToken ? `&ht=${encodeURIComponent(staffToken)}` : ""
+  }`;
   const remMin = mKey ? getHiddenRemainingMinutes(mKey) : 25;
 
   const lines = [
