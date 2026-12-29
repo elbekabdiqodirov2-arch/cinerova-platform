@@ -22046,11 +22046,11 @@ async function ensurePrimaryBotConnectedAndPolling(): Promise<void> {
       // Sync clean Uzbek search metadata (helps Telegram index kino/serial/multfilm queries)
       void Promise.allSettled([
         callTelegram("setMyShortDescription", {
-          short_description: "🔥 HD kinolar, Anonim Suhbat, Şaxmat/Şaşka, YouTube va AI! 70 döst qöşib 3 oylik bepul VIP oling!",
+          short_description: "🔥 HD kinolar, YouTube, 30+ öyin, Xatçöp va AI! 70 döst qöşib 3 oylik bepul VIP oling — hoziroq kiring!",
         }),
         callTelegram("setMyDescription", {
           description:
-            "🔥 BITTA BOT — HAMMA KINO VA KÖNGILOÇAR XIZMATLAR BIR JOYDA!\n\n🎬 CINEROVA: HD/FHD kinolar, seriallar, multfilmlar • Nomi/kadri/ovozi bilan qidiruv • Xatçöp • Kino-Pasport • 5 daq. Anonim Suhbat (jins/yoş, jonli onlayn, AI tekşiruvi) • Yangilangan Şaxmat & Şaşka (5 martaba, kuçli AI, ovozli çat) • Bot içida YouTube • 30+ jonli guruh öyinlari • AI Yordamçi & Şaxsiy kino bot.\n\n👑 AKSIYA: 70 ta döst taklif qiling — 3 oylik (90 kun) BEPUL VIP oling!",
+            "🔥 BITTA BOT — HAMMA KINO VA KÖNGILOÇAR XIZMATLAR BIR JOYDA!\n\n🎬 CINEROVA: özbekça HD/FHD filmlar, seriallar, multfilmlar • Nomi/kadri/ovozi bilan tez qidiruv • Xatçöp • Kino-Pasport (har 2 oyda Top-3 ga Premium) • Bot içida YouTube • 30+ jonli guruh öyinlari • Kunlik sirli sovğa & AI Yordamçi • Şaxsiy kino bot.\n\n👑 AKSIYA: 70 ta döst taklif qiling — 3 oylik (90 kun) BEPUL VIP oling!",
         }),
         syncTelegramMenuCommands(token),
       ]);
