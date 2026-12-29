@@ -17,6 +17,7 @@ import { YouTubeMiniApp } from "./components/YouTubeMiniApp";
 import { JanaTubeMiniApp } from "./components/JanaTubeMiniApp";
 import { NetflixMiniApp } from "./components/NetflixMiniApp";
 import { InstagramMiniApp } from "./components/InstagramMiniApp";
+import { GoogleSearchMiniApp } from "./components/GoogleSearchMiniApp";
 import { resolveDailyAtmosphere } from "./utils/atmosphere";
 import { KinoSidebar } from "./components/KinoSidebar";
 import { LiveBotSimulator } from "./components/LiveBotSimulator";
@@ -165,6 +166,9 @@ export default function App() {
     }
     if (cleanPath === "/lenta" || cleanPath === "/reels" || cleanPath === "/instagram") {
       return <InstagramMiniApp />;
+    }
+    if (cleanPath === "/google" || cleanPath === "/qidiruv") {
+      return <GoogleSearchMiniApp />;
     }
   }
 

@@ -6559,13 +6559,13 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(tgSrc.includes('web_app: { url: `${appUrl}/janatube` }'));
     assert.ok(tgSrc.includes('web_app: { url: `${appUrl}/uzmovi` }'));
     assert.ok(tgSrc.includes('url: "https://www.instagram.com/"'));
-    assert.ok(tgSrc.includes('url: "https://www.google.com/?safe=off"'));
+    assert.ok(tgSrc.includes('web_app: { url: `${appUrl}/google` }'));
     assert.equal(tgSrc.includes("holidayLine"), false, "Holiday line must be removed from /maxfiy menu");
     const hiddenFnStart = tgSrc.indexOf("async function sendHiddenSectionHome(");
     const hiddenFnEnd = tgSrc.indexOf("export function buildArenaHomePayload(", hiddenFnStart);
     assert.ok(hiddenFnStart >= 0 && hiddenFnEnd > hiddenFnStart);
     const hiddenFnSrc = tgSrc.slice(hiddenFnStart, hiddenFnEnd);
-    assert.ok(hiddenFnSrc.includes("https://www.google.com/?safe=off"));
+    assert.ok(hiddenFnSrc.includes('web_app: { url: `${appUrl}/google` }'));
     assert.equal(hiddenFnSrc.includes("Yangi yil"), false, "/maxfiy menu must not contain holiday UI");
     assert.equal(hiddenFnSrc.includes("(jonli)"), false, "/maxfiy menu must not contain holiday button");
     assert.ok(hiddenSrc.includes("https://www.google.com/search?q="));
@@ -6645,6 +6645,69 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(hiddenUi.includes("x-hidden-token"));
     assert.ok(hiddenUi.includes("x-tg-init-data"));
     assert.ok(hiddenUi.includes("history.replaceState"));
+  });
+
+  it("78. In-app Google Mini App (unrestricted, zero history, download) & JanaTube upgrades (seek, auto-next, no history, more songs, download)", async () => {
+    const ws = await import("../server/webSearch.ts");
+
+    // 1. SSRF URL guard for Google image & download proxies
+    assert.equal(ws.isSafePublicHttpUrl("https://example.com/photo.jpg"), true);
+    assert.equal(ws.isSafePublicHttpUrl("http://uzmovi.me/poster.webp"), true);
+    assert.equal(ws.isSafePublicHttpUrl("http://127.0.0.1/secret"), false);
+    assert.equal(ws.isSafePublicHttpUrl("http://localhost:3000/api/status"), false);
+    assert.equal(ws.isSafePublicHttpUrl("http://10.0.0.5/internal"), false);
+    assert.equal(ws.isSafePublicHttpUrl("http://192.168.1.1/router"), false);
+    assert.equal(ws.isSafePublicHttpUrl("http://172.16.0.1/admin"), false);
+    assert.equal(ws.isSafePublicHttpUrl("http://169.254.169.254/latest/meta-data"), false);
+    assert.equal(ws.isSafePublicHttpUrl("http://[::1]/local"), false);
+    assert.equal(ws.isSafePublicHttpUrl("http://[fe80::1]/link"), false);
+    assert.equal(ws.isSafePublicHttpUrl("http://[fc00::1]/ula"), false);
+    assert.equal(ws.isSafePublicHttpUrl("file:///etc/passwd"), false);
+    assert.equal(ws.isSafePublicHttpUrl("javascript:alert(1)"), false);
+
+    // 2. Static wiring checks
+    const appSrc = fs.readFileSync(path.join(process.cwd(), "src/App.tsx"), "utf8");
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    const wsSrc = fs.readFileSync(path.join(process.cwd(), "server/webSearch.ts"), "utf8");
+    const ytSrvSrc = fs.readFileSync(path.join(process.cwd(), "server/youtube.ts"), "utf8");
+    const gUi = fs.readFileSync(path.join(process.cwd(), "src/components/GoogleSearchMiniApp.tsx"), "utf8");
+    const jtUi = fs.readFileSync(path.join(process.cwd(), "src/components/JanaTubeMiniApp.tsx"), "utf8");
+
+    // App routes
+    assert.ok(appSrc.includes('"/google"'));
+    assert.ok(appSrc.includes("GoogleSearchMiniApp"));
+
+    // Backend routes & unrestricted flag
+    assert.ok(srvSrc.includes('"/api/google/search"'));
+    assert.ok(srvSrc.includes('"/api/google/image"'));
+    assert.ok(srvSrc.includes('"/api/google/download"'));
+    assert.ok(srvSrc.includes("download=1") || srvSrc.includes('req.query.download === "1"'));
+    assert.ok(wsSrc.includes("adlt=off"));
+    assert.ok(ytSrvSrc.includes("Math.min(40"));
+
+    // Google Mini App: zero history, tabs, download, abort
+    assert.equal(gUi.includes("localStorage"), false, "Google Mini App must not store history in localStorage");
+    assert.equal(gUi.includes("sessionStorage"), false, "Google Mini App must not store history in sessionStorage");
+    assert.ok(gUi.includes("Hammasi"));
+    assert.ok(gUi.includes("Rasmlar"));
+    assert.ok(gUi.includes("Videolar"));
+    assert.ok(gUi.includes("Yangiliklar"));
+    assert.ok(gUi.includes("Yuklab oliş"));
+    assert.ok(gUi.includes("AbortController"));
+    assert.ok(gUi.includes("Yana natijalar"));
+
+    // JanaTube: -10s/+10s seek, auto-next handshake, zero history + legacy wipe, download, pagination
+    assert.ok(jtUi.includes("-10s"));
+    assert.ok(jtUi.includes("+10s"));
+    assert.ok(jtUi.includes("seekBySeconds("));
+    assert.ok(jtUi.includes("endingGuardRef"));
+    assert.ok(jtUi.includes("listening"));
+    assert.equal(jtUi.includes("const HIST_KEY ="), false, "JanaTube must not maintain HIST_KEY history");
+    assert.ok(jtUi.includes("LEGACY_HIST_KEY") && jtUi.includes("removeItem"));
+    assert.ok(jtUi.includes("Yuklab oliş"));
+    assert.ok(jtUi.includes("Yana qöşiqlar yuklaş"));
+    assert.ok(jtUi.includes('"36"') || jtUi.includes("limit: \"36\"") || jtUi.includes("limit=36"));
+    assert.ok(jtUi.includes("AbortController"));
   });
 });
 

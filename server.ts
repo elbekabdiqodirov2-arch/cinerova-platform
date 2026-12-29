@@ -163,6 +163,12 @@ import {
   UZMOVI_REQUEST_HEADERS,
 } from "./server/uzmovi.ts";
 import {
+  isSafePublicHttpUrl,
+  performUnrestrictedSearch,
+  SEARCH_REQUEST_HEADERS,
+  type WebSearchTab,
+} from "./server/webSearch.ts";
+import {
   broadcastToTelegramUsers,
   getBotToken,
   getTelegramStatus,
@@ -492,15 +498,144 @@ async function startServer() {
   app.get("/api/youtube/search", async (req, res) => {
     try {
       const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      const rawLimit = Number(req.query.limit || 32);
+      const limit = Number.isFinite(rawLimit) ? Math.min(40, Math.max(1, Math.floor(rawLimit))) : 32;
       if (!q) {
         const items = await getYouTubeTrending("trending");
         res.json({ ok: true, items });
         return;
       }
-      const items = await searchYouTubeVideos(q, 18);
+      const items = await searchYouTubeVideos(q, limit);
+      res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, items });
     } catch {
       res.status(502).json({ error: "Qidirişda xatolik yuz berdi." });
+    }
+  });
+
+  // ===== In-App Unrestricted Google Search Mini App (ZERO history persistence) =====
+  app.get("/api/google/search", async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.slice(0, 160) : "";
+    const rawTab = typeof req.query.tab === "string" ? req.query.tab : "web";
+    const tab: WebSearchTab =
+      rawTab === "images" || rawTab === "videos" || rawTab === "news" ? rawTab : "web";
+    const page = Math.max(1, Math.min(10, Math.floor(Number(req.query.page) || 1)));
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const payload = await performUnrestrictedSearch({ q, tab, page });
+      res.json({ ok: true, ...payload });
+    } catch {
+      res.status(502).json({ ok: false, error: "Qidiruvda xatolik yuz berdi." });
+    }
+  });
+
+  app.get("/api/google/image", async (req, res) => {
+    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    if (!isSafePublicHttpUrl(rawUrl)) {
+      res.status(400).end();
+      return;
+    }
+    try {
+      const upstream = await fetch(rawUrl, {
+        headers: SEARCH_REQUEST_HEADERS,
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!upstream.ok || (upstream.url && !isSafePublicHttpUrl(upstream.url))) {
+        res.status(404).end();
+        return;
+      }
+      const ctype = upstream.headers.get("content-type") || "image/jpeg";
+      if (!ctype.startsWith("image/")) {
+        res.status(403).end();
+        return;
+      }
+      const len = Number(upstream.headers.get("content-length") || 0);
+      if (len > 10 * 1024 * 1024) {
+        res.status(413).end();
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > 10 * 1024 * 1024) {
+        res.status(413).end();
+        return;
+      }
+      res.setHeader("Content-Type", ctype);
+      res.setHeader("Cache-Control", "no-store");
+      res.send(buf);
+    } catch {
+      res.status(502).end();
+    }
+  });
+
+  app.get("/api/google/download", async (req, res) => {
+    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    const rawName = typeof req.query.name === "string" ? req.query.name.trim() : "yuklama";
+    if (!isSafePublicHttpUrl(rawUrl)) {
+      res.status(400).json({ error: "Noto‘g‘ri havola." });
+      return;
+    }
+    const baseName =
+      rawName
+        .normalize("NFKD")
+        .replace(/[^\w\s.-]/g, "")
+        .trim()
+        .replace(/\s+/g, "_")
+        .slice(0, 64) || "yuklama";
+    try {
+      const upstream = await fetch(rawUrl, {
+        headers: SEARCH_REQUEST_HEADERS,
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!upstream.ok || (upstream.url && !isSafePublicHttpUrl(upstream.url))) {
+        res.status(upstream.status || 502).json({ error: "Faylni yuklab bölmadi." });
+        return;
+      }
+      const contentType = upstream.headers.get("content-type") || "application/octet-stream";
+      const extFromMime = contentType.includes("jpeg")
+        ? ".jpg"
+        : contentType.includes("png")
+          ? ".png"
+          : contentType.includes("webp")
+            ? ".webp"
+            : contentType.includes("gif")
+              ? ".gif"
+              : contentType.includes("pdf")
+                ? ".pdf"
+                : contentType.includes("mpeg")
+                  ? ".mp3"
+                  : contentType.includes("mp4")
+                    ? ".mp4"
+                    : contentType.includes("html")
+                      ? ".html"
+                      : "";
+      const finalFile = baseName.includes(".") ? baseName : `${baseName}${extFromMime}`;
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Content-Disposition", `attachment; filename="${finalFile}"`);
+      res.setHeader("Cache-Control", "no-store");
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+      let total = 0;
+      const MAX_BYTES = 40 * 1024 * 1024;
+      const reader = upstream.body.getReader();
+      req.on("close", () => void reader.cancel().catch(() => undefined));
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > MAX_BYTES) {
+            void reader.cancel().catch(() => undefined);
+            break;
+          }
+          res.write(value);
+        }
+      }
+      res.end();
+    } catch {
+      if (!res.headersSent) res.status(502).json({ error: "Yuklab olişda xatolik." });
+      else res.end();
     }
   });
 
@@ -919,6 +1054,17 @@ async function startServer() {
       res.status(upstream.status);
       res.setHeader("Content-Type", upstream.headers.get("content-type") || resolved.mimeType);
       res.setHeader("Accept-Ranges", "bytes");
+      if (req.query.download === "1") {
+        const rawFn = typeof req.query.filename === "string" ? req.query.filename : `${id}.mp4`;
+        const safeFn =
+          rawFn
+            .normalize("NFKD")
+            .replace(/[^\w\s.-]/g, "")
+            .trim()
+            .replace(/\s+/g, "_")
+            .slice(0, 72) || `${id}.mp4`;
+        res.setHeader("Content-Disposition", `attachment; filename="${safeFn}"`);
+      }
       const cl = upstream.headers.get("content-length");
       const cr = upstream.headers.get("content-range");
       if (cl) res.setHeader("Content-Length", cl);

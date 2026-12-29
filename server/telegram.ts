@@ -5365,7 +5365,11 @@ async function sendHiddenSectionHome(
       keyboard.push([{ text: "🌐 Maxfiy katalog platformasi", web_app: { url: webUrl } }]);
     }
   }
-  keyboard.push([{ text: "🔎 Google (çeklovsiz)", url: "https://www.google.com/?safe=off" }]);
+  keyboard.push([
+    /^https:\/\//i.test(appUrl)
+      ? { text: "🔎 Google (çeklovsiz)", web_app: { url: `${appUrl}/google` } }
+      : { text: "🔎 Google (çeklovsiz)", url: `${appUrl}/google` },
+  ]);
   keyboard.push([{ text: "🏠 Asosiy menyu", callback_data: "menu:main" }]);
 
   await sendTrackedCatalogMessage(token, chatId, "sendMessage", {

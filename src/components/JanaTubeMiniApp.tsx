@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import {
   Bookmark,
   BookmarkCheck,
-  Clock,
+  ChevronRight,
+  Download,
   FolderOpen,
   Gauge,
   Home,
+  Loader2,
   Maximize2,
   Minimize2,
   PictureInPicture2,
@@ -13,6 +15,7 @@ import {
   RefreshCw,
   Repeat,
   RotateCcw,
+  RotateCw,
   Search,
   Shield,
   SkipForward,
@@ -81,7 +84,7 @@ const ZIKR_PHRASES = [
 ] as const;
 
 const FAV_KEY = "cinerova_jt_favs_v1";
-const HIST_KEY = "cinerova_jt_hist_v1";
+const LEGACY_HIST_KEY = "cinerova_jt_hist_v1";
 const TASBIH_KEY = "cinerova_jt_tasbih_v1";
 const AUTOPLAY_KEY = "cinerova_jt_autoplay_v1";
 
@@ -108,6 +111,16 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function safeDownloadFilename(title: string): string {
+  const clean = (title || "qoshiq")
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "_")
+    .slice(0, 60);
+  return `${clean || "qoshiq"}.mp4`;
+}
+
 export function JanaTubeMiniApp() {
   const [tab, setTab] = useState<"home" | "local" | "library" | "tasbih">("home");
   const [category, setCategory] = useState<string>("music");
@@ -115,6 +128,8 @@ export function JanaTubeMiniApp() {
   const [activeSearch, setActiveSearch] = useState("");
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreRound, setMoreRound] = useState(0);
   const [error, setError] = useState("");
 
   // Active online or local player
@@ -129,7 +144,7 @@ export function JanaTubeMiniApp() {
   const [speed, setSpeed] = useState<number>(1);
   const [quality, setQuality] = useState<(typeof QUALITIES)[number]>("Auto");
   const [loopOn, setLoopOn] = useState(false);
-  const [safeMode, setSafeMode] = useState(false); // OFF by default — no restrictions!
+  const [safeMode, setSafeMode] = useState(false);
   const [autoPlayNext, setAutoPlayNext] = useState<boolean>(() => {
     try {
       const r = localStorage.getItem(AUTOPLAY_KEY);
@@ -139,10 +154,8 @@ export function JanaTubeMiniApp() {
     }
   });
 
-  // Library & local files
+  // Favorites ONLY — ZERO watch/search history!
   const [favs, setFavs] = useState<VideoItem[]>(() => loadVideos(FAV_KEY));
-  const [history, setHistory] = useState<VideoItem[]>(() => loadVideos(HIST_KEY));
-  const [librarySub, setLibrarySub] = useState<"favs" | "history">("favs");
   const [localFiles, setLocalFiles] = useState<LocalMediaItem[]>([]);
 
   // Digital Tasbih
@@ -164,16 +177,32 @@ export function JanaTubeMiniApp() {
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const popupIframeRef = useRef<HTMLIFrameElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const playedIdsRef = useRef<Set<string>>(new Set());
+  const embedCurrentTimeRef = useRef<number>(0);
+  const endingGuardRef = useRef<string | null>(null);
+  const feedAbortRef = useRef<AbortController | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    // Wipe any legacy history stored by older versions
+    try {
+      localStorage.removeItem(LEGACY_HIST_KEY);
+    } catch {
+      // ignore
+    }
     const wa = (window as unknown as {
-      Telegram?: { WebApp?: { ready?: () => void; expand?: () => void; setHeaderColor?: (c: string) => void } };
+      Telegram?: {
+        WebApp?: { ready?: () => void; expand?: () => void; setHeaderColor?: (c: string) => void };
+      };
     }).Telegram?.WebApp;
     wa?.ready?.();
     wa?.expand?.();
     wa?.setHeaderColor?.("#090D12");
+    return () => {
+      feedAbortRef.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -189,33 +218,90 @@ export function JanaTubeMiniApp() {
     }
   }, [tasbihState]);
 
-  const fetchFeed = useCallback(async (cat: string, q: string) => {
-    setLoading(true);
+  const fetchFeed = useCallback(async (cat: string, q: string, extraVariant = 0, append = false) => {
+    feedAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    feedAbortRef.current = ctrl;
+
+    if (append) setLoadingMore(true);
+    else setLoading(true);
     setError("");
     try {
-      const musicQuery = q
+      const base = q
         ? `${q} music`
         : CATEGORY_MUSIC_QUERIES[cat] || "eng sara qoshiqlar music";
-      const qs = new URLSearchParams({ q: musicQuery });
-      const res = await fetch(`/api/youtube/search?${qs.toString()}`, { cache: "no-store" });
+      const suffixes = ["", " audio", " remix", " live", " official"];
+      const queryWithVariant = `${base}${suffixes[extraVariant % suffixes.length]}`;
+      const qs = new URLSearchParams({ q: queryWithVariant, limit: "36" });
+      const res = await fetch(`/api/youtube/search?${qs.toString()}`, {
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
       const data = await res.json();
+      if (ctrl.signal.aborted) return;
       if (!res.ok || !Array.isArray(data.items)) {
         throw new Error(data.error || "Qöşiqlarni yuklab bölmadi.");
       }
-      setVideos(data.items);
+      if (append) {
+        setVideos((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...(data.items as VideoItem[]).filter((x) => !seen.has(x.id))];
+        });
+      } else {
+        setVideos(data.items as VideoItem[]);
+      }
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Tarmoq xatoligi.");
-      setVideos([]);
+      if (!append) setVideos([]);
     } finally {
-      setLoading(false);
+      if (!ctrl.signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (tab === "home") {
-      void fetchFeed(category, activeSearch);
+      setMoreRound(0);
+      void fetchFeed(category, activeSearch, 0, false);
     }
   }, [tab, category, activeSearch, fetchFeed]);
+
+  const sendYouTubeIframeCommand = useCallback(
+    (func: string, args: unknown[] = []) => {
+      const frame = isPopup ? popupIframeRef.current : iframeRef.current;
+      try {
+        frame?.contentWindow?.postMessage(
+          JSON.stringify({ event: "command", func, args }),
+          "*"
+        );
+      } catch {
+        // ignore cross-origin issues
+      }
+    },
+    [isPopup]
+  );
+
+  const registerYouTubeIframeListener = useCallback((frame: HTMLIFrameElement | null) => {
+    try {
+      frame?.contentWindow?.postMessage(
+        JSON.stringify({ event: "listening", id: 1, channel: "widget" }),
+        "*"
+      );
+      frame?.contentWindow?.postMessage(
+        JSON.stringify({
+          event: "command",
+          func: "addEventListener",
+          args: ["onStateChange"],
+        }),
+        "*"
+      );
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const openOnlineVideo = useCallback((video: VideoItem) => {
     setActiveLocal(null);
@@ -224,13 +310,10 @@ export function JanaTubeMiniApp() {
     setDetail(null);
     setDetailLoading(true);
     setPlayerMode("proxy");
+    embedCurrentTimeRef.current = 0;
+    endingGuardRef.current = null;
     playedIdsRef.current.add(video.id);
-
-    setHistory((prev) => {
-      const next = [video, ...prev.filter((x) => x.id !== video.id)].slice(0, 50);
-      saveVideos(HIST_KEY, next);
-      return next;
-    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
 
     void fetch(`/api/youtube/video/${encodeURIComponent(video.id)}`)
       .then((r) => r.json())
@@ -247,9 +330,11 @@ export function JanaTubeMiniApp() {
 
   const pickNext = useCallback((): VideoItem | null => {
     if (!activeVideo) return null;
-    const pool = [...(detail?.related || []), ...videos];
+    const pool = [...videos, ...(detail?.related || [])];
     const nextFresh = pool.find((v) => v.id !== activeVideo.id && !playedIdsRef.current.has(v.id));
     if (nextFresh) return nextFresh;
+    const idx = pool.findIndex((v) => v.id === activeVideo.id);
+    if (idx >= 0 && pool.length > 1) return pool[(idx + 1) % pool.length];
     return pool.find((v) => v.id !== activeVideo.id) || null;
   }, [activeVideo, detail, videos]);
 
@@ -266,15 +351,44 @@ export function JanaTubeMiniApp() {
 
   const handleTrackEnded = useCallback(() => {
     if (loopOn) return;
-    if (autoPlayNext) playNextNow();
-  }, [loopOn, autoPlayNext, playNextNow]);
+    if (!autoPlayNext) return;
+    const currentId = activeLocal?.id || activeVideo?.id || "";
+    if (!currentId || endingGuardRef.current === currentId) return;
+    endingGuardRef.current = currentId;
+    playNextNow();
+  }, [loopOn, autoPlayNext, activeLocal, activeVideo, playNextNow]);
 
-  // Listen for YouTube embed ENDED event
+  const seekBySeconds = useCallback(
+    (delta: number) => {
+      if (activeLocal?.kind === "audio" && audioElRef.current) {
+        const el = audioElRef.current;
+        const maxDur = Number.isFinite(el.duration) ? el.duration : el.currentTime + Math.abs(delta);
+        el.currentTime = Math.max(0, Math.min(maxDur, el.currentTime + delta));
+        return;
+      }
+      if ((activeLocal?.kind === "video" || playerMode === "proxy") && videoElRef.current) {
+        const el = videoElRef.current;
+        const maxDur = Number.isFinite(el.duration) ? el.duration : el.currentTime + Math.abs(delta);
+        el.currentTime = Math.max(0, Math.min(maxDur, el.currentTime + delta));
+        return;
+      }
+      // YouTube embed iframe seek via postMessage
+      const target = Math.max(0, embedCurrentTimeRef.current + delta);
+      embedCurrentTimeRef.current = target;
+      sendYouTubeIframeCommand("seekTo", [target, true]);
+    },
+    [activeLocal, playerMode, sendYouTubeIframeCommand]
+  );
+
+  // Listen for YouTube embed currentTime + ENDED events
   useEffect(() => {
     if (!activeVideo || playerMode !== "embed") return;
     const onMsg = (ev: MessageEvent) => {
       try {
         const parsed = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+        if (typeof parsed?.info?.currentTime === "number") {
+          embedCurrentTimeRef.current = parsed.info.currentTime;
+        }
         if (parsed?.event === "onStateChange" && parsed?.info === 0) {
           handleTrackEnded();
         }
@@ -357,52 +471,103 @@ export function JanaTubeMiniApp() {
   const shownOnline = safeMode
     ? videos.filter((v) => !/\b(18\+|nsfw|xxx|adult|porn)\b/i.test(`${v.title} ${v.channelTitle}`))
     : videos;
-  const libItems = librarySub === "favs" ? favs : history;
 
+  // Submitting search immediately opens fresh results view (minimizes player into popup so it never blocks!)
   const handleSearch = (e: FormEvent) => {
     e.preventDefault();
+    const clean = queryInput.trim();
+    if (hasActiveMedia) setIsPopup(true);
     setTab("home");
-    setActiveSearch(queryInput.trim());
+    setMoreRound(0);
+    setVideos([]);
+    setActiveSearch(clean);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    searchInputRef.current?.blur();
+    if (clean === activeSearch) {
+      void fetchFeed(category, clean, 0, false);
+    }
   };
+
+  const handleLoadMore = () => {
+    const nextRound = moreRound + 1;
+    setMoreRound(nextRound);
+    void fetchFeed(category, activeSearch, nextRound, true);
+  };
+
+  const embedOrigin =
+    typeof window !== "undefined" ? `&origin=${encodeURIComponent(window.location.origin)}` : "";
+
+  const activeDownloadUrl = activeVideo
+    ? `/api/youtube/stream/${encodeURIComponent(activeVideo.id)}?download=1&filename=${encodeURIComponent(
+        safeDownloadFilename(activeVideo.title)
+      )}`
+    : activeLocal
+      ? activeLocal.url
+      : null;
 
   return (
     <div className="min-h-screen bg-[#090D12] text-slate-100 pb-24">
       {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#090D12]/90 backdrop-blur-md border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-[#090D12]/92 backdrop-blur-md border-b border-white/10">
+        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => {
               setTab("home");
               setActiveSearch("");
               setQueryInput("");
+              if (hasActiveMedia) setIsPopup(true);
+              window.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            className="font-display font-bold text-lg tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-1.5 min-h-[44px]"
+            className="font-display font-bold text-lg tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-1 min-h-[44px] cursor-pointer"
           >
             <span className="text-emerald-400">Jana</span>Tube
           </button>
 
-          <form onSubmit={handleSearch} className="flex-1 max-w-md relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={queryInput}
-              onChange={(e) => setQueryInput(e.target.value)}
-              placeholder="Qöşiq yoki xonanda izlang..."
-              className="w-full h-10 pl-9 pr-3 rounded-lg bg-white/10 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-            />
+          <form onSubmit={handleSearch} className="flex-1 max-w-md relative flex items-center gap-1.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={queryInput}
+                onChange={(e) => setQueryInput(e.target.value)}
+                autoComplete="off"
+                placeholder="Qöşiq yoki xonanda izlang..."
+                className="w-full h-10 pl-9 pr-8 rounded-lg bg-white/10 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              />
+              {queryInput ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQueryInput("");
+                    setActiveSearch("");
+                  }}
+                  aria-label="Tozalaş"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="submit"
+              className="h-10 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 cursor-pointer"
+            >
+              Izlaş
+            </button>
           </form>
 
           <button
             type="button"
             onClick={() => setSafeMode((prev) => !prev)}
-            title="Ixtiyoriy xavfsiz filtr"
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 min-h-[38px] inline-flex items-center gap-1.5 transition-colors ${
+            title="Ixtiyoriy filtr"
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 min-h-[38px] hidden sm:inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
               safeMode ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10 text-slate-300"
             }`}
           >
             <Shield className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{safeMode ? "Filtr: yoqiq" : "Çeklovsiz"}</span>
+            <span>{safeMode ? "Filtr" : "Çeklovsiz"}</span>
           </button>
         </div>
       </header>
@@ -459,8 +624,10 @@ export function JanaTubeMiniApp() {
                 ) : (
                   <iframe
                     ref={iframeRef}
+                    key={`emb_${activeVideo.id}`}
                     title={activeVideo.title}
-                    src={`https://www.youtube.com/embed/${encodeURIComponent(activeVideo.id)}?autoplay=1&enablejsapi=1&rel=0`}
+                    src={`https://www.youtube.com/embed/${encodeURIComponent(activeVideo.id)}?autoplay=1&enablejsapi=1&rel=0${embedOrigin}`}
+                    onLoad={() => registerYouTubeIframeListener(iframeRef.current)}
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                     className="w-full h-full border-0"
@@ -488,7 +655,7 @@ export function JanaTubeMiniApp() {
                     type="button"
                     onClick={() => void triggerNativePiP()}
                     title="Suzuvçi mini-oyna (Popup / PiP)"
-                    className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+                    className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                   >
                     <PictureInPicture2 className="w-4 h-4" />
                   </button>
@@ -496,7 +663,7 @@ export function JanaTubeMiniApp() {
                     type="button"
                     onClick={() => setIsPopup(true)}
                     title="Kiçraytiriş"
-                    className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+                    className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                   >
                     <Minimize2 className="w-4 h-4" />
                   </button>
@@ -507,16 +674,53 @@ export function JanaTubeMiniApp() {
                       setActiveLocal(null);
                       setIsPopup(false);
                     }}
-                    title="Yopish"
-                    className="w-10 h-10 rounded-lg bg-white/10 hover:bg-rose-600 text-white flex items-center justify-center"
+                    title="Yopiş"
+                    className="w-10 h-10 rounded-lg bg-white/10 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
 
+              {/* -10s / +10s / Next / Download primary transport controls */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {/* Speed selector (0.5x – 3x) */}
+                <button
+                  type="button"
+                  onClick={() => seekBySeconds(-10)}
+                  className="px-3.5 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>-10s</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => seekBySeconds(10)}
+                  className="px-3.5 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>+10s</span>
+                  <RotateCw className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={playNextNow}
+                  className="px-3.5 h-10 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <SkipForward className="w-4 h-4" />
+                  <span>Keyingi</span>
+                </button>
+                {activeDownloadUrl ? (
+                  <a
+                    href={activeDownloadUrl}
+                    download={activeLocal ? activeLocal.name : safeDownloadFilename(activeVideo?.title || "qoshiq")}
+                    className="px-3.5 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Yuklab oliş</span>
+                  </a>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/10">
                 <label className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-lg bg-white/10 text-xs text-white">
                   <Gauge className="w-3.5 h-3.5 text-emerald-400" />
                   <select
@@ -532,7 +736,6 @@ export function JanaTubeMiniApp() {
                   </select>
                 </label>
 
-                {/* Quality selector */}
                 <label className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-lg bg-white/10 text-xs text-white">
                   <select
                     value={quality}
@@ -550,7 +753,7 @@ export function JanaTubeMiniApp() {
                 <button
                   type="button"
                   onClick={() => setLoopOn((v) => !v)}
-                  className={`px-3 h-9 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  className={`px-3 h-9 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                     loopOn ? "bg-emerald-500/25 text-emerald-300" : "bg-white/10 text-slate-200"
                   }`}
                 >
@@ -571,27 +774,18 @@ export function JanaTubeMiniApp() {
                       return next;
                     });
                   }}
-                  className={`px-3 h-9 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  className={`px-3 h-9 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                     autoPlayNext ? "bg-emerald-500/25 text-emerald-300" : "bg-white/10 text-slate-200"
                   }`}
                 >
                   Avto-keyingi: {autoPlayNext ? "yoqiq" : "öçiq"}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={playNextNow}
-                  className="px-3 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white inline-flex items-center gap-1.5"
-                >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  Keyingi
-                </button>
-
                 {activeVideo ? (
                   <button
                     type="button"
                     onClick={() => toggleFav(activeVideo)}
-                    className="px-3 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white inline-flex items-center gap-1.5"
+                    className="px-3 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {favs.some((f) => f.id === activeVideo.id) ? (
                       <>
@@ -601,7 +795,7 @@ export function JanaTubeMiniApp() {
                     ) : (
                       <>
                         <Bookmark className="w-3.5 h-3.5" />
-                        Saqlash
+                        Saqlaş
                       </>
                     )}
                   </button>
@@ -611,7 +805,7 @@ export function JanaTubeMiniApp() {
                   <button
                     type="button"
                     onClick={() => setPlayerMode((m) => (m === "proxy" ? "embed" : "proxy"))}
-                    className="px-3 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-slate-300"
+                    className="px-3 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-slate-300 cursor-pointer"
                   >
                     {playerMode === "proxy" ? "Embed rejimi" : "Proksi rejimi"}
                   </button>
@@ -621,7 +815,7 @@ export function JanaTubeMiniApp() {
           </section>
         ) : null}
 
-        {/* HOME: Online Feed */}
+        {/* HOME: Online Music Feed */}
         {tab === "home" ? (
           <div className="space-y-4">
             <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
@@ -635,8 +829,9 @@ export function JanaTubeMiniApp() {
                       setActiveSearch("");
                       setQueryInput("");
                       setCategory(c.key);
+                      setMoreRound(0);
                     }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 min-h-[40px] transition-colors ${
+                    className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 min-h-[40px] transition-colors cursor-pointer ${
                       active
                         ? "bg-emerald-500 text-slate-950"
                         : "bg-white/10 text-slate-200 hover:bg-white/15"
@@ -648,13 +843,31 @@ export function JanaTubeMiniApp() {
               })}
               <button
                 type="button"
-                onClick={() => void fetchFeed(category, activeSearch)}
-                title="Yangilash"
-                className="px-3 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 inline-flex items-center justify-center shrink-0"
+                onClick={() => void fetchFeed(category, activeSearch, 0, false)}
+                title="Yangilaş"
+                className="px-3 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 inline-flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
               </button>
             </div>
+
+            {activeSearch ? (
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                <span>
+                  Qidiruv: <strong className="text-white">«{activeSearch}»</strong> ({shownOnline.length} ta)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSearch("");
+                    setQueryInput("");
+                  }}
+                  className="text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer"
+                >
+                  Tozalaş
+                </button>
+              </div>
+            ) : null}
 
             {error ? (
               <div className="rounded-xl bg-rose-950/50 border border-rose-500/30 p-4 text-sm text-rose-200">
@@ -669,40 +882,86 @@ export function JanaTubeMiniApp() {
                   </div>
                 ))}
               </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {shownOnline.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => openOnlineVideo(v)}
-                    className="group text-left space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-xl"
-                  >
-                    <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-slate-900">
-                      <img
-                        src={v.thumbnailUrl}
-                        alt={v.title}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                      />
-                      {v.durationText ? (
-                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[11px] font-medium text-white tabular-nums">
-                          {v.durationText}
-                        </span>
-                      ) : null}
-                    </div>
-                    <h3 className="text-sm font-semibold text-white line-clamp-2 leading-snug group-hover:text-emerald-300 transition-colors">
-                      {v.title}
-                    </h3>
-                    <p className="text-xs text-slate-400 line-clamp-1">
-                      {v.channelTitle}
-                      {v.viewsText ? ` · ${v.viewsText}` : ""}
-                      {v.publishedText ? ` · ${v.publishedText}` : ""}
-                    </p>
-                  </button>
-                ))}
+            ) : shownOnline.length === 0 ? (
+              <div className="rounded-xl bg-[#111722] border border-white/10 p-6 text-center space-y-2">
+                <p className="text-sm text-slate-200">Bu sörov böyiça qöşiq topilmadi.</p>
+                <button
+                  type="button"
+                  onClick={() => void fetchFeed(category, activeSearch, 1, false)}
+                  className="px-4 h-10 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold cursor-pointer"
+                >
+                  Qayta qidiriş
+                </button>
               </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {shownOnline.map((v) => {
+                    const dlUrl = `/api/youtube/stream/${encodeURIComponent(v.id)}?download=1&filename=${encodeURIComponent(
+                      safeDownloadFilename(v.title)
+                    )}`;
+                    return (
+                      <div key={v.id} className="group flex flex-col space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => openOnlineVideo(v)}
+                          className="text-left space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-xl cursor-pointer"
+                        >
+                          <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-slate-900">
+                            <img
+                              src={v.thumbnailUrl}
+                              alt={v.title}
+                              referrerPolicy="no-referrer"
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
+                            {v.durationText ? (
+                              <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[11px] font-medium text-white tabular-nums">
+                                {v.durationText}
+                              </span>
+                            ) : null}
+                          </div>
+                          <h3 className="text-sm font-semibold text-white line-clamp-2 leading-snug group-hover:text-emerald-300 transition-colors">
+                            {v.title}
+                          </h3>
+                        </button>
+                        <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                          <span className="truncate">
+                            {v.channelTitle}
+                            {v.viewsText ? ` · ${v.viewsText}` : ""}
+                          </span>
+                          <a
+                            href={dlUrl}
+                            download={safeDownloadFilename(v.title)}
+                            title="Yuklab oliş"
+                            aria-label="Yuklab oliş"
+                            className="h-7 px-2 rounded-md bg-white/5 hover:bg-emerald-500/20 text-slate-300 hover:text-emerald-300 inline-flex items-center gap-1 shrink-0 transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Yuklaş</span>
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={handleLoadMore}
+                    disabled={loadingMore}
+                    className="h-11 px-6 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-medium inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                  >
+                    {loadingMore ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4" />
+                    )}
+                    {loadingMore ? "Yuklanmoqda..." : "Yana qöşiqlar yuklaş"}
+                  </button>
+                </div>
+              </>
             )}
           </div>
         ) : null}
@@ -714,7 +973,7 @@ export function JanaTubeMiniApp() {
               <div>
                 <h2 className="font-display text-xl font-bold text-white">Oflayn fayllar</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Telefon yoki kompyuterdagi video va musiqalarni internetsiz öynating (0.5×–3× tezlik va suzuvçi oyna bilan).
+                  Telefon yoki kompyuterdagi video va musiqalarni internetsiz öynating (0.5×–3× tezlik, -10s/+10s va suzuvçi oyna bilan).
                 </p>
               </div>
               <input
@@ -728,10 +987,10 @@ export function JanaTubeMiniApp() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-4 h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+                className="px-4 h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 inline-flex items-center gap-2 cursor-pointer"
               >
                 <FolderOpen className="w-4 h-4" />
-                Fayl tanlash
+                Fayl tanlaş
               </button>
             </div>
 
@@ -739,7 +998,7 @@ export function JanaTubeMiniApp() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full py-12 rounded-2xl border border-dashed border-white/20 bg-[#111722] hover:border-emerald-400/60 flex flex-col items-center justify-center gap-2 text-slate-300 transition-colors"
+                className="w-full py-12 rounded-2xl border border-dashed border-white/20 bg-[#111722] hover:border-emerald-400/60 flex flex-col items-center justify-center gap-2 text-slate-300 transition-colors cursor-pointer"
               >
                 <FolderOpen className="w-8 h-8 text-emerald-400" />
                 <span className="text-sm font-medium">MP4, MKV, WebM, MP3, M4A fayllarni tanlang</span>
@@ -755,7 +1014,7 @@ export function JanaTubeMiniApp() {
                         setActiveLocal(f);
                         setIsPopup(false);
                       }}
-                      className="flex-1 text-left flex items-center gap-3 min-w-0"
+                      className="flex-1 text-left flex items-center gap-3 min-w-0 cursor-pointer"
                     >
                       <div className="w-10 h-10 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
                         <Play className="w-4 h-4 fill-current" />
@@ -770,8 +1029,8 @@ export function JanaTubeMiniApp() {
                     <button
                       type="button"
                       onClick={() => removeLocalFile(f)}
-                      aria-label="O‘chirish"
-                      className="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-rose-400"
+                      aria-label="Öçiriş"
+                      className="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-rose-400 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -782,42 +1041,27 @@ export function JanaTubeMiniApp() {
           </section>
         ) : null}
 
-        {/* LIBRARY: Favorites & History */}
+        {/* LIBRARY: Favorites ONLY (No History!) */}
         {tab === "library" ? (
           <section className="space-y-4">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setLibrarySub("favs")}
-                className={`px-4 h-10 rounded-lg text-sm font-medium inline-flex items-center gap-1.5 ${
-                  librarySub === "favs" ? "bg-emerald-500 text-slate-950" : "bg-white/10 text-slate-200"
-                }`}
-              >
-                <Bookmark className="w-4 h-4" />
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+                <Bookmark className="w-4 h-4 text-emerald-400" />
                 Sevimlilar ({favs.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setLibrarySub("history")}
-                className={`px-4 h-10 rounded-lg text-sm font-medium inline-flex items-center gap-1.5 ${
-                  librarySub === "history" ? "bg-emerald-500 text-slate-950" : "bg-white/10 text-slate-200"
-                }`}
-              >
-                <Clock className="w-4 h-4" />
-                Tarix ({history.length})
-              </button>
+              </h2>
+              <span className="text-xs text-slate-500">Tarix saqlanmaydi</span>
             </div>
 
-            {libItems.length === 0 ? (
-              <p className="text-sm text-slate-400 py-8">Bu röyxat hozirça boş.</p>
+            {favs.length === 0 ? (
+              <p className="text-sm text-slate-400 py-8">Hozirça saqlangan qöşiq yöq.</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {libItems.map((v) => (
+                {favs.map((v) => (
                   <button
                     key={v.id}
                     type="button"
                     onClick={() => openOnlineVideo(v)}
-                    className="group text-left flex gap-3 p-2.5 rounded-xl bg-[#111722] border border-white/10 hover:border-emerald-400/50 transition-colors"
+                    className="group text-left flex gap-3 p-2.5 rounded-xl bg-[#111722] border border-white/10 hover:border-emerald-400/50 transition-colors cursor-pointer"
                   >
                     <img
                       src={v.thumbnailUrl}
@@ -836,7 +1080,7 @@ export function JanaTubeMiniApp() {
           </section>
         ) : null}
 
-        {/* DIGITAL TASBIH (JanaTube signature feature!) */}
+        {/* DIGITAL TASBIH */}
         {tab === "tasbih" ? (
           <section className="max-w-md mx-auto py-4 space-y-6 text-center">
             <div className="space-y-1">
@@ -852,7 +1096,7 @@ export function JanaTubeMiniApp() {
                   key={p}
                   type="button"
                   onClick={() => setTasbihPhraseIdx(idx)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium min-h-[36px] ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium min-h-[36px] cursor-pointer ${
                     tasbihPhraseIdx === idx
                       ? "bg-emerald-500 text-slate-950"
                       : "bg-white/10 text-slate-200"
@@ -866,7 +1110,7 @@ export function JanaTubeMiniApp() {
             <button
               type="button"
               onClick={tapTasbih}
-              className="w-56 h-56 mx-auto rounded-full bg-gradient-to-br from-emerald-500/20 to-teal-900/40 border-2 border-emerald-400/50 active:scale-95 transition-transform flex flex-col items-center justify-center gap-2 shadow-xl shadow-emerald-950/60"
+              className="w-56 h-56 mx-auto rounded-full bg-gradient-to-br from-emerald-500/20 to-teal-900/40 border-2 border-emerald-400/50 active:scale-95 transition-transform flex flex-col items-center justify-center gap-2 shadow-xl shadow-emerald-950/60 cursor-pointer"
             >
               <span className="text-sm font-medium text-emerald-300">
                 {ZIKR_PHRASES[tasbihPhraseIdx]}
@@ -885,7 +1129,7 @@ export function JanaTubeMiniApp() {
                   key={t}
                   type="button"
                   onClick={() => setTasbihTarget(t)}
-                  className={`px-3.5 h-10 rounded-lg text-xs font-medium tabular-nums ${
+                  className={`px-3.5 h-10 rounded-lg text-xs font-medium tabular-nums cursor-pointer ${
                     tasbihTarget === t ? "bg-white text-slate-950" : "bg-white/10 text-slate-200"
                   }`}
                 >
@@ -896,7 +1140,7 @@ export function JanaTubeMiniApp() {
                 type="button"
                 onClick={() => setTasbihState((prev) => ({ ...prev, count: 0 }))}
                 title="Sanoqni nolga tuşiriş"
-                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center"
+                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
@@ -905,9 +1149,9 @@ export function JanaTubeMiniApp() {
         ) : null}
       </main>
 
-      {/* Floating Popup / Mini-Player (JanaTube signature multitasking mode!) */}
+      {/* Floating Popup / Mini-Player */}
       {hasActiveMedia && isPopup ? (
-        <div className="fixed bottom-20 right-3 z-50 w-64 rounded-2xl bg-[#111722] border border-white/15 shadow-2xl overflow-hidden">
+        <div className="fixed bottom-20 right-3 z-50 w-72 rounded-2xl bg-[#111722] border border-white/15 shadow-2xl overflow-hidden">
           <div className="relative aspect-video bg-black">
             {activeLocal ? (
               activeLocal.kind === "video" ? (
@@ -948,33 +1192,52 @@ export function JanaTubeMiniApp() {
                 />
               ) : (
                 <iframe
+                  ref={popupIframeRef}
+                  key={`pop_${activeVideo.id}`}
                   title={activeVideo.title}
-                  src={`https://www.youtube.com/embed/${encodeURIComponent(activeVideo.id)}?autoplay=1&enablejsapi=1&rel=0`}
+                  src={`https://www.youtube.com/embed/${encodeURIComponent(activeVideo.id)}?autoplay=1&enablejsapi=1&rel=0${embedOrigin}`}
+                  onLoad={() => registerYouTubeIframeListener(popupIframeRef.current)}
                   allow="autoplay; encrypted-media; picture-in-picture"
                   className="w-full h-full border-0"
                 />
               )
             ) : null}
           </div>
-          <div className="px-2.5 py-2 flex items-center justify-between gap-2">
+          <div className="px-2.5 py-2 flex items-center justify-between gap-1.5">
             <p className="text-[11px] font-medium text-white truncate flex-1">
               {activeLocal ? activeLocal.name : activeVideo?.title}
             </p>
             <button
               type="button"
+              onClick={() => seekBySeconds(-10)}
+              aria-label="-10s"
+              className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => seekBySeconds(10)}
+              aria-label="+10s"
+              className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <RotateCw className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
               onClick={playNextNow}
               aria-label="Keyingi"
-              className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0"
+              className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <SkipForward className="w-3.5 h-3.5" />
+              <SkipForward className="w-3 h-3" />
             </button>
             <button
               type="button"
               onClick={() => setIsPopup(false)}
-              aria-label="Kattalashtirish"
-              className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0"
+              aria-label="Kattalaştiriş"
+              className="w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <Maximize2 className="w-3.5 h-3.5" />
+              <Maximize2 className="w-3 h-3" />
             </button>
             <button
               type="button"
@@ -983,10 +1246,10 @@ export function JanaTubeMiniApp() {
                 setActiveLocal(null);
                 setIsPopup(false);
               }}
-              aria-label="Yopish"
-              className="w-7 h-7 rounded-md bg-white/10 hover:bg-rose-600 text-white flex items-center justify-center shrink-0"
+              aria-label="Yopiş"
+              className="w-7 h-7 rounded-md bg-white/10 hover:bg-rose-600 text-white flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3 h-3" />
             </button>
           </div>
         </div>
@@ -999,7 +1262,7 @@ export function JanaTubeMiniApp() {
             [
               { id: "home", label: "Asosiy", icon: Home },
               { id: "local", label: "Fayllar", icon: FolderOpen },
-              { id: "library", label: "Kutubxona", icon: Bookmark },
+              { id: "library", label: "Sevimlilar", icon: Bookmark },
               { id: "tasbih", label: "Tasbeh", icon: Sparkles },
             ] as const
           ).map((item) => {
@@ -1013,7 +1276,7 @@ export function JanaTubeMiniApp() {
                   if (hasActiveMedia) setIsPopup(true);
                   setTab(item.id);
                 }}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] transition-colors ${
+                className={`flex flex-col items-center justify-center gap-0.5 min-h-[48px] transition-colors cursor-pointer ${
                   active ? "text-emerald-400" : "text-slate-500 hover:text-slate-300"
                 }`}
               >

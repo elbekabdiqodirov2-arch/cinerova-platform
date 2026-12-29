@@ -215,7 +215,7 @@ export async function searchYouTubeVideos(
 ): Promise<YouTubeVideoItem[]> {
   const cleanQuery = String(query || "").trim().slice(0, 120);
   if (!cleanQuery) return [];
-  const safeLimit = Math.min(24, Math.max(1, limit));
+  const safeLimit = Math.min(40, Math.max(1, limit));
   const cacheKey = `${cleanQuery.toLowerCase()}::${safeLimit}`;
   if (!skipCache) {
     const cached = searchCache.get(cacheKey);
@@ -224,52 +224,74 @@ export async function searchYouTubeVideos(
     }
   }
 
-  const items: YouTubeVideoItem[] = [];
-  try {
-    const resp = await fetch("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": DESKTOP_UA,
-        "Accept-Language": "uz,ru;q=0.9,en;q=0.8",
-      },
-      body: JSON.stringify({
-        context: WEB_CLIENT_CONTEXT,
-        query: cleanQuery,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (resp.ok) {
-      const json = await resp.json();
-      collectVideoRenderers(json, items, safeLimit);
-    }
-  } catch {
-    // fallback below
-  }
-
-  // Fallback: scrape ytInitialData from public search HTML
-  if (items.length === 0) {
+  const runSingleSearch = async (qStr: string, maxCount: number): Promise<YouTubeVideoItem[]> => {
+    const collected: YouTubeVideoItem[] = [];
     try {
-      const htmlResp = await fetch(
-        `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`,
-        {
-          headers: {
-            "User-Agent": DESKTOP_UA,
-            "Accept-Language": "uz,ru;q=0.9,en;q=0.8",
-          },
-          signal: AbortSignal.timeout(10_000),
-        }
-      );
-      if (htmlResp.ok) {
-        const html = await htmlResp.text();
-        const match = html.match(/var\s+ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s);
-        if (match?.[1]) {
-          const parsed = JSON.parse(match[1]);
-          collectVideoRenderers(parsed, items, safeLimit);
-        }
+      const resp = await fetch("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": DESKTOP_UA,
+          "Accept-Language": "uz,ru;q=0.9,en;q=0.8",
+        },
+        body: JSON.stringify({
+          context: WEB_CLIENT_CONTEXT,
+          query: qStr,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        collectVideoRenderers(json, collected, maxCount);
       }
     } catch {
-      // return whatever we have
+      // fallback below
+    }
+
+    if (collected.length === 0) {
+      try {
+        const htmlResp = await fetch(
+          `https://www.youtube.com/results?search_query=${encodeURIComponent(qStr)}`,
+          {
+            headers: {
+              "User-Agent": DESKTOP_UA,
+              "Accept-Language": "uz,ru;q=0.9,en;q=0.8",
+            },
+            signal: AbortSignal.timeout(10_000),
+          }
+        );
+        if (htmlResp.ok) {
+          const html = await htmlResp.text();
+          const match = html.match(/var\s+ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s);
+          if (match?.[1]) {
+            const parsed = JSON.parse(match[1]);
+            collectVideoRenderers(parsed, collected, maxCount);
+          }
+        }
+      } catch {
+        // return whatever we have
+      }
+    }
+    return collected;
+  };
+
+  const items = await runSingleSearch(cleanQuery, safeLimit);
+
+  // If the first pass returns fewer results than requested, enrich with a complementary music variant
+  if (items.length < Math.min(safeLimit, 20)) {
+    const stripped = cleanQuery.replace(/\b(music|songs?|official|audio|remix|kliplar)\b/gi, "").trim();
+    const extraQuery =
+      stripped && stripped.toLowerCase() !== cleanQuery.toLowerCase()
+        ? `${stripped} official`
+        : `${cleanQuery} audio`;
+    const extra = await runSingleSearch(extraQuery, safeLimit).catch(() => []);
+    const seen = new Set(items.map((x) => x.id));
+    for (const v of extra) {
+      if (!seen.has(v.id)) {
+        seen.add(v.id);
+        items.push(v);
+        if (items.length >= safeLimit) break;
+      }
     }
   }
 
