@@ -57,6 +57,7 @@ import {
   getHiddenCategories,
   getHiddenSearchUsage,
   getHiddenSectionMovies,
+  getMovies,
   getLockedMovieIdsByFounder,
   getLockedSettingsKeysByFounder,
   getPersonalBotTokenById,
@@ -161,6 +162,7 @@ import {
   resolvePublicAppUrl,
   sendArenaInviteTelegramNotification,
   sendDailyReportToFounder,
+  sendPublicMovieToBotChat,
   setupTelegramWebhook,
   startAutoChannelImportScan,
   startPersonalBotWorker,
@@ -185,6 +187,28 @@ import {
   isValidYouTubeId,
   searchYouTubeVideos,
 } from "./server/youtube.ts";
+import {
+  getPublicCinemaMovieDetail,
+  listPublicCinemaCatalog,
+  searchGlobalMovies,
+  submitMissingMovieFromApp,
+} from "./server/cinemaHub.ts";
+import {
+  REELS_UPLOADS_DIR,
+  addReelComment,
+  createReelPost,
+  createReelStory,
+  deleteReelPost,
+  ensureReelsSchema,
+  getReelProfileStats,
+  isValidReelsFilename,
+  listActiveReelStories,
+  listReelComments,
+  listReelPosts,
+  saveReelsMediaBuffer,
+  toggleReelFollow,
+  toggleReelLike,
+} from "./server/reelsDb.ts";
 import type {
   AdminPermissions,
   AiRolePermissionRule,
@@ -499,6 +523,247 @@ async function startServer() {
     res.setHeader("Content-Type", thumb.contentType);
     res.setHeader("Cache-Control", "public, max-age=86400");
     res.send(thumb.buffer);
+  });
+
+  // ===== Netflix-style Public Kino Platform (strictly excludes /maxfiy) =====
+  app.get("/api/cinema/catalog", (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q : "";
+    const category = typeof req.query.category === "string" ? req.query.category : "all";
+    const genre = typeof req.query.genre === "string" ? req.query.genre : "all";
+    const rawSort = typeof req.query.sort === "string" ? req.query.sort : "popular";
+    const sort = rawSort === "newest" || rawSort === "rating" ? rawSort : "popular";
+    const payload = listPublicCinemaCatalog({ q, category, genre, sort });
+    res.json({ ok: true, ...payload });
+  });
+
+  app.get("/api/cinema/movie/:id", (req, res) => {
+    const detail = getPublicCinemaMovieDetail(String(req.params.id || ""));
+    if (!detail) {
+      res.status(404).json({ error: "Film topilmadi." });
+      return;
+    }
+    res.json({ ok: true, ...detail });
+  });
+
+  app.get("/api/cinema/global-search", async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.slice(0, 120) : "";
+    try {
+      const result = await searchGlobalMovies(q);
+      res.json({ ok: true, ...result });
+    } catch {
+      res.status(502).json({ error: "Jahon kinolari qidiruvida xatolik." });
+    }
+  });
+
+  app.get("/api/cinema/poster/:movieId", async (req, res) => {
+    const movie = getMovies(true).find(
+      (m) => !m.isHiddenSection && m.id === req.params.movieId
+    );
+    if (!movie) {
+      res.status(404).end();
+      return;
+    }
+    const defaultPosterName = `${movie.code || "poster"}.jpg`;
+    if (movie.posterFileId) {
+      const ok = await proxyTelegramMedia(req, res, {
+        fileId: movie.posterFileId,
+        fallbackType: "image/jpeg",
+        defaultFilename: defaultPosterName,
+        silentOnError: true,
+      });
+      if (ok || res.headersSent) return;
+    }
+    if (movie.posterUrl && /^https?:\/\//i.test(movie.posterUrl)) {
+      const ok = await proxyTelegramMedia(req, res, {
+        directUrl: movie.posterUrl,
+        fallbackType: "image/jpeg",
+        defaultFilename: defaultPosterName,
+        silentOnError: true,
+      });
+      if (ok || res.headersSent) return;
+    }
+    sendHiddenPosterSvgFallback(res, movie.title, movie.code, movie.year, movie.quality);
+  });
+
+  app.post("/api/cinema/send-to-bot", async (req, res) => {
+    const userId = Number(req.body?.userId || 0);
+    const movieCode = typeof req.body?.movieCode === "string" ? req.body.movieCode.trim() : "";
+    const episodeCode =
+      typeof req.body?.episodeCode === "string" ? req.body.episodeCode.trim() : undefined;
+    if (!userId || !Number.isFinite(userId) || !movieCode) {
+      res.status(400).json({ error: "Telegram ID yoki film kodi yetiştirilmagan." });
+      return;
+    }
+    const result = await sendPublicMovieToBotChat({ userId, movieCode, episodeCode });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error || "Botga yuborişda xatolik." });
+      return;
+    }
+    res.json({ ok: true, movieTitle: result.movieTitle });
+  });
+
+  app.post("/api/cinema/request-movie", (req, res) => {
+    const userId = Number(req.body?.userId || 0) || 1;
+    const userName = typeof req.body?.userName === "string" ? req.body.userName.trim() : "Foydalanuvçi";
+    const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+    const year = Number(req.body?.year || 0) || undefined;
+    if (!title || title.length < 2) {
+      res.status(400).json({ error: "Film nomini kiriting." });
+      return;
+    }
+    const record = submitMissingMovieFromApp({ userId, userName, title, year });
+    res.json({ ok: true, request: record });
+  });
+
+  // ===== Instagram-style Lenta / Reels / Stories API =====
+  ensureReelsSchema();
+
+  app.get("/api/reels/feed", (req, res) => {
+    const viewerId = Number(req.query.uid || 0) || 0;
+    const rawTab = typeof req.query.tab === "string" ? req.query.tab : "all";
+    const tab =
+      rawTab === "reels" || rawTab === "following" || rawTab === "mine" ? rawTab : "all";
+    const q = typeof req.query.q === "string" ? req.query.q : "";
+    const posts = listReelPosts({ viewerId, tab, q });
+    const profileStats = viewerId > 0 ? getReelProfileStats(viewerId) : null;
+    res.json({ ok: true, posts, profileStats });
+  });
+
+  app.get("/api/reels/stories", (_req, res) => {
+    res.json({ ok: true, stories: listActiveReelStories() });
+  });
+
+  app.post("/api/reels/posts", express.json({ limit: "28mb" }), (req, res) => {
+    const authorId = Number(req.body?.authorId || 0);
+    const authorName = typeof req.body?.authorName === "string" ? req.body.authorName.trim() : "";
+    const authorHandle = typeof req.body?.authorHandle === "string" ? req.body.authorHandle.trim() : "";
+    const caption = typeof req.body?.caption === "string" ? req.body.caption.trim() : "";
+    const mimeType = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim() : "";
+    const dataBase64 = typeof req.body?.dataBase64 === "string" ? req.body.dataBase64 : "";
+    if (!authorId || !authorName || !dataBase64) {
+      res.status(400).json({ error: "Muallif va media fayl talab qilinadi." });
+      return;
+    }
+    const cleanB64 = dataBase64.includes(",") ? dataBase64.split(",").pop() || "" : dataBase64;
+    const buffer = Buffer.from(cleanB64, "base64");
+    const saved = saveReelsMediaBuffer({ buffer, mimeType });
+    if ("error" in saved) {
+      res.status(400).json({ error: saved.error });
+      return;
+    }
+    const post = createReelPost({
+      authorId,
+      authorName,
+      authorHandle,
+      kind: saved.kind,
+      mediaFilename: saved.filename,
+      caption,
+    });
+    res.json({ ok: true, post });
+  });
+
+  app.post("/api/reels/stories", express.json({ limit: "28mb" }), (req, res) => {
+    const authorId = Number(req.body?.authorId || 0);
+    const authorName = typeof req.body?.authorName === "string" ? req.body.authorName.trim() : "";
+    const authorHandle = typeof req.body?.authorHandle === "string" ? req.body.authorHandle.trim() : "";
+    const caption = typeof req.body?.caption === "string" ? req.body.caption.trim() : "";
+    const bgTone = typeof req.body?.bgTone === "string" ? req.body.bgTone.trim() : "#18181B";
+    const mimeType = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim() : "";
+    const dataBase64 = typeof req.body?.dataBase64 === "string" ? req.body.dataBase64 : "";
+    if (!authorId || !authorName) {
+      res.status(400).json({ error: "Muallif malumotlari talab qilinadi." });
+      return;
+    }
+    let mediaFilename = "";
+    let kind: "photo" | "video" | "text" = "text";
+    if (dataBase64 && mimeType) {
+      const cleanB64 = dataBase64.includes(",") ? dataBase64.split(",").pop() || "" : dataBase64;
+      const saved = saveReelsMediaBuffer({ buffer: Buffer.from(cleanB64, "base64"), mimeType });
+      if ("error" in saved) {
+        res.status(400).json({ error: saved.error });
+        return;
+      }
+      mediaFilename = saved.filename;
+      kind = saved.kind;
+    } else if (!caption) {
+      res.status(400).json({ error: "Stori matni yoki rasm/video kiriting." });
+      return;
+    }
+    const story = createReelStory({
+      authorId,
+      authorName,
+      authorHandle,
+      kind,
+      mediaFilename,
+      caption,
+      bgTone,
+    });
+    res.json({ ok: true, story });
+  });
+
+  app.post("/api/reels/posts/:id/like", (req, res) => {
+    const userId = Number(req.body?.userId || 0);
+    if (!userId) {
+      res.status(400).json({ error: "Foydalanuvçi ID kerak." });
+      return;
+    }
+    res.json({ ok: true, ...toggleReelLike(String(req.params.id || ""), userId) });
+  });
+
+  app.get("/api/reels/posts/:id/comments", (req, res) => {
+    res.json({ ok: true, comments: listReelComments(String(req.params.id || "")) });
+  });
+
+  app.post("/api/reels/posts/:id/comments", (req, res) => {
+    const authorId = Number(req.body?.authorId || 0);
+    const authorName = typeof req.body?.authorName === "string" ? req.body.authorName.trim() : "Foydalanuvçi";
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if (!authorId || !text) {
+      res.status(400).json({ error: "Izoh matnini kiriting." });
+      return;
+    }
+    const comment = addReelComment({
+      postId: String(req.params.id || ""),
+      authorId,
+      authorName,
+      text,
+    });
+    res.json({ ok: true, comment });
+  });
+
+  app.post("/api/reels/follow", (req, res) => {
+    const followerId = Number(req.body?.followerId || 0);
+    const followingId = Number(req.body?.followingId || 0);
+    res.json({ ok: true, ...toggleReelFollow(followerId, followingId) });
+  });
+
+  app.post("/api/reels/posts/:id/delete", (req, res) => {
+    const requesterId = Number(req.body?.userId || 0);
+    const isStaff = Boolean(
+      requesterId &&
+        (getTeamMemberByTelegramId(requesterId) ||
+          (getFounderEnvId() && requesterId === getFounderEnvId()))
+    );
+    const ok = deleteReelPost(String(req.params.id || ""), requesterId, isStaff);
+    if (!ok) {
+      res.status(403).json({ error: "Postni öçirişga ruxsat yöq yoki topilmadi." });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.get("/api/reels/media/:filename", (req, res) => {
+    const filename = String(req.params.filename || "");
+    if (!isValidReelsFilename(filename)) {
+      res.status(400).end();
+      return;
+    }
+    const fullPath = path.resolve(REELS_UPLOADS_DIR, filename);
+    if (!fullPath.startsWith(REELS_UPLOADS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+      res.status(404).end();
+      return;
+    }
+    res.sendFile(fullPath);
   });
 
   app.get("/api/youtube/stream/:id", async (req, res) => {

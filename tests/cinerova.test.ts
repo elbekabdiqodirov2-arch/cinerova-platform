@@ -6475,5 +6475,89 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(conRef.text.includes("Anonim Suhbat"));
     assert.ok(conRef.text.includes("Şaxmat & Şaşka"));
   });
+
+  it("76. Three new Mini Apps (Netflix Kino, JanaTube, Instagram Lenta/Reels) + cleared bot welcome description", async () => {
+    const cinema = await import("../server/cinemaHub.ts");
+    const reels = await import("../server/reelsDb.ts");
+    const dbMod = await import("../server/database.ts");
+
+    // 1. Public cinema catalog strictly excludes hidden /maxfiy movies
+    const pub = cinema.listPublicCinemaCatalog({});
+    const hiddenIds = new Set(dbMod.getHiddenSectionMovies().map((m) => m.id));
+    assert.equal(pub.items.some((m) => hiddenIds.has(m.id)), false, "Hidden /maxfiy movies must never appear in /kino");
+
+    // 2. Missing movie request lands directly in movie_requests (Yetişmayotgan kinolar)
+    const reqRec = cinema.submitMissingMovieFromApp({
+      userId: 760001,
+      userName: "Test Kinoçi",
+      title: "Unique Test Movie XYZ 2026",
+      year: 2026,
+    });
+    assert.ok(reqRec.id.startsWith("req-"));
+    assert.equal(reqRec.queryText, "Unique Test Movie XYZ 2026 (2026)");
+    assert.ok(dbMod.getMovieRequests().some((r) => r.id === reqRec.id));
+
+    // 3. Reels DB lifecycle: filename traversal guard, post/like/comment/follow/story/delete
+    reels.ensureReelsSchema();
+    assert.equal(reels.isValidReelsFilename("../secret.jpg"), false);
+    assert.equal(reels.isValidReelsFilename("ok_123.jpg"), true);
+    const savedImg = reels.saveReelsMediaBuffer({
+      buffer: Buffer.from("fakejpgbytes"),
+      mimeType: "image/jpeg",
+    });
+    assert.equal("filename" in savedImg, true);
+    if ("filename" in savedImg) {
+      const post = reels.createReelPost({
+        authorId: 760101,
+        authorName: "Aziz",
+        authorHandle: "aziz_test",
+        kind: "photo",
+        mediaFilename: savedImg.filename,
+        caption: "Birinçi test post!",
+      });
+      const likeRes = reels.toggleReelLike(post.id, 760102);
+      assert.equal(likeRes.liked, true);
+      assert.equal(likeRes.likesCount, 1);
+      const comment = reels.addReelComment({
+        postId: post.id,
+        authorId: 760102,
+        authorName: "Dilnoza",
+        text: "Zör çiqibdi!",
+      });
+      assert.equal(reels.listReelComments(post.id).length, 1);
+      assert.equal(comment.text, "Zör çiqibdi!");
+      const fol = reels.toggleReelFollow(760102, 760101);
+      assert.equal(fol.following, true);
+      assert.equal(reels.getReelProfileStats(760101).followersCount >= 1, true);
+      assert.equal(reels.deleteReelPost(post.id, 760999, false), false, "Non-author cannot delete");
+      assert.equal(reels.deleteReelPost(post.id, 760101, false), true, "Author can delete");
+    }
+
+    const st = reels.createReelStory({
+      authorId: 760101,
+      authorName: "Aziz",
+      kind: "text",
+      caption: "Bugungi kayfiyat zo‘r!",
+      bgTone: "#1E293B",
+    });
+    assert.ok(reels.listActiveReelStories().some((x) => x.id === st.id));
+
+    // 4. Static wiring: routes in App.tsx, Mini App buttons in Engagement Hub, cleared setMyDescription
+    const appSrc = fs.readFileSync(path.join(process.cwd(), "src/App.tsx"), "utf8");
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    const jtSrc = fs.readFileSync(path.join(process.cwd(), "src/components/JanaTubeMiniApp.tsx"), "utf8");
+    assert.ok(appSrc.includes('"/janatube"'));
+    assert.ok(appSrc.includes('"/kino"'));
+    assert.ok(appSrc.includes('"/lenta"'));
+    assert.ok(tgSrc.includes("sendPublicMovieToBotChat"));
+    assert.ok(tgSrc.includes("/kino"));
+    assert.ok(tgSrc.includes("/janatube"));
+    assert.ok(tgSrc.includes("/lenta"));
+    assert.ok(/setMyDescription",\s*\{\s*description:\s*""/.test(tgSrc), "Bot description box must be cleared");
+    assert.ok(jtSrc.includes("Raqamli Tasbeh"));
+    assert.ok(jtSrc.includes("requestPictureInPicture"));
+    assert.ok(jtSrc.includes("Oflayn fayllar"));
+  });
 });
+
 

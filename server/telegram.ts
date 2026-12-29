@@ -2861,6 +2861,57 @@ export function buildMovieInfoCaption(
   return formattedDesc ? `${header}\n\n${formattedDesc}` : header;
 }
 
+export async function sendPublicMovieToBotChat(params: {
+  userId: number;
+  movieCode: string;
+  episodeCode?: string;
+}): Promise<{ ok: boolean; error?: string; movieTitle?: string }> {
+  const token = getBotToken();
+  if (!token) return { ok: false, error: "Bot tokeni sozlanmagan." };
+  if (!params.userId || !Number.isFinite(params.userId)) {
+    return { ok: false, error: "Telegram foydalanuvçi ID topilmadi." };
+  }
+  const allPublic = getMovies(true).filter((m) => !m.isHiddenSection);
+  const movie = allPublic.find(
+    (m) => m.code.toLowerCase() === params.movieCode.toLowerCase() || m.id === params.movieCode
+  );
+  if (!movie) {
+    return { ok: false, error: "Film oçiq katalogda topilmadi." };
+  }
+  const eps = getEpisodes(movie.id, false);
+  const ep = params.episodeCode
+    ? eps.find((e) => e.code === params.episodeCode || e.id === params.episodeCode)
+    : undefined;
+  const nextEp = ep
+    ? eps.find(
+        (e) =>
+          (e.season === ep.season && e.episodeNumber === ep.episodeNumber + 1) ||
+          (e.season === ep.season + 1 && e.episodeNumber === 1)
+      )
+    : eps[0];
+  let userRec = getUserById(params.userId);
+  if (!userRec) {
+    userRec = upsertUser(params.userId, "Foydalanuvçi", undefined);
+  }
+  try {
+    await sendMoviePreviewCard(
+      token,
+      params.userId,
+      userRec,
+      movie,
+      ep,
+      nextEp,
+      getPrimaryBotUsernameClean() || "CINEROVA_Bot"
+    );
+    return { ok: true, movieTitle: movie.title };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Telegramga yuborişda xatolik.",
+    };
+  }
+}
+
 async function sendMoviePreviewCard(
   token: string,
   chatId: number,
@@ -3911,7 +3962,11 @@ async function sendEngagementHub(token: string, chatId: number): Promise<void> {
       { text: "🎯 Rasm / Video topiş", callback_data: "media:find" },
     ],
     [
-      { text: "🟥 YouTube", web_app: { url: `${appUrl}/youtube` } },
+      { text: "🎬 Netflix Kino", web_app: { url: `${appUrl}/kino` } },
+      { text: "▶️ JanaTube", web_app: { url: `${appUrl}/janatube` } },
+    ],
+    [
+      { text: "📸 Lenta / Reels", web_app: { url: `${appUrl}/lenta` } },
       { text: bchatBtnLabel, callback_data: "bchat:menu" },
     ],
     [
@@ -3929,7 +3984,9 @@ async function sendEngagementHub(token: string, chatId: number): Promise<void> {
       "• <b>Ovoz beriş</b> — döstlar bilan birga film tanlaş",
       "• <b>Obunalarim</b> — sevimli janr va yangi qism eslatmalari",
       "• <b>Rasm / Video topiş</b> — kadr orqali film nomini topiş",
-      "• 🟥 <b>YouTube</b> — bot içida töğridan-töğri tomoşa qiliş",
+      "• 🎬 <b>Netflix Kino</b> — barcha kinolar ilovasi + çatga yuboriş",
+      "• ▶️ <b>JanaTube</b> — suzuvçi pleyer, 0.5×–3× tezlik, oflayn fayl va Tasbeh",
+      "• 📸 <b>Lenta / Reels</b> — rasm, qisqa video, stori va obunalar",
       `• 🔥 <b>5 daqiqalik suhbat</b> — anonim suhbat (hozir <b>${bOnline.totalOnline}</b> onlayn)`,
     ].join("\n"),
     parse_mode: "HTML",
@@ -22048,9 +22105,9 @@ async function ensurePrimaryBotConnectedAndPolling(): Promise<void> {
         callTelegram("setMyShortDescription", {
           short_description: "🔥 HD kinolar, YouTube, 30+ öyin, Xatçöp va AI! 70 döst qöşib 3 oylik bepul VIP oling — hoziroq kiring!",
         }),
+        // Clear the "Bu bot nimalar qila oladi?" welcome description box as requested
         callTelegram("setMyDescription", {
-          description:
-            "🔥 BITTA BOT — HAMMA KINO VA KÖNGILOÇAR XIZMATLAR BIR JOYDA!\n\n🎬 CINEROVA: özbekça HD/FHD filmlar, seriallar, multfilmlar • Nomi/kadri/ovozi bilan tez qidiruv • Xatçöp • Kino-Pasport (har 2 oyda Top-3 ga Premium) • Bot içida YouTube • 30+ jonli guruh öyinlari • Kunlik sirli sovğa & AI Yordamçi • Şaxsiy kino bot.\n\n👑 AKSIYA: 70 ta döst taklif qiling — 3 oylik (90 kun) BEPUL VIP oling!",
+          description: "",
         }),
         syncTelegramMenuCommands(token),
       ]);

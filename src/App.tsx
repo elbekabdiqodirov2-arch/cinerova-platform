@@ -14,6 +14,9 @@ import { ArenaMiniApp } from "./components/ArenaMiniApp";
 import { AtmosphereBackdrop } from "./components/AtmosphereBackdrop";
 import { HiddenCatalogMiniApp } from "./components/HiddenCatalogMiniApp";
 import { YouTubeMiniApp } from "./components/YouTubeMiniApp";
+import { JanaTubeMiniApp } from "./components/JanaTubeMiniApp";
+import { NetflixMiniApp } from "./components/NetflixMiniApp";
+import { InstagramMiniApp } from "./components/InstagramMiniApp";
 import { resolveDailyAtmosphere } from "./utils/atmosphere";
 import { KinoSidebar } from "./components/KinoSidebar";
 import { LiveBotSimulator } from "./components/LiveBotSimulator";
@@ -153,6 +156,15 @@ export default function App() {
     }
     if (cleanPath === "/youtube" || cleanPath === "/yt") {
       return <YouTubeMiniApp />;
+    }
+    if (cleanPath === "/janatube" || cleanPath === "/jana") {
+      return <JanaTubeMiniApp />;
+    }
+    if (cleanPath === "/kino" || cleanPath === "/netflix") {
+      return <NetflixMiniApp />;
+    }
+    if (cleanPath === "/lenta" || cleanPath === "/reels" || cleanPath === "/instagram") {
+      return <InstagramMiniApp />;
     }
   }
 
