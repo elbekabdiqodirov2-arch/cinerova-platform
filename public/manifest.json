@@ -1,0 +1,10 @@
+{
+  "name": "Cinerova talabasi",
+  "short_name": "Cinerova talabasi",
+  "description": "Cinerova talabasi — Abdiqodirov Elbek yaratgan raqamli universitet platformasi.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070B14",
+  "theme_color": "#5B4DF5",
+  "lang": "uz"
+}

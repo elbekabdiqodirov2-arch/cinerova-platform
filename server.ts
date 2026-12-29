@@ -172,6 +172,7 @@ import {
   broadcastToTelegramUsers,
   getBotToken,
   getTelegramStatus,
+  getHiddenSessionInfo,
   handleTelegramUpdate,
   initTelegramBotOnBoot,
   isPrivateDevPreviewUrl,
@@ -181,6 +182,7 @@ import {
   resolvePublicAppUrl,
   sendArenaInviteTelegramNotification,
   sendDailyReportToFounder,
+  sendHiddenMovieToBotChat,
   sendPublicMovieToBotChat,
   setupTelegramWebhook,
   startAutoChannelImportScan,
@@ -1612,6 +1614,8 @@ async function startServer() {
         }
       : null;
 
+    const TWENTY_MB = 20 * 1024 * 1024;
+    const sessionInfo = hasUid ? getHiddenSessionInfo(rawUid) : null;
     const categories = getHiddenCategories();
     const botUsername = getCanonicalBotHandle().replace(/^@/, "");
     const safeFileName = (raw: string, ext: string): string => {
@@ -1627,6 +1631,9 @@ async function startServer() {
       const eps = getEpisodes(m.id, true)
         .sort((a, b) => a.season - b.season || a.episodeNumber - b.episodeNumber)
         .map((ep) => {
+          const epIsLocal = Boolean(ep.videoUrl && ep.videoUrl.startsWith("/api/media/local/"));
+          const epSize = typeof ep.fileSize === "number" && ep.fileSize > 0 ? ep.fileSize : null;
+          const epOver20Mb = !epIsLocal && epSize !== null && epSize > TWENTY_MB;
           const epHasVideo = Boolean(ep.videoFileId || ep.videoUrl);
           const epFile = safeFileName(`${m.title}_S${ep.season}E${ep.episodeNumber}`, "mp4");
           return {
@@ -1636,14 +1643,20 @@ async function startServer() {
             title: ep.title || `${ep.episodeNumber}-qism`,
             code: ep.code,
             durationMin: ep.durationMin || 0,
+            fileSizeBytes: epSize,
+            isOver20Mb: epOver20Mb,
             hasVideo: epHasVideo,
-            videoStreamUrl: epHasVideo ? `/api/hidden/stream/ep/${encodeURIComponent(ep.id)}` : null,
-            videoDownloadUrl: epHasVideo
-              ? `/api/hidden/stream/ep/${encodeURIComponent(ep.id)}?download=1&filename=${encodeURIComponent(epFile)}`
-              : null,
+            videoStreamUrl: epHasVideo && !epOver20Mb ? `/api/hidden/stream/ep/${encodeURIComponent(ep.id)}` : null,
+            videoDownloadUrl:
+              epHasVideo && !epOver20Mb
+                ? `/api/hidden/stream/ep/${encodeURIComponent(ep.id)}?download=1&filename=${encodeURIComponent(epFile)}`
+                : null,
           };
         });
       const firstPlayableEp = eps.find((e) => e.hasVideo) || null;
+      const isLocalMovie = Boolean(m.videoUrl && m.videoUrl.startsWith("/api/media/local/"));
+      const movieSize = typeof m.fileSize === "number" && m.fileSize > 0 ? m.fileSize : null;
+      const movieOver20Mb = !isLocalMovie && movieSize !== null && movieSize > TWENTY_MB;
       const hasDirectVideo = Boolean(m.telegramFileId || m.videoUrl);
       const hasVideo = hasDirectVideo || Boolean(firstPlayableEp);
       // Always serve via /api/hidden/poster/:id so items use bot proxy/fallback reliably with download support
@@ -1652,11 +1665,17 @@ async function startServer() {
       const posterUrl = `/api/hidden/poster/${encodeURIComponent(m.id)}`;
       const posterDownloadUrl = `/api/hidden/poster/${encodeURIComponent(m.id)}?download=1&filename=${encodeURIComponent(posterFile)}`;
       const videoStreamUrl = hasDirectVideo
-        ? `/api/hidden/stream/movie/${encodeURIComponent(m.id)}`
+        ? !movieOver20Mb
+          ? `/api/hidden/stream/movie/${encodeURIComponent(m.id)}`
+          : null
         : firstPlayableEp?.videoStreamUrl || null;
       const videoDownloadUrl = hasDirectVideo
-        ? `/api/hidden/stream/movie/${encodeURIComponent(m.id)}?download=1&filename=${encodeURIComponent(movieFile)}`
+        ? !movieOver20Mb
+          ? `/api/hidden/stream/movie/${encodeURIComponent(m.id)}?download=1&filename=${encodeURIComponent(movieFile)}`
+          : null
         : firstPlayableEp?.videoDownloadUrl || null;
+      const effectiveSize = hasDirectVideo ? movieSize : firstPlayableEp?.fileSizeBytes ?? null;
+      const effectiveOver20Mb = hasDirectVideo ? movieOver20Mb : Boolean(firstPlayableEp?.isOver20Mb);
       return {
         id: m.id,
         code: m.code,
@@ -1667,6 +1686,8 @@ async function startServer() {
         description: m.description || "",
         year: m.year,
         quality: m.quality,
+        fileSizeBytes: effectiveSize,
+        isOver20Mb: effectiveOver20Mb,
         hasVideo,
         videoStreamUrl,
         videoDownloadUrl,
@@ -1677,6 +1698,18 @@ async function startServer() {
       };
     });
     const verifiedStaff = resolveHiddenStaffActor(req);
+    const effectiveTimeoutMs =
+      sessionInfo && sessionInfo.active
+        ? sessionInfo.remainingMs
+        : sessionInfo?.expired
+          ? 0
+          : HIDDEN_SESSION_TIMEOUT_MS;
+    const effectiveExpiresAt =
+      sessionInfo && sessionInfo.active && sessionInfo.expiresAt
+        ? sessionInfo.expiresAt
+        : sessionInfo?.expired
+          ? sessionInfo.expiresAt
+          : Date.now() + HIDDEN_SESSION_TIMEOUT_MS;
     res.json({
       ok: true,
       botUsername,
@@ -1684,7 +1717,9 @@ async function startServer() {
       canManage: Boolean(verifiedStaff),
       categories,
       items,
-      sessionTimeoutMs: HIDDEN_SESSION_TIMEOUT_MS,
+      sessionTimeoutMs: effectiveTimeoutMs,
+      sessionExpiresAt: effectiveExpiresAt,
+      sessionExpired: Boolean(sessionInfo?.expired),
       searchQuota,
     });
   });
@@ -1744,6 +1779,79 @@ async function startServer() {
 
     return null;
   }
+
+  function resolveHiddenViewerUserId(req: express.Request): number {
+    // 1. Verified actor / hidden staff tokens
+    const actorTok = verifyActorToken(req.header("x-actor-token"));
+    if (actorTok && actorTok.telegramUserId > 0) return actorTok.telegramUserId;
+    const hiddenTok = verifyHiddenManageToken(req.header("x-hidden-token"));
+    if (hiddenTok && hiddenTok.uid > 0) return hiddenTok.uid;
+
+    // 2. Cryptographically verified Telegram WebApp initData (HMAC-SHA256)
+    const rawInitData = req.header("x-tg-init-data");
+    if (rawInitData) {
+      const candidateTokens: string[] = [];
+      const mainToken = getBotToken();
+      if (mainToken) candidateTokens.push(mainToken);
+      try {
+        for (const pb of getAllRunnablePersonalBots()) {
+          if (pb.token && !candidateTokens.includes(pb.token)) candidateTokens.push(pb.token);
+        }
+      } catch {
+        // Ignore personal bot lookup errors
+      }
+      const tgUser = verifyTelegramWebAppInitData(rawInitData, candidateTokens);
+      if (tgUser && tgUser.id > 0) return tgUser.id;
+    }
+
+    // 3. Fallback for external preview browser when user holds an active 25-min /maxfiy session
+    const bodyUid = Number(req.body?.userId || 0);
+    if (Number.isFinite(bodyUid) && bodyUid > 0) {
+      const sess = getHiddenSessionInfo(bodyUid);
+      if (sess.active) return bodyUid;
+    }
+    return 0;
+  }
+
+  app.post("/api/hidden/send-to-chat", async (req, res) => {
+    const userId = resolveHiddenViewerUserId(req);
+    if (!userId) {
+      res.status(403).json({
+        ok: false,
+        reason: "session_required",
+        error: "Maxfiy sessiya topilmadi yoki tugagan. Botda /maxfiy buyruğini qayta yuboring.",
+      });
+      return;
+    }
+    const sess = getHiddenSessionInfo(userId);
+    if (sess.expired) {
+      res.status(403).json({
+        ok: false,
+        reason: "session_expired",
+        error: "25 daqiqalik maxfiy sessiya tugadi. Botda /maxfiy buyruğini qayta yuboring.",
+      });
+      return;
+    }
+    const movieId = typeof req.body?.movieId === "string" ? req.body.movieId.trim() : "";
+    const episodeId =
+      typeof req.body?.episodeId === "string" && req.body.episodeId.trim()
+        ? req.body.episodeId.trim()
+        : undefined;
+    if (!movieId) {
+      res.status(400).json({ ok: false, error: "Film identifikatori berilmagan." });
+      return;
+    }
+    const result = await sendHiddenMovieToBotChat({ userId, movieId, episodeId });
+    if (!result.ok) {
+      res.status(400).json({ ok: false, error: result.error || "Botga yuborişda xatolik." });
+      return;
+    }
+    res.json({
+      ok: true,
+      movieTitle: result.movieTitle,
+      sentMode: result.sentMode || "video",
+    });
+  });
 
   app.delete("/api/hidden/movies/:id", (req, res) => {
     const actor = resolveHiddenStaffActor(req);
@@ -2158,7 +2266,8 @@ async function startServer() {
       res.status(404).json({ ok: false, reason: "not_found", message: "Kontent topilmadi." });
       return;
     }
-    if (movie.videoUrl && movie.videoUrl.startsWith("/api/media/local/movies/")) {
+    const isLocalMovie = Boolean(movie.videoUrl && movie.videoUrl.startsWith("/api/media/local/movies/"));
+    if (isLocalMovie && movie.videoUrl) {
       const ok = streamLocalMediaFile(
         req,
         res,
@@ -2168,6 +2277,14 @@ async function startServer() {
         `${movie.code || "video"}.mp4`
       );
       if (ok) return;
+    }
+    if (!isLocalMovie && typeof movie.fileSize === "number" && movie.fileSize > 20 * 1024 * 1024) {
+      res.status(413).json({
+        ok: false,
+        reason: "too_large_use_bot",
+        message: "Video hajmi 20 MB dan katta. Uni töğridan-töğri botda oçiş tugmasi bilan yuboring.",
+      });
+      return;
     }
     await proxyTelegramMedia(req, res, {
       fileId: movie.telegramFileId,
@@ -2182,6 +2299,15 @@ async function startServer() {
     for (const movie of hiddenMovies) {
       const ep = getEpisodes(movie.id, true).find((e) => e.id === req.params.episodeId);
       if (ep) {
+        const isLocalEp = Boolean(ep.videoUrl && ep.videoUrl.startsWith("/api/media/local/"));
+        if (!isLocalEp && typeof ep.fileSize === "number" && ep.fileSize > 20 * 1024 * 1024) {
+          res.status(413).json({
+            ok: false,
+            reason: "too_large_use_bot",
+            message: "Qism hajmi 20 MB dan katta. Uni töğridan-töğri botda oçiş tugmasi bilan yuboring.",
+          });
+          return;
+        }
         await proxyTelegramMedia(req, res, {
           fileId: ep.videoFileId,
           directUrl: ep.videoUrl,

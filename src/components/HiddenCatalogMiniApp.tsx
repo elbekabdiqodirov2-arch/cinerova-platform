@@ -34,6 +34,8 @@ interface HiddenEpisodeItem {
   title: string;
   code: string;
   durationMin: number;
+  fileSizeBytes?: number | null;
+  isOver20Mb?: boolean;
   hasVideo: boolean;
   videoStreamUrl: string | null;
   videoDownloadUrl?: string | null;
@@ -49,6 +51,8 @@ interface HiddenCatalogItem {
   description: string;
   year: number;
   quality: string;
+  fileSizeBytes?: number | null;
+  isOver20Mb?: boolean;
   hasVideo?: boolean;
   videoStreamUrl?: string | null;
   videoDownloadUrl?: string | null;
@@ -80,6 +84,11 @@ function formatTimerMMSS(totalMs: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function formatFileSizeMb(bytes?: number | null): string | null {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return null;
+  return `${(bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
 }
 
 export function HiddenCatalogMiniApp() {
@@ -140,6 +149,8 @@ export function HiddenCatalogMiniApp() {
     | null
   >(null);
   const [actionToast, setActionToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [sendingChatKey, setSendingChatKey] = useState<string | null>(null);
+  const [sentChatKeys, setSentChatKeys] = useState<Record<string, boolean>>({});
 
   const showActionToast = (kind: "ok" | "err", text: string) => {
     setActionToast({ kind, text });
@@ -193,7 +204,21 @@ export function HiddenCatalogMiniApp() {
         setCategories(Array.isArray(data.categories) ? data.categories : []);
         setItems(Array.isArray(data.items) ? data.items : []);
         if (typeof data.botUsername === "string") setBotUsername(data.botUsername);
-        if (typeof data.sessionTimeoutMs === "number" && data.sessionTimeoutMs > 0) {
+        if (data.sessionExpired) {
+          setSessionLocked(true);
+          setRemainingMs(0);
+          setSessionDeadlineMs(Date.now());
+          try {
+            window.Telegram?.WebApp?.close?.();
+          } catch {
+            // Ignore outside Telegram WebView
+          }
+          return;
+        }
+        if (typeof data.sessionExpiresAt === "number" && data.sessionExpiresAt > 0) {
+          setSessionDeadlineMs(data.sessionExpiresAt);
+          setRemainingMs(Math.max(0, data.sessionExpiresAt - Date.now()));
+        } else if (typeof data.sessionTimeoutMs === "number" && data.sessionTimeoutMs > 0) {
           setSessionDeadlineMs(Date.now() + data.sessionTimeoutMs);
           setRemainingMs(data.sessionTimeoutMs);
         }
@@ -310,6 +335,12 @@ export function HiddenCatalogMiniApp() {
         setSessionLocked(true);
         setActiveItem(null);
         setActiveEpisode(null);
+        setActivePosterItem(null);
+        try {
+          window.Telegram?.WebApp?.close?.();
+        } catch {
+          // Ignore outside Telegram WebView
+        }
       }
     }, 1000);
     return () => clearInterval(interval);
@@ -440,33 +471,93 @@ export function HiddenCatalogMiniApp() {
     return eps.filter((e) => e.season === activeSeason);
   }, [activeItem, activeSeason]);
 
-  const currentStreamUrl = activeEpisode
-    ? activeEpisode.videoStreamUrl
-    : activeItem?.videoStreamUrl || null;
+  const currentFileSizeBytes = activeEpisode
+    ? activeEpisode.fileSizeBytes ?? null
+    : activeItem?.fileSizeBytes ?? null;
 
-  const currentDownloadUrl = activeEpisode
-    ? activeEpisode.videoDownloadUrl ||
-      (activeEpisode.videoStreamUrl ? `${activeEpisode.videoStreamUrl}?download=1` : null)
-    : activeItem?.videoDownloadUrl ||
-      (activeItem?.videoStreamUrl ? `${activeItem.videoStreamUrl}?download=1` : null);
+  const currentIsOver20Mb = activeEpisode
+    ? Boolean(activeEpisode.isOver20Mb)
+    : Boolean(activeItem?.isOver20Mb);
+
+  const currentStreamUrl = currentIsOver20Mb
+    ? null
+    : activeEpisode
+      ? activeEpisode.videoStreamUrl
+      : activeItem?.videoStreamUrl || null;
+
+  const currentDownloadUrl = currentIsOver20Mb
+    ? null
+    : activeEpisode
+      ? activeEpisode.videoDownloadUrl ||
+        (activeEpisode.videoStreamUrl ? `${activeEpisode.videoStreamUrl}?download=1` : null)
+      : activeItem?.videoDownloadUrl ||
+        (activeItem?.videoStreamUrl ? `${activeItem.videoStreamUrl}?download=1` : null);
 
   const currentPosterDownloadUrl =
     activeItem?.posterDownloadUrl ||
     (activeItem?.posterUrl ? `${activeItem.posterUrl}?download=1` : null);
 
-  const currentTelegramUrl =
-    activeItem?.telegramDeepLink || (botUsername ? `https://t.me/${botUsername}` : null);
+  const currentSendKey = activeItem ? `${activeItem.id}:${activeEpisode?.id || "movie"}` : "";
+
+  const handleSendToBotChat = async (item: HiddenCatalogItem, episode?: HiddenEpisodeItem) => {
+    const key = `${item.id}:${episode?.id || "movie"}`;
+    if (sendingChatKey === key) return;
+    setSendingChatKey(key);
+    try {
+      const resp = await fetch("/api/hidden/send-to-chat", {
+        method: "POST",
+        headers: buildAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          movieId: item.id,
+          episodeId: episode?.id,
+          userId: resolvedUid > 0 ? resolvedUid : undefined,
+        }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.ok) {
+        if (data?.reason === "session_expired") {
+          setSessionLocked(true);
+          try {
+            window.Telegram?.WebApp?.close?.();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        showActionToast("err", data?.error || "Botga yuborib bölmadi.");
+        return;
+      }
+      setSentChatKeys((prev) => ({ ...prev, [key]: true }));
+      const label = episode
+        ? `«${item.title}» (${episode.episodeNumber}-qism)`
+        : `«${item.title}»`;
+      showActionToast(
+        "ok",
+        data.sentMode === "video"
+          ? `${label} botga yuborildi!`
+          : `${label} ma’lumoti botga yuborildi.`
+      );
+    } catch {
+      showActionToast("err", "Tarmoq xatoligi — qayta urinib köring.");
+    } finally {
+      setSendingChatKey((prev) => (prev === key ? null : prev));
+    }
+  };
 
   const botHomeUrl = botUsername ? `https://t.me/${botUsername}?start=maxfiy` : null;
   const arenaUrl = `/arena${resolvedUid > 0 ? `?uid=${resolvedUid}` : ""}`;
 
   useEffect(() => {
+    if (currentIsOver20Mb) {
+      setVideoError(null);
+      return;
+    }
     if (!currentStreamUrl) {
       setVideoError(activeItem ? "Uşbu kontentga hozirça video fayl biriktirilmagan." : null);
       return;
     }
     setVideoError(null);
-  }, [currentStreamUrl, activeItem]);
+  }, [currentStreamUrl, activeItem, currentIsOver20Mb]);
 
   const handleVideoError = async () => {
     if (!currentStreamUrl) return;
@@ -1192,6 +1283,12 @@ export function HiddenCatalogMiniApp() {
                             <span>{epCnt} qism</span>
                           </>
                         )}
+                        {item.isOver20Mb && formatFileSizeMb(item.fileSizeBytes) && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-amber-300">{formatFileSizeMb(item.fileSizeBytes)}</span>
+                          </>
+                        )}
                       </p>
 
                       <h3 className="font-display text-base font-semibold text-white line-clamp-1 group-hover:text-slate-200 transition-colors">
@@ -1212,7 +1309,25 @@ export function HiddenCatalogMiniApp() {
                           className="inline-flex items-center gap-1.5 text-white hover:opacity-80 transition-opacity cursor-pointer whitespace-nowrap"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          <span>Oçiş</span>
+                          <span>{item.isOver20Mb ? "Rasm" : "Oçiş"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleSendToBotChat(item);
+                          }}
+                          disabled={sendingChatKey === `${item.id}:movie`}
+                          className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          <span>
+                            {sendingChatKey === `${item.id}:movie`
+                              ? "Yuborilmoqda..."
+                              : sentChatKeys[`${item.id}:movie`]
+                                ? "Yuborildi"
+                                : "Botda oçiş"}
+                          </span>
                         </button>
                         {(item.videoDownloadUrl || item.posterDownloadUrl) && (
                           <a
@@ -1242,18 +1357,6 @@ export function HiddenCatalogMiniApp() {
                             <Trash2 className="h-3.5 w-3.5" />
                             <span>Öçiriş</span>
                           </button>
-                        )}
-                        {!canManage && item.watchDirectUrl && (
-                          <a
-                            href={item.watchDirectUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="ml-auto inline-flex items-center gap-1 text-slate-400 hover:text-white transition-colors whitespace-nowrap"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            <span>Bot</span>
-                          </a>
                         )}
                       </div>
                     </div>
@@ -1337,13 +1440,31 @@ export function HiddenCatalogMiniApp() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          openPlayer(item);
+                          void handleSendToBotChat(item);
                         }}
-                        className="h-10 px-5 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
+                        disabled={sendingChatKey === `${item.id}:movie`}
+                        className="h-10 px-4 rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap disabled:opacity-60"
                         style={primaryAccentStyle}
                       >
+                        <Send className="h-4 w-4" />
+                        <span>
+                          {sendingChatKey === `${item.id}:movie`
+                            ? "Yuborilmoqda..."
+                            : sentChatKeys[`${item.id}:movie`]
+                              ? "Yuborildi"
+                              : "Botda oçiş"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openPlayer(item);
+                        }}
+                        className="h-10 px-4 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-sm font-medium text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      >
                         <Play className="h-4 w-4 fill-current" />
-                        <span>Oçiş</span>
+                        <span>{item.isOver20Mb ? "Rasm" : "Oçiş"}</span>
                       </button>
                       {(item.videoDownloadUrl || item.posterDownloadUrl) && (
                         <a
@@ -1452,8 +1573,50 @@ export function HiddenCatalogMiniApp() {
               </button>
             </div>
 
-            <div className="bg-black aspect-video w-full relative flex items-center justify-center">
-              {currentStreamUrl && !videoError ? (
+            <div className="bg-black aspect-video w-full relative flex items-center justify-center overflow-hidden">
+              {currentIsOver20Mb ? (
+                <div className="relative h-full w-full flex items-center justify-center">
+                  {activeItem.posterUrl && !failedPosters[activeItem.id] ? (
+                    <img
+                      src={activeItem.posterUrl}
+                      alt={activeItem.title}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedPosters((prev) => ({ ...prev, [activeItem.id]: true }))
+                      }
+                      className="h-full w-full object-contain bg-black"
+                    />
+                  ) : (
+                    <Film className="h-14 w-14 text-slate-600" />
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-left">
+                      <p className="text-sm font-semibold text-white">
+                        Katta hajmli video ({formatFileSizeMb(currentFileSizeBytes) || "20+ MB"})
+                      </p>
+                      <p className="text-xs text-slate-300 mt-0.5">
+                        Platformada faqat rasmi körsatiladi. Tugmani bosişingiz bilan botga srazi yuboriladi.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleSendToBotChat(activeItem, activeEpisode || undefined)}
+                      disabled={sendingChatKey === currentSendKey}
+                      className="inline-flex items-center gap-2 h-10 px-5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      style={primaryAccentStyle}
+                    >
+                      <Send className="h-4 w-4" />
+                      <span>
+                        {sendingChatKey === currentSendKey
+                          ? "Yuborilmoqda..."
+                          : sentChatKeys[currentSendKey]
+                            ? "Botga yuborildi"
+                            : "Botda oçiş"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : currentStreamUrl && !videoError ? (
                 <video
                   key={currentStreamUrl}
                   src={currentStreamUrl}
@@ -1472,18 +1635,22 @@ export function HiddenCatalogMiniApp() {
                   <p className="text-sm text-slate-300 leading-relaxed">
                     {videoError || "Uşbu kontent uçun video topilmadi."}
                   </p>
-                  {currentTelegramUrl && (
-                    <a
-                      href={currentTelegramUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-2 h-10 px-5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90"
-                      style={primaryAccentStyle}
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      <span>Telegram botda tomoşa qiliş</span>
-                    </a>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleSendToBotChat(activeItem, activeEpisode || undefined)}
+                    disabled={sendingChatKey === currentSendKey}
+                    className="inline-flex items-center gap-2 h-10 px-5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-60"
+                    style={primaryAccentStyle}
+                  >
+                    <Send className="h-4 w-4" />
+                    <span>
+                      {sendingChatKey === currentSendKey
+                        ? "Yuborilmoqda..."
+                        : sentChatKeys[currentSendKey]
+                          ? "Botga yuborildi"
+                          : "Botda oçiş"}
+                    </span>
+                  </button>
                 </div>
               )}
             </div>
@@ -1492,18 +1659,36 @@ export function HiddenCatalogMiniApp() {
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-slate-400">
                 <span className="tabular-nums">
                   {activeItem.year} · {activeItem.quality}
+                  {formatFileSizeMb(currentFileSizeBytes)
+                    ? ` · ${formatFileSizeMb(currentFileSizeBytes)}`
+                    : ""}
                   {activeEpisode?.title &&
                   activeEpisode.title !== `${activeEpisode.episodeNumber}-qism`
                     ? ` · ${activeEpisode.title}`
                     : ""}
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSendToBotChat(activeItem, activeEpisode || undefined)}
+                    disabled={sendingChatKey === currentSendKey}
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-semibold transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    style={primaryAccentStyle}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>
+                      {sendingChatKey === currentSendKey
+                        ? "Yuborilmoqda..."
+                        : sentChatKeys[currentSendKey]
+                          ? "Botga yuborildi"
+                          : "Botda oçiş"}
+                    </span>
+                  </button>
                   {currentDownloadUrl && (
                     <a
                       href={currentDownloadUrl}
                       download
-                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-semibold transition-opacity hover:opacity-90 whitespace-nowrap"
-                      style={primaryAccentStyle}
+                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white transition-colors whitespace-nowrap"
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>Videoni yuklaş (galereyaga)</span>
@@ -1517,17 +1702,6 @@ export function HiddenCatalogMiniApp() {
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>Rasmni yuklaş</span>
-                    </a>
-                  )}
-                  {currentTelegramUrl && (
-                    <a
-                      href={currentTelegramUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>Botda oçiş</span>
                     </a>
                   )}
                   {canManage && (

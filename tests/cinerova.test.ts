@@ -6709,6 +6709,28 @@ describe("CINEROVA Platform Testlari", () => {
     assert.ok(jtUi.includes('"36"') || jtUi.includes("limit: \"36\"") || jtUi.includes("limit=36"));
     assert.ok(jtUi.includes("AbortController"));
   });
+
+  it("79. /maxfiy instant send-to-chat (no kick/confirm), >20 MB poster-only mode & real 25-minute auto-close", () => {
+    const tgSrc = fs.readFileSync(path.join(process.cwd(), "server/telegram.ts"), "utf8");
+    const srvSrc = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf8");
+    const hiddenUi = fs.readFileSync(path.join(process.cwd(), "src/components/HiddenCatalogMiniApp.tsx"), "utf8");
+
+    assert.ok(tgSrc.includes("export function getHiddenSessionInfo("));
+    assert.ok(tgSrc.includes("export async function sendHiddenMovieToBotChat("));
+    assert.ok(srvSrc.includes('"/api/hidden/send-to-chat"'));
+    assert.ok(srvSrc.includes("isOver20Mb"));
+    assert.ok(srvSrc.includes("too_large_use_bot"));
+    assert.ok(srvSrc.includes("sessionExpiresAt"));
+    assert.ok(srvSrc.includes("sessionExpired"));
+
+    assert.ok(hiddenUi.includes("/api/hidden/send-to-chat"));
+    assert.ok(hiddenUi.includes("handleSendToBotChat"));
+    assert.ok(hiddenUi.includes("currentIsOver20Mb"));
+    assert.ok(hiddenUi.includes("sessionExpiresAt"));
+    assert.ok(hiddenUi.includes("sessionExpired"));
+    assert.ok(hiddenUi.includes("window.Telegram?.WebApp?.close?.()"));
+    assert.ok(hiddenUi.includes("Botda oçiş"));
+  });
 });
 
 

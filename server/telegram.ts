@@ -879,6 +879,33 @@ function getHiddenRemainingMinutes(mKey: string): number {
   const remMs = Math.max(0, HIDDEN_SESSION_TIMEOUT_MS - (Date.now() - openedAt));
   return Math.max(1, Math.ceil(remMs / 60_000));
 }
+
+export function getHiddenSessionInfo(userId: number): {
+  active: boolean;
+  openedAt: number | null;
+  expiresAt: number | null;
+  remainingMs: number;
+  expired: boolean;
+} {
+  if (!Number.isFinite(userId) || userId <= 0) {
+    return { active: false, openedAt: null, expiresAt: null, remainingMs: 0, expired: false };
+  }
+  const mKey = modeKey("primary", userId);
+  const openedAt = hiddenSectionUnlocked.get(mKey);
+  if (!openedAt) {
+    return { active: false, openedAt: null, expiresAt: null, remainingMs: 0, expired: false };
+  }
+  const expiresAt = openedAt + HIDDEN_SESSION_TIMEOUT_MS;
+  const remainingMs = Math.max(0, expiresAt - Date.now());
+  if (remainingMs <= 0) {
+    hiddenSectionUnlocked.delete(mKey);
+    if (userDialogModes.get(mKey) === "awaiting_hidden_code") {
+      userDialogModes.set(mKey, "idle");
+    }
+    return { active: false, openedAt: null, expiresAt, remainingMs: 0, expired: true };
+  }
+  return { active: true, openedAt, expiresAt, remainingMs, expired: false };
+}
 const activeUploadBatchMsg = new Map<
   number,
   {
@@ -5597,8 +5624,9 @@ async function sendHiddenVideoOrFallback(
   chatId: number,
   movie: MovieItem,
   episode?: EpisodeItem
-): Promise<void> {
+): Promise<"video" | "poster" | "text"> {
   const fileId = episode?.videoFileId || movie.telegramFileId;
+  const directVideoUrl = episode?.videoUrl || movie.videoUrl;
   const descText = movie.description?.trim()
     ? `\n\n📝 ${escapeHtml(movie.description.trim().slice(0, 500))}${movie.description.trim().length > 500 ? "…" : ""}`
     : "";
@@ -5619,17 +5647,22 @@ async function sendHiddenVideoOrFallback(
   }
   rows.push([{ text: "🔐 Maxfiy bölim", callback_data: "hidden:home" }]);
 
-  if (fileId) {
+  const videoPayload =
+    fileId ||
+    (directVideoUrl && /^https:\/\//i.test(directVideoUrl) && !isPrivateDevPreviewUrl(directVideoUrl)
+      ? directVideoUrl
+      : "");
+  if (videoPayload) {
     try {
       await callTelegramWithToken(token, "sendVideo", {
         chat_id: chatId,
-        video: fileId,
+        video: videoPayload,
         caption: label.slice(0, 1020),
         parse_mode: "HTML",
         supports_streaming: true,
         reply_markup: { inline_keyboard: rows },
       });
-      return;
+      return "video";
     } catch {
       // Fallback below
     }
@@ -5648,7 +5681,7 @@ async function sendHiddenVideoOrFallback(
         parse_mode: "HTML",
         reply_markup: { inline_keyboard: rows },
       });
-      return;
+      return "poster";
     } catch {
       // Fallback to text below
     }
@@ -5659,6 +5692,38 @@ async function sendHiddenVideoOrFallback(
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: rows },
   });
+  return "text";
+}
+
+export async function sendHiddenMovieToBotChat(params: {
+  userId: number;
+  movieId: string;
+  episodeId?: string;
+}): Promise<{ ok: boolean; error?: string; movieTitle?: string; sentMode?: "video" | "poster" | "text" }> {
+  const token = getBotToken();
+  if (!token) return { ok: false, error: "Bot tokeni sozlanmagan." };
+  if (!Number.isFinite(params.userId) || params.userId <= 0) {
+    return { ok: false, error: "Telegram foydalanuvçi ID topilmadi." };
+  }
+  const movie = getHiddenSectionMovies().find(
+    (m) => m.id === params.movieId || m.code.toLowerCase() === params.movieId.toLowerCase()
+  );
+  if (!movie) {
+    return { ok: false, error: "Maxfiy kontent topilmadi." };
+  }
+  const eps = getEpisodes(movie.id, true);
+  const episode = params.episodeId
+    ? eps.find((e) => e.id === params.episodeId || e.code === params.episodeId)
+    : undefined;
+  try {
+    const sentMode = await sendHiddenVideoOrFallback(token, params.userId, movie, episode);
+    return { ok: true, movieTitle: movie.title, sentMode };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Botga yuborişda xatolik.",
+    };
+  }
 }
 
 async function sendHiddenItemDetail(

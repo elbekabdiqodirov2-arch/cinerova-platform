@@ -1,6 +1,6 @@
 {
-  "name": "ZiyoTarjima",
-  "description": "Har qanday matn va tasvirni o‘zbek tiliga sifatli, jonli va tabiiy uslubda tarjima qiluvchi intellektual tizim.",
+  "name": "SMART UNIVERSITY 2.0",
+  "description": "Universitet boshqaruvi va raqamli ta’lim ekotizimi: dars jadvali, QR davomat, baholash va GPA, elektron ta’lim, kutubxona, statistika va elektron murojaatlar platformasi.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
